@@ -158,7 +158,7 @@ export function Shell({ screen, filter, setFilter, go, workspace, workspaceName,
                   {currencies.filter(c => c !== directory.reportingCurrency).map(c => <option key={c} value={c}>{c}</option>)}
                 </select></label>
             </section>}
-            <DataQualityBarSlot note="Reporting data is not connected yet" />
+            <DataQualityBarSlot note="Source freshness checks arrive with WP-34; each figure shows its own flags" />
           </>}
           {children}
           <footer className="app-footer"><span>Rama Commerce Intelligence</span>

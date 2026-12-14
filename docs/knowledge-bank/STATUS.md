@@ -106,6 +106,10 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   consolidation with lineage, /api/v1/profit/summary|tiles|pnl|products; golden-vector
   harness (38 pass, 101 strict xfail by WP); backend 216 passed, coverage 90.42 %.
 
+- Replica M4 profit screens (2026-12-14): Business overview (KPIs, tiles, product table),
+  Profit & loss (compat/CM, heatmap), Chart, channel views on /api/v1/profit/*; verified in
+  the browser against a seeded local stack. Regions/Trends/Order items/XLSX/compare deferred.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -174,8 +178,8 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M4 profit screens (Business overview KPI strip, tiles, Chart, P&L,
-product table) wired to /api/v1/profit/*, then M5 costs.
+M4b (Regions, Trends, Order items, XLSX, P&L compare) or M5 costs
+(products & COGS, expenses, shipping/payment-fee profiles).
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.

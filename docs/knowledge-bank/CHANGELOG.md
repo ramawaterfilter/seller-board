@@ -482,3 +482,29 @@ container not running; port 5432 is used by another project).
 Checks (throwaway PG16/Redis7, removed): alembic round trip ok, head 0008_store_tax_basis;
 pytest 216 passed + 101 xfailed, coverage 90.42 % (profit 96-100 %, ledger 95-100 %);
 ruff clean; pre-commit hooks passed (check_register, reference_calcs 155/155).
+
+## 2026-12-14 — replica M4: profit screens on the profit API (WP-08 / WP-32 / WP-34 UI)
+
+- web/src/profitApi.ts: wire types, profitPath (shared URL filter -> query) and
+  useApiGet (abort on change, 401 -> session expiry).
+- pages/profit/Overview.tsx (SCR-120/010/011/016/090): KPI strip with detail drawer
+  (period, currency, flags, stores, FX rates used, data as of), five period tiles with
+  CALC-108 comparison, "More · P&L" popover and View period, product table (group by
+  SKU/store/entity/channel, search, column picker, pagination, CSV of API strings).
+- pages/profit/PnL.tsx (SCR-013): Compat mode / Contribution view, month or day
+  columns, row heatmap (value always shown as text), totals; Chart.tsx (SCR-012): SVG
+  sales bars + net-profit line (gaps for nulls) with a value table; chart registered in
+  ASSETS.md and the IP-scan allow-list. Old pages/Dashboard.tsx removed.
+- Money: INR lakh/crore grouping. Profit domain: mode identity compared at 4 dp.
+- Tests: profit.test.tsx (7: formatting, query building, overview rendering incl.
+  missing COGS dash + flag, axe light/dark with data, preview makes no calls, P&L basis
+  switch, chart gap); domain regression test for the FX precision mismatch.
+Checks: web vitest 45 passed, build ok (JS ~311 kB); backend pytest 217 passed + 101
+xfailed, coverage 90.44 %; ruff clean. Browser check (throwaway PG16/Redis7 rci_local,
+365-day seed, synthetic local user, password-only local login; all removed after):
+consolidated INR overview, GBP P&L across 13 months, chart, product table at 1440x900
+and 390x844 — found and fixed the false PL_MODE_MISMATCH, toolbar wrapping, minus-sign
+wrapping and a stale quality-bar note.
+Deferred to a follow-up slice: Regions map (SCR-014, needs ship-region endpoint + geo
+data), Trends (SCR-015), Order items (SCR-017), XLSX export (openpyxl), P&L compare/YoY,
+"Choose tile metrics".

@@ -11,6 +11,7 @@ Allow-list entries for the automated scan live in the table below.
 | RAMA brand fonts | `--font-sans: "IBM Plex Sans"`, `--font-mono: "IBM Plex Mono"` | OFL 1.1 (files not bundled yet) | Listed as token names only; add files + download source before use |
 | Display font (rama stub) | `--font-display` fallback Fraunces | OFL 1.1 (not bundled) | Stub reference in rama.css comments |
 | Brand mark | Original (Layers3 lucide glyph in `Brand`) | ISC (glyph) | Original composition, no vendor marks |
+| Profit chart marks (SCR-012) | Original, generated at runtime from API values (`src/pages/profit/Chart.tsx`) | Project code | Bars/line only, token colours, no artwork; allow-listed in `tests/ip/no_vendor_assets.test.ts` |
 
 ## Token contrast (WCAG 2.1)
 

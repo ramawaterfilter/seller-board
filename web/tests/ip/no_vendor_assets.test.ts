@@ -11,8 +11,10 @@ const webDir = process.cwd();
 const roots = ['src', 'public'].map(name => join(webDir, name));
 const CODE = /\.(ts|tsx|css|html)$/;
 
-// Files allowed to mention original SVG art; empty on purpose.
-const SVG_ALLOWLIST: string[] = [];
+// Files allowed to contain original SVG (each registered in web/src/design/ASSETS.md).
+const SVG_ALLOWLIST: string[] = [
+  'src/pages/profit/Chart.tsx', // data-driven chart marks, no artwork (ASSETS.md)
+];
 
 function walk(dir: string): string[] {
   let entries;

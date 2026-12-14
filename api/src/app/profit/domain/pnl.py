@@ -8,7 +8,7 @@ need WP-35 profiles and expenses need WP-10, so those lines are not shown yet (n
 """
 
 from dataclasses import dataclass, field, fields
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Decimal
 
 from app.profit.domain import calcs
 
@@ -104,11 +104,23 @@ def cm_lines(c: Components) -> dict[str, Decimal | None]:
     }
 
 
+def same_at_storage_precision(a: Decimal | None, b: Decimal | None) -> bool:
+    """§3.10 mode reconciliation: compat NP == CM NP exactly at 4 dp (NUMERIC(18,4)). FX
+    conversion yields non-terminating Decimals, so the two groupings may differ in the 28th
+    significant digit; comparing at storage precision is the specified identity."""
+    if a is None or b is None:
+        return a is b
+    quantum = Decimal("0.0001")
+    return a.quantize(quantum, rounding=ROUND_HALF_EVEN) == b.quantize(
+        quantum, rounding=ROUND_HALF_EVEN
+    )
+
+
 def metrics(c: Components) -> dict:
     """Dashboard metrics for one bucket; ratios exact (quantized at the wire)."""
     compat, cm = compat_lines(c), cm_lines(c)
     flags = set(c.flags)
-    if compat["net_profit"] != cm["net_profit"]:
+    if not same_at_storage_precision(compat["net_profit"], cm["net_profit"]):
         flags.add("PL_MODE_MISMATCH")  # a defect, never a tolerance (§3.10)
     if c.cogs is None:
         flags.add("COGS_MISSING")

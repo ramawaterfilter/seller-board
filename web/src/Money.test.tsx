@@ -24,7 +24,9 @@ describe('Money (WP-02)', () => {
 
   it('keeps 4-dp zero and big values exact', () => {
     expect(formatMoney('0.0000', 'INR')).toBe('₹0.00');
-    expect(formatMoney('1234567.8910', 'INR')).toBe('₹1,234,567.89');
+    expect(formatMoney('1234567.8910', 'INR')).toBe('₹12,34,567.89');   // Indian grouping
+    expect(formatMoney('-104217539.0000', 'INR')).toBe('-₹10,42,17,539.00');
+    expect(formatMoney('1234567.8910', 'USD')).toBe('$1,234,567.89');
   });
 
   it('renders an unavailable placeholder for a malformed wire value', () => {

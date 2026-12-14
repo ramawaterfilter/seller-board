@@ -4,7 +4,9 @@ import { api, ApiError, type Grant, type Identity } from './api';
 import { Brand, EmptyState, ErrorNotice, ThemeButton } from './components/ui';
 import type { ScreenId } from './routes';
 import { Login } from './pages/Login';
-import { Dashboard } from './pages/Dashboard';
+import { Overview } from './pages/profit/Overview';
+import { PnL } from './pages/profit/PnL';
+import { Chart } from './pages/profit/Chart';
 import { Channels } from './pages/Channels';
 import { Users } from './pages/Users';
 import { AccountSettings } from './pages/AccountSettings';
@@ -131,8 +133,15 @@ export function App() {
     switch (screen) {
       case 'SCR-120':
       case 'SCR-010':
-        return canReadProfit ? <Dashboard />
-          : <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
+      case 'SCR-013':
+      case 'SCR-012':
+      case 'SCR-090': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
+        const profit = { workspace, preview, onSessionExpired: expireSession };
+        if (screen === 'SCR-013') return <PnL key={workspace} {...profit} />;
+        if (screen === 'SCR-012') return <Chart key={workspace} {...profit} />;
+        return <Overview key={workspace} {...profit} lockedChannel={screen === 'SCR-090' ? match?.params.channel : undefined} />;
+      }
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;
       case 'SCR-115': return <Users key={workspace} {...common} />;
