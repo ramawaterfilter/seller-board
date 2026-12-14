@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Query, Request
 router = APIRouter(prefix="/profit", tags=["profit"])
 Q4 = Decimal("0.0001")
 PERIODS = ("today", "yesterday", "mtd", "last_month", "all", "custom")
-MONEY = ("sales", "net_sales", "ad_cost", "cogs", "gross_profit", "net_profit")
+MONEY = ("sales", "net_sales", "ad_cost", "expenses", "cogs", "gross_profit", "net_profit")
 RATIOS = ("np_margin", "gp_margin", "roi", "roas", "poas", "mer", "tacos", "aov", "pct_refunds")
 
 

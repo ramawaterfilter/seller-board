@@ -214,3 +214,51 @@ def data_as_of(conn, workspace: UUID, stores: list[UUID]):
         WHERE r.workspace_id = :ws AND c.store_id = ANY(:stores)"""),
         {"ws": workspace, "stores": stores},
     ).scalar_one()
+
+
+def expenses(conn, workspace: UUID, start: date, end: date) -> list[dict]:
+    """Live expenses overlapping [start, end] (cost.expense, WP-10)."""
+    rows = (
+        conn.execute(
+            text("""
+        SELECT id, store_id, kind, name, amount, currency, frequency, calc_basis, rate,
+               show_under_advertising, starts_on, ends_on
+        FROM cost.expense
+        WHERE workspace_id = :ws AND deleted_at IS NULL AND starts_on <= :to
+          AND (ends_on IS NULL OR ends_on >= :from)"""),
+            {"ws": workspace, "from": start, "to": end},
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(r) for r in rows]
+
+
+def daily_store_sales(conn, workspace: UUID, start: date, end: date) -> list[dict]:
+    """Gross sales per active store and local day (all stores, regardless of the caller's
+    scope) used only as allocation weights for workspace-wide expenses (CALC-023)."""
+    day = LOCAL_DAY.format(ts="h.order_ts")
+    return [
+        dict(r)
+        for r in conn.execute(
+            text(f"""
+        SELECT h.store_id, {day} AS day, l.currency,
+               sum(l.item_price - l.promo_discount + l.shipping_price) AS sales
+        FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
+        JOIN ws.store s ON s.id = h.store_id
+        WHERE h.workspace_id = :ws AND s.active AND {day} BETWEEN :from AND :to
+        GROUP BY h.store_id, {day}, l.currency"""),
+            {"ws": workspace, "from": start, "to": end},
+        )
+        .mappings()
+        .all()
+    ]
+
+
+def active_store_ids(conn, workspace: UUID) -> list[UUID]:
+    return list(
+        conn.execute(
+            text("SELECT id FROM ws.store WHERE workspace_id = :ws AND active ORDER BY id"),
+            {"ws": workspace},
+        ).scalars()
+    )

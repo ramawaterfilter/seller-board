@@ -184,6 +184,25 @@ def _shopify_stack_identity():
     assert pnl.compat_lines(c)["net_profit"] == pnl.cm_lines(c)["net_profit"]
 
 
+def _variable_bases(i):
+    basis = {"pct_sales": "pct_of_sales", "per_order": "per_order", "pct_facebook": "pct_ad_spend"}
+    total = under = D(0)
+    for code, value, show_under_ads in i["rules"]:
+        pct = code.startswith("pct")
+        amount = calcs.variable_expense(
+            basis[code],
+            rate=D(value) if pct else None,
+            amount=None if pct else D(value),
+            sales=D(i["sales"]),
+            orders=i["orders"],
+            units=0,
+            ad_spend=D(i["facebook_spend"]),
+        )
+        total += amount
+        under += amount if show_under_ads else D(0)
+    return {"total": total, "under_advertising": under}
+
+
 ADAPTERS = {
     "GV-001": lambda i: {
         "gross_sales": calcs.gross_sales((D(x["price"]), x["qty"]) for x in i["items"])
@@ -276,6 +295,10 @@ ADAPTERS = {
             for c, p in i["cases"]
         ]
     },
+    "GV-026": lambda i: {
+        "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])
+    },
+    "GV-131": _variable_bases,
     "GV-027": lambda i: (lambda parts: {"allocations": parts, "sum": sum(parts, D(0))})(
         calcs.allocate(D(i["total"]), [D(w) for w in i["weights"]], D("0.01"))
     ),

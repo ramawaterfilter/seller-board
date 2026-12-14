@@ -46,7 +46,8 @@ export const LINE_LABELS: Record<string, string> = {
   unclassified_fees: 'Unclassified fees', other_fees: 'Other fees', cogs: 'Cost of goods',
   tax: 'Tax (output, net of refunds)', gross_profit: 'Gross profit', net_profit: 'Net profit',
   net_sales: 'Net sales (ex tax)', contribution_before_ads: 'Contribution before ads',
-  contribution_after_ads: 'Contribution after ads',
+  contribution_after_ads: 'Contribution after ads', expenses: 'Expenses',
+  variable_expenses: 'Variable expenses', indirect_expenses: 'Indirect expenses',
 };
 export const TOTAL_LINES = new Set(['gross_profit', 'net_profit', 'contribution_before_ads',
   'contribution_after_ads']);

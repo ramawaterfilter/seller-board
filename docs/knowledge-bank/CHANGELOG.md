@@ -538,3 +538,33 @@ found and fixed UTC-sliced dates on fee mapping and seeded future events.
 Deferred to M5b: expenses (indirect/variable, schedules, CALC-011/024), shipping /
 pick-pack profiles, payment-fee rules (CALC-022), order inclusion rules, landed cost,
 import/export, bundles, recurring feeds, closed-period guard.
+
+## 2026-12-14 — replica M5b: expenses in the P&L (WP-10; F-D07 / F-D08, REQ-036 / REQ-037)
+
+- Migration 0010_expenses: cost.expense (indirect: amount/currency/frequency one_time,
+  daily, weekly, monthly, monthly_amortized; variable: basis pct_of_sales, per_order,
+  per_unit, pct_ad_spend with rate fraction or amount, show_under_advertising), store or
+  workspace-wide, validity dates, revision, soft delete, RLS, integrity CHECKs.
+- Domain: calcs.amortize (GV-026), recognized_on (CALC-024), variable_expense (CALC-091,
+  GV-131); Components gain indirect/variable/ad-flagged expenses; compat adds the signed
+  Expenses line (NP = GP + Expenses, CALC-051), advertising = spend + flagged expenses
+  (CALC-079); CM deducts variable before ads and indirect after (CALC-011/013); the
+  compat == CM identity holds (random invariant extended).
+- Engine: expense cells per store-day; workspace-wide indirect expenses allocated to
+  all active stores by daily sales share (equal on no-sales days, CALC-023 exact), so
+  store views sum back to the consolidated figure; product rows allocate them too.
+- API: GET/POST /expenses, PATCH/DELETE /expenses/{id} (revision, 422 on invalid
+  combinations, audit, costing.read/write). Profit metrics add "expenses".
+- Web: pages/costs/Expenses.tsx (SCR-030 indirect / SCR-031 variable; % input sent as
+  a fraction via decimal.js); P&L labels; tile popover shows expenses.
+- Tests: 10 PostgreSQL expense tests (amortized 3100/31x10 = 1000.0000 exactly and per-
+  store parts sum back, store-scoped, 2 % of sales, ad-flagged 10 % of spend, compat ==
+  CM, validation, revisions); domain recognition table + expense lines; GV-026 and
+  GV-131 adapters (40 vectors through app code); 2 web tests incl. axe.
+Checks: backend 252 passed + 99 xfailed, coverage 90.92 %; head 0010_expenses, round trip
+ok; ruff clean; web 53 passed. Browser check (seeded non-demo stack, removed): UI-created
+₹31,000 monthly-spread rent -> MTD expenses ₹14,000.0000, net profit down exactly 14,000,
+four store shares summing to 14,000.0000; UI 2 % rule -> expenses = 14,000 + 2 % of sales
+exactly; P&L compat shows the Expenses line.
+Next (M5c): shipping / pick-pack profiles, payment-fee rules (CALC-020/021/022), order
+inclusion rules (CALC-090); then expense conditions (SKU/tag) and closed periods.

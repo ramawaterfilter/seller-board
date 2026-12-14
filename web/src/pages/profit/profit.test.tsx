@@ -10,7 +10,7 @@ import { PnL } from './PnL';
 
 const money = (amount: string) => ({ amount, currency: 'INR' });
 const metrics = (over: Partial<Metrics> = {}): Metrics => ({
-  sales: money('295308.9900'), net_sales: money('250262.0300'), ad_cost: money('10346.6700'),
+  sales: money('295308.9900'), net_sales: money('250262.0300'), ad_cost: money('10346.6700'), expenses: money('0.0000'),
   cogs: money('90000.0000'), gross_profit: money('117400.8900'), net_profit: money('116086.8900'),
   np_margin: '0.4639', gp_margin: '0.4691', roi: '1.2898', roas: '28.5414', poas: '11.2198',
   mer: '28.5414', tacos: '0.0350', aov: '12304.5413', pct_refunds: '0.0282', orders: 24, units: 71,

@@ -515,3 +515,294 @@ async def classify_fee(
             after={"pnl_line": body.pnl_line},
         )
     return dict(updated)
+
+
+# --- expenses (WP-10, SCR-030 indirect / SCR-031 variable; F-D07, F-D08) ------------------
+RATE = r"^(0(\.\d{1,6})?|1(\.0{1,6})?)$"  # fraction 0..1 (§3.1 rates)
+EXPENSE_COLUMNS = (
+    "id, store_id, kind, name, category, amount, currency, frequency, calc_basis, "
+    "rate, show_under_advertising, starts_on, ends_on, revision, updated_at"
+)
+EXPENSE_FIELDS = (
+    "store_id",
+    "name",
+    "category",
+    "amount",
+    "currency",
+    "frequency",
+    "calc_basis",
+    "rate",
+    "show_under_advertising",
+    "starts_on",
+    "ends_on",
+)
+FREQUENCIES = ("one_time", "daily", "weekly", "monthly", "monthly_amortized")
+BASES = ("pct_of_sales", "per_order", "per_unit", "pct_ad_spend")
+
+
+class ExpenseBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str
+    name: str = Field(min_length=1, max_length=120)
+    category: str | None = Field(default=None, max_length=60)
+    store_id: UUID | None = None
+    amount: str | None = Field(default=None, pattern=AMOUNT)
+    currency: str | None = Field(default=None, pattern=CURRENCY)
+    frequency: str | None = None
+    calc_basis: str | None = None
+    rate: str | None = Field(default=None, pattern=RATE)
+    show_under_advertising: bool = False
+    starts_on: date
+    ends_on: date | None = None
+
+
+class ExpensePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    category: str | None = Field(default=None, max_length=60)
+    store_id: UUID | None = None
+    amount: str | None = Field(default=None, pattern=AMOUNT)
+    currency: str | None = Field(default=None, pattern=CURRENCY)
+    frequency: str | None = None
+    calc_basis: str | None = None
+    rate: str | None = Field(default=None, pattern=RATE)
+    show_under_advertising: bool | None = None
+    starts_on: date | None = None
+    ends_on: date | None = None
+
+
+def _check_expense(e: dict) -> None:
+    """Mirror of the cost.expense CHECKs with readable 422s."""
+
+    def bad(message):
+        raise AppError(422, "VALIDATION_ERROR", message)
+
+    if e["kind"] not in ("indirect", "variable"):
+        bad("Kind must be indirect or variable.")
+    if (e.get("amount") is None) != (e.get("currency") is None):
+        bad("Amount and currency go together.")
+    if e.get("ends_on") and e["ends_on"] < e["starts_on"]:
+        bad("End date is before the start date.")
+    if e["kind"] == "indirect":
+        if e.get("frequency") not in FREQUENCIES or e.get("amount") is None:
+            bad("Indirect expenses need an amount, currency and frequency.")
+        if e.get("calc_basis") or e.get("rate") is not None or e.get("show_under_advertising"):
+            bad("Indirect expenses have no basis, rate or advertising flag.")
+    else:
+        basis = e.get("calc_basis")
+        if basis not in BASES or e.get("frequency"):
+            bad("Variable expenses need a basis and no frequency.")
+        if basis in ("pct_of_sales", "pct_ad_spend") and (
+            e.get("rate") is None or e.get("amount") is not None
+        ):
+            bad("Percentage bases need a rate (fraction 0..1) and no amount.")
+        if basis in ("per_order", "per_unit") and (
+            e.get("amount") is None or e.get("rate") is not None
+        ):
+            bad("Per-order and per-unit bases need an amount and currency, no rate.")
+
+
+def expense_out(row) -> dict:
+    out = {
+        k: row[k]
+        for k in (
+            "id",
+            "store_id",
+            "kind",
+            "name",
+            "category",
+            "frequency",
+            "calc_basis",
+            "show_under_advertising",
+            "starts_on",
+            "ends_on",
+            "revision",
+            "updated_at",
+        )
+    }
+    out["amount"] = money(row["amount"], row["currency"])
+    out["rate"] = (
+        None
+        if row["rate"] is None
+        else format(Decimal(row["rate"]).quantize(Decimal("0.000001")), "f")
+    )
+    return out
+
+
+def _values(e: dict) -> dict:
+    return {
+        **e,
+        "amount": None if e.get("amount") is None else Decimal(e["amount"]),
+        "rate": None if e.get("rate") is None else Decimal(e["rate"]),
+    }
+
+
+async def _owned_store(session, workspace, store_id):
+    if store_id is None:
+        return
+    owned = (
+        await session.execute(
+            text("SELECT EXISTS (SELECT 1 FROM ws.store WHERE id=:id AND workspace_id=:ws)"),
+            {"id": store_id, "ws": workspace},
+        )
+    ).scalar_one()
+    if not owned:
+        raise AppError(404, "NOT_FOUND", "Referenced store was not found.")
+
+
+@router.get("/expenses")
+async def list_expenses(
+    request: Request,
+    kind: str | None = None,
+    workspace=Depends(selected_workspace),
+    user=Depends(READ),
+):
+    async with database(request).transaction(workspace) as session:
+        rows = (
+            (
+                await session.execute(
+                    text(f"""
+            SELECT {EXPENSE_COLUMNS} FROM cost.expense
+            WHERE workspace_id = :ws AND deleted_at IS NULL
+              AND (CAST(:kind AS text) IS NULL OR kind = CAST(:kind AS text))
+            ORDER BY kind, starts_on DESC, name"""),
+                    {"ws": workspace, "kind": kind},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return {
+        "items": [expense_out(r) for r in rows],
+        "frequencies": list(FREQUENCIES),
+        "bases": list(BASES),
+    }
+
+
+@router.post("/expenses", status_code=201)
+async def create_expense(
+    body: ExpenseBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
+):
+    data = body.model_dump()
+    _check_expense(data)
+    async with database(request).transaction(workspace) as session:
+        await _owned_store(session, workspace, body.store_id)
+        row = (
+            (
+                await session.execute(
+                    text(f"""
+            INSERT INTO cost.expense(workspace_id, kind, created_by, {", ".join(EXPENSE_FIELDS)})
+            VALUES (:ws, :kind, :user, {", ".join(":" + f for f in EXPENSE_FIELDS)})
+            RETURNING {EXPENSE_COLUMNS}"""),
+                    {**_values(data), "ws": workspace, "user": user["id"]},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="expense.created",
+            trace_id=request.state.trace_id,
+            entity_type="expense",
+            entity_id=str(row["id"]),
+            after={k: None if data[k] is None else str(data[k]) for k in ("kind", *EXPENSE_FIELDS)},
+        )
+    return expense_out(row)
+
+
+async def _locked_expense(session, workspace, expense_id, revision) -> dict:
+    row = (
+        (
+            await session.execute(
+                text(f"""
+        SELECT {EXPENSE_COLUMNS} FROM cost.expense
+        WHERE id = :id AND workspace_id = :ws AND deleted_at IS NULL FOR UPDATE"""),
+                {"id": expense_id, "ws": workspace},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise AppError(404, "NOT_FOUND", "Expense was not found.")
+    if row["revision"] != revision:
+        raise AppError(409, "REVISION_CONFLICT", "Expense changed. Refresh before trying again.")
+    return dict(row)
+
+
+@router.patch("/expenses/{expense_id}")
+async def update_expense(
+    expense_id: UUID,
+    body: ExpensePatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k != "revision"}
+    if not changes:
+        raise AppError(400, "NO_CHANGES", "Supply at least one field to change.")
+    async with database(request).transaction(workspace) as session:
+        row = await _locked_expense(session, workspace, expense_id, body.revision)
+        merged = {**row, **changes}
+        merged["amount"] = None if merged.get("amount") is None else str(merged["amount"])
+        merged["rate"] = None if merged.get("rate") is None else str(merged["rate"])
+        _check_expense(merged)
+        await _owned_store(session, workspace, changes.get("store_id"))
+        values = _values({k: merged[k] for k in changes})
+        assignments = ", ".join(f"{col}=:{col}" for col in changes)
+        updated = (
+            (
+                await session.execute(
+                    text(f"""
+            UPDATE cost.expense SET {assignments}, revision = revision + 1, updated_at = now()
+            WHERE id = :id AND workspace_id = :ws RETURNING {EXPENSE_COLUMNS}"""),
+                    {**values, "id": expense_id, "ws": workspace},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="expense.updated",
+            trace_id=request.state.trace_id,
+            entity_type="expense",
+            entity_id=str(expense_id),
+            before={k: None if row[k] is None else str(row[k]) for k in changes},
+            after={k: None if v is None else str(v) for k, v in changes.items()},
+        )
+    return expense_out(updated)
+
+
+@router.delete("/expenses/{expense_id}", status_code=204)
+async def delete_expense(
+    expense_id: UUID,
+    request: Request,
+    revision: int = Query(...),
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    async with database(request).transaction(workspace) as session:
+        row = await _locked_expense(session, workspace, expense_id, revision)
+        await session.execute(
+            text("""
+            UPDATE cost.expense SET deleted_at = now(), revision = revision + 1, updated_at = now()
+            WHERE id = :id AND workspace_id = :ws"""),
+            {"id": expense_id, "ws": workspace},
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="expense.deleted",
+            trace_id=request.state.trace_id,
+            entity_type="expense",
+            entity_id=str(expense_id),
+            before={"name": row["name"], "kind": row["kind"]},
+        )

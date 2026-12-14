@@ -131,6 +131,7 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
             <MorePopover label="More · P&L"><dl className="popover-pnl">
               <dt>Net sales (ex tax)</dt><dd><MoneyText value={t.net_sales} /></dd>
               <dt>Cost of goods</dt><dd><MoneyText value={t.cogs} /></dd>
+              <dt>Expenses</dt><dd><MoneyText value={t.expenses} /></dd>
               <dt>Gross margin</dt><dd>{percent(t.gp_margin)}</dd>
               <dt>Net margin</dt><dd>{percent(t.np_margin)}</dd>
               <dt>ROI</dt><dd>{percent(t.roi)}</dd><dt>TACOS</dt><dd>{percent(t.tacos)}</dd>

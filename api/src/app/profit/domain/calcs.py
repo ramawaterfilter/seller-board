@@ -5,6 +5,7 @@ or presentation); a zero or missing denominator gives None, never 0 or an except
 aggregate ratios are ratios of sums; missing inputs propagate as None.
 """
 
+import calendar
 from collections.abc import Iterable, Sequence
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -208,3 +209,50 @@ def cogs_pct(net_sales_item: Decimal, pct: Decimal) -> Decimal:
 def freshness(age_hours: Decimal, max_age_hours: Decimal) -> str:
     """CALC-013 / GV-046: a source older than its window is STALE; values are kept, never 0."""
     return "STALE" if age_hours > max_age_hours else "FRESH"
+
+
+def amortize(fee: Decimal, days_in_month: int, day_count: int) -> Decimal:
+    """CALC-024 / GV-026: a monthly amount spread evenly over the days of its month."""
+    return fee / days_in_month * day_count
+
+
+def recognized_on(
+    frequency: str, amount: Decimal, starts_on: date, ends_on: date | None, day: date
+) -> Decimal:
+    """CALC-024 recognition schedule: the part of an indirect expense booked on `day`."""
+    if day < starts_on or (ends_on is not None and day > ends_on):
+        return ZERO
+    month_days = calendar.monthrange(day.year, day.month)[1]
+    if frequency == "one_time":
+        return amount if day == starts_on else ZERO
+    if frequency == "daily":
+        return amount
+    if frequency == "weekly":
+        return amount if (day - starts_on).days % 7 == 0 else ZERO
+    if frequency == "monthly":
+        return amount if day.day == min(starts_on.day, month_days) else ZERO
+    if frequency == "monthly_amortized":
+        return amortize(amount, month_days, 1)
+    raise ValueError(f"unknown frequency {frequency}")
+
+
+def variable_expense(
+    basis: str,
+    *,
+    rate: Decimal | None,
+    amount: Decimal | None,
+    sales: Decimal,
+    orders: int,
+    units: int,
+    ad_spend: Decimal,
+) -> Decimal:
+    """CALC-091 variable expense bases (costs positive)."""
+    if basis == "pct_of_sales":
+        return sales * rate
+    if basis == "pct_ad_spend":
+        return ad_spend * rate
+    if basis == "per_order":
+        return amount * orders
+    if basis == "per_unit":
+        return amount * units
+    raise ValueError(f"unknown basis {basis}")

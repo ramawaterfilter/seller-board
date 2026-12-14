@@ -150,7 +150,90 @@ def build_book(
     for row in read.order_counts(conn, workspace, ids, start, end):
         c = Components(orders=int(row["orders"]))
         finish(Cell(by_id[row["store_id"]], row["day"], None, c))
+    add_expenses(conn, workspace, book, by_id, start, end, convert)
     return book
+
+
+def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: date, convert):
+    """WP-10: indirect expenses (CALC-024 recognition) and variable rules (CALC-091) become
+    store-day expense cells. A workspace-wide indirect expense is allocated across every
+    active store by that day's sales share (equal split on a day without sales), so a
+    single-store view shows its share and the consolidated view sums back exactly (CALC-023)."""
+    rules = read.expenses(conn, workspace, start, end)
+    if not rules:
+        return
+    all_stores = read.active_store_ids(conn, workspace)
+    weights: dict[tuple, Decimal] = defaultdict(lambda: ZERO)
+    for row in read.daily_store_sales(conn, workspace, start, end):
+        probe = Components()
+        weights[(row["store_id"], row["day"])] += convert(
+            row["sales"], row["currency"], row["day"], probe
+        )
+    per_store_day: dict[tuple, Components] = defaultdict(Components)
+    for cell in book.cells:
+        key = (cell.store["id"], cell.day)
+        per_store_day[key] = per_store_day[key] + cell.c
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    for rule in rules:
+        for day in days:
+            if day < rule["starts_on"] or (rule["ends_on"] and day > rule["ends_on"]):
+                continue
+            if rule["kind"] == "indirect":
+                c = Components()
+                amount = convert(
+                    calcs.recognized_on(
+                        rule["frequency"], rule["amount"], rule["starts_on"], rule["ends_on"], day
+                    ),
+                    rule["currency"],
+                    day,
+                    c,
+                )
+                if not amount:
+                    continue
+                targets = [rule["store_id"]] if rule["store_id"] else all_stores
+                shares = [max(weights[(s, day)], ZERO) for s in targets]
+                if not any(shares):
+                    shares = [Decimal(1)] * len(targets)
+                for store_id, part in zip(
+                    targets, calcs.allocate(amount, shares, ALLOCATION_QUANTUM), strict=True
+                ):
+                    if store_id in by_id and part:
+                        book.cells.append(
+                            Cell(
+                                by_id[store_id],
+                                day,
+                                None,
+                                Components(indirect_expenses=part, flags=set(c.flags)),
+                            )
+                        )
+                continue
+            stores = [rule["store_id"]] if rule["store_id"] else list(by_id)
+            for store_id in stores:
+                if store_id not in by_id:
+                    continue
+                base = per_store_day.get((store_id, day))
+                if base is None:
+                    continue
+                c = Components()
+                unit_amount = (
+                    convert(rule["amount"], rule["currency"], day, c)
+                    if rule["amount"] is not None
+                    else None
+                )
+                value = calcs.variable_expense(
+                    rule["calc_basis"],
+                    rate=rule["rate"],
+                    amount=unit_amount,
+                    sales=pnl.sales(base),
+                    orders=base.orders,
+                    units=base.units,
+                    ad_spend=base.ad_spend,
+                )
+                if not value:
+                    continue
+                target = "ad_expenses" if rule["show_under_advertising"] else "variable_expenses"
+                c = Components(flags=set(c.flags), **{target: value})
+                book.cells.append(Cell(by_id[store_id], day, None, c))
 
 
 def total(cells, start: date | None = None, end: date | None = None) -> Components:
@@ -286,7 +369,13 @@ def products(book: Book, group_by: str) -> list[dict]:
     for store_id, level in store_level.items():
         keys = [k for k in rows if k[1] == store_id]
         weights = [max(pnl.sales(rows[k]), ZERO) for k in keys]
-        for name in ("payment_fees", "ad_spend"):
+        for name in (
+            "payment_fees",
+            "ad_spend",
+            "ad_expenses",
+            "variable_expenses",
+            "indirect_expenses",
+        ):
             amount = getattr(level, name)
             if not amount:
                 continue
@@ -323,6 +412,9 @@ def products(book: Book, group_by: str) -> list[dict]:
         (
             unallocated.payment_fees,
             unallocated.ad_spend,
+            unallocated.ad_expenses,
+            unallocated.variable_expenses,
+            unallocated.indirect_expenses,
             unallocated.unclassified_fees,
             unallocated.other_fees,
         )

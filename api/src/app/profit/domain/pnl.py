@@ -2,9 +2,11 @@
 
 A `Components` bucket holds signed-source amounts already converted to one currency.
 `compat_lines` is the Shopify stack (spec §3.10): Sales + Advertising + Payment fees +
-Unclassified fees + COGS + Tax (signed, costs negative). Shipping costs and pick & pack
-need WP-35 profiles and expenses need WP-10, so those lines are not shown yet (never 0).
-`cm_lines` regroups the same inputs; net profit must be identical (GV-074).
+Unclassified fees + COGS + Tax (signed, costs negative); net profit = gross profit +
+Expenses (indirect + variable, CALC-051). Variable rules flagged "show under advertising"
+are part of the Advertising line (CALC-079). Shipping costs and pick & pack need WP-35
+profiles, so those lines are not shown yet (never 0). `cm_lines` regroups the same inputs
+(variable before ads, indirect after, CALC-011/013); net profit must be identical (GV-074).
 """
 
 from dataclasses import dataclass, field, fields
@@ -27,6 +29,9 @@ class Components:
     unclassified_fees: Decimal = ZERO  # signed; Unclassified stays in totals (GV-011)
     other_fees: Decimal = ZERO  # signed; mapped lines without a dedicated stack row yet
     ad_spend: Decimal = ZERO  # positive spend
+    ad_expenses: Decimal = ZERO  # positive; variable rules shown under advertising (CALC-079)
+    variable_expenses: Decimal = ZERO  # positive; CALC-011 / CALC-091
+    indirect_expenses: Decimal = ZERO  # positive; CALC-024 recognized amounts
     cogs: Decimal | None = ZERO  # positive cost; None = COGS_MISSING (GV-018)
     orders: int = 0
     units: int = 0
@@ -69,10 +74,15 @@ def tax_line(c: Components) -> Decimal:
     return -(c.output_tax - c.refunded_tax)
 
 
+def advertising(c: Components) -> Decimal:
+    """CALC-079 advertising cost (positive): platform spend + flagged expenses."""
+    return c.ad_spend + c.ad_expenses
+
+
 def compat_lines(c: Components) -> dict[str, Decimal | None]:
     lines = {
         "sales": sales(c),
-        "advertising": -c.ad_spend,
+        "advertising": -advertising(c),
         "payment_fees": c.payment_fees,
         "unclassified_fees": c.unclassified_fees,
         "other_fees": c.other_fees,
@@ -80,7 +90,8 @@ def compat_lines(c: Components) -> dict[str, Decimal | None]:
         "tax": tax_line(c),
     }
     lines["gross_profit"] = calcs.gross_profit(*lines.values())
-    lines["net_profit"] = lines["gross_profit"]  # + expenses (WP-10) once they exist
+    lines["expenses"] = -(c.indirect_expenses + c.variable_expenses)
+    lines["net_profit"] = calcs.total([lines["gross_profit"], lines["expenses"]])
     return lines
 
 
@@ -89,7 +100,7 @@ def cm_lines(c: Components) -> dict[str, Decimal | None]:
     gp = calcs.gross_profit(
         net, c.payment_fees, c.unclassified_fees, c.other_fees, None if c.cogs is None else -c.cogs
     )
-    chain = calcs.net_profit_chain(gp, ZERO, c.ad_spend, ZERO)
+    chain = calcs.net_profit_chain(gp, c.variable_expenses, advertising(c), c.indirect_expenses)
     return {
         "net_sales": net,
         "payment_fees": c.payment_fees,
@@ -97,9 +108,11 @@ def cm_lines(c: Components) -> dict[str, Decimal | None]:
         "other_fees": c.other_fees,
         "cogs": None if c.cogs is None else -c.cogs,
         "gross_profit": gp,
+        "variable_expenses": -c.variable_expenses,
         "contribution_before_ads": chain["contribution_before_ads"],
-        "advertising": -c.ad_spend,
+        "advertising": -advertising(c),
         "contribution_after_ads": chain["contribution_after_ads"],
+        "indirect_expenses": -c.indirect_expenses,
         "net_profit": chain["net_profit"],
     }
 
@@ -133,17 +146,18 @@ def metrics(c: Components) -> dict:
         "orders": c.orders,
         "units": c.units,
         "returned_units": c.returned_units,
-        "ad_cost": c.ad_spend,
+        "ad_cost": advertising(c),
+        "expenses": c.indirect_expenses + c.variable_expenses,
         "cogs": c.cogs,
         "gross_profit": compat["gross_profit"],
         "net_profit": np,
         "np_margin": calcs.ratio(np, cm["net_sales"]),  # CALC-014 net basis (GV-135)
         "gp_margin": calcs.ratio(compat["gross_profit"], cm["net_sales"]),
         "roi": calcs.roi(np, c.cogs),
-        "roas": calcs.roas(compat["sales"], c.ad_spend),
-        "poas": calcs.poas(np, c.ad_spend),
-        "mer": calcs.roas(c.d2c_sales, c.ad_spend),  # D2C only, B2B excluded
-        "tacos": calcs.tacos(c.ad_spend, compat["sales"]),
+        "roas": calcs.roas(compat["sales"], advertising(c)),
+        "poas": calcs.poas(np, advertising(c)),
+        "mer": calcs.roas(c.d2c_sales, advertising(c)),  # D2C only, B2B excluded
+        "tacos": calcs.tacos(advertising(c), compat["sales"]),
         "aov": calcs.aov(compat["sales"], c.orders),
         "pct_refunds": calcs.units_ratio(c.returned_units, c.units),
         "flags": sorted(flags),
