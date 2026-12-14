@@ -114,7 +114,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
   }
 
   const disabled = preview || demo || !!busy;
-  return <><div className="page-heading"><div><span className="eyebrow">SALES CHANNELS</span><h1>Shopify connections</h1><p>Each store has its own access, currency, timezone and sync history.</p></div><button className="primary-button" disabled={disabled || !canManage} onClick={() => setAdding(!adding)}><Plus size={17} />Add store</button></div>
+  return <><div className="page-heading"><div><span className="eyebrow">SALES CHANNELS</span><h2>Shopify connections</h2><p>Each store has its own access, currency, timezone and sync history.</p></div><button className="primary-button" disabled={disabled || !canManage} onClick={() => setAdding(!adding)}><Plus size={17} />Add store</button></div>
     <div className="quality-bar"><ShieldCheck size={18} /><strong>Read-only integration</strong><span>No customer names, emails or addresses imported</span></div>
     {error && <ErrorNotice message={error} retry={() => { setError(''); void reload(); }} />}
     {notice && <div className="connection-notice" role="status"><CircleCheck size={18} />{notice}</div>}

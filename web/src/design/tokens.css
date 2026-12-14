@@ -57,6 +57,9 @@
   --tile-forecast: #8a5a12;
   --tile-lastmonth: #4e5d6c;
   --tile-text: #ffffff;
+  --nav-active-bg: #263b50;
+  --nav-active-text: #bcdfff;
+  --table-head: #151e28;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -109,4 +112,7 @@
   --tile-forecast: #8a5a12;
   --tile-lastmonth: #4e5d6c;
   --tile-text: #ffffff;
+  --nav-active-bg: #e3edf9;
+  --nav-active-text: #174a7a;
+  --table-head: #eef1f7;
 }

@@ -94,6 +94,10 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   connector unit tests; backend 125 tests, coverage 85.94 %. See
   docs/runbooks/ci-and-branch-rules.md.
 
+- Replica M1 shell (2026-12-14): mockup IA, ROUTES-driven routing for all 70 screens,
+  URL report filters, Ctrl-K, screen-contract drawer, generated screen contracts; web
+  tests 38 passed. Next: M2 ledger core + synthetic demo dataset (migration 0007).
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -162,8 +166,7 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M1 app-shell parity (App.tsx driven by ROUTES, mockup nav groups, entity/channel/
-store/period/currency filters, Ctrl-K, screen-contract drawer), then M2 ledger core
+M2 ledger core
 + synthetic demo dataset for 4 stores (migration 0007), then M3 profit engine/API.
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current

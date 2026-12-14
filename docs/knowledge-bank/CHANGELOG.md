@@ -398,3 +398,26 @@ Checks (CI simulation with throwaway PG16/Redis7 containers on 55432/56379, remo
 alembic upgrade/downgrade/upgrade ok, heads 1; pytest 125 passed, coverage 85.94 %;
 ruff clean; pre-commit all hooks passed (commit and push stages); web vitest 25 passed,
 build ok. CI itself has not run on GitHub yet (branch not pushed).
+
+## 2026-12-14 — replica M1: app shell parity (WP-02 remainder, WP-32/WP-33 shell)
+
+- web/src/shell/: nav.ts (mockup nav groups, related-screen tab bars, module/release
+  tags, ROUTES matcher with params and aliases), filters.ts (URL-query report filter),
+  Shell.tsx (sidebar, top-bar entity/reporting-data filters, Ctrl-K search, breadcrumb +
+  release chip, title, related tabs, store/period/currency row on reporting screens,
+  data-quality bar on every screen, screen-contract drawer), CommandPalette.tsx.
+- scripts/generate_web_register.py -> web/src/screenContracts.generated.ts (features,
+  conditional, MUST REQs, in-scope CALCs, WPs, releases per in-scope screen).
+- App.tsx routes all 70 screens through the shell (built pages: SCR-120/010 dashboard,
+  SCR-100, SCR-101, SCR-115; others render the Stub). /settings became pages/MyAccess.
+  Dashboard reads the shared filter; page h1s moved to the shell.
+- Tokens: nav-active-bg/-text and table-head in dark, light and rama sets; shell CSS
+  incl. 900 px rail and 390 px layouts.
+- Tests: shell.test.tsx (13): nav/tab screens in scope, route round trip for every
+  routable screen, params/aliases, search, contracts == independent register
+  recomputation, URL filter round trip, rendering, axe in light and dark.
+Checks: web vitest 38 passed (7 files); npm run build ok (JS 293.9 kB / 89.5 kB gzip);
+check_register exit 0; reference_calcs 155/155; ruff clean. Visual check in the
+built-in browser (preview mode, API not running) at 1440x900 and 390x844 against
+docs/ux/mockup: shell layout matches; mobile tab/sidebar/quality-bar overlaps fixed.
+NOT RUN: Playwright e2e (not installed), signed-in run against the API.

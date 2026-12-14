@@ -267,7 +267,7 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
   }
   return <>
     <div className="page-heading"><div><span className="eyebrow">ACCOUNT SETTINGS</span>
-      <h1>Entities, currency and stores</h1>
+      <h2>Entities, currency and stores</h2>
       <p>Workspace defaults, the legal entity and brand directories, and the store directory
         every channel row reports against.</p></div></div>
     {error && <ErrorNotice message={error} retry={() => { setError(''); void reload(); }} />}

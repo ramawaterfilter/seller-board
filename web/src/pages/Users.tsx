@@ -124,7 +124,7 @@ export function Users({ workspace, csrf, grants, preview, onSessionExpired }: {
   }
 
   const disabled = preview || !canManage || !!busy;
-  return <><div className="page-heading"><div><span className="eyebrow">ACCESS & ROLES</span><h1>Users and roles</h1>
+  return <><div className="page-heading"><div><span className="eyebrow">ACCESS & ROLES</span><h2>Users and roles</h2>
     <p>Function, product and market access for everyone in this workspace.</p></div>
     <button className="primary-button" disabled={disabled} onClick={() => { setInviting(!inviting); setSelected([]); }}>
       <UserPlus size={17} />Invite person</button></div>

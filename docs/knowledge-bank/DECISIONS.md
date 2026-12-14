@@ -140,3 +140,16 @@ vendor-named compat label stays "Compat mode"; its ChatGPT sign-in and browser
 storage are not replicated. Screens without register IDs (manual marketplace
 uploads, shared storage, product-review workbench) wait for CC-001. Milestones
 M0..M10 and HLD/LLD are in REPLICA_PLAN.md.
+
+## 2026-12-14 — replica M1 shell: mockup information architecture
+
+Sidebar follows the mockup's groups (Shopify & B2B, Profit & operations, Channels,
+Reports & settings) with module tags M01..M13 derived from the register domain, as
+approved in REPLICA_PLAN.md; this replaces the earlier Profit / Inventory / Money Back /
+Alerts / Channels / B2B / Settings grouping of the parity profile (Owner decision for
+the replica). Every screen still comes only from ROUTES (register); omitted screens and
+CC-001 items have no entry. Colour-coded period tiles are kept from the parity profile
+until the profit screens are rebuilt in M4 (the mockup uses neutral tiles). No router
+dependency: a ROUTES-derived matcher; parameterised routes without a value use 'all'
+(list view), fixed paths win over parameter paths. Report filters (entity, channel,
+store, period key, currency) live in the URL query; period boundaries stay server-side.
