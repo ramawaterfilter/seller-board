@@ -196,3 +196,205 @@ Store domain and ownership clarification needed before selecting the auth path.
 Sources: https://shopify.dev/docs/apps/build/dev-dashboard/create-apps-using-dev-dashboard
 and https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant
 and https://shopify.dev/docs/api/usage/access-scopes . No code changes/test runs.
+
+## 2026-10-20 — WP-03 invitations and scoped roles (F-A06 / REQ-006 / SCR-115)
+
+Continued WP-03 with the users/invitations slice, backend then frontend.
+
+Backend: migration 0004_user_invitations adds `ws.invitation` (email CITEXT,
+role_name, grants JSONB, unique token_hash, status pending/accepted/revoked/
+expired, 7-day expires_at, revision) with a partial unique index on pending
+emails, RLS workspace isolation plus a lookup policy keyed on
+`app.invitation_lookup` so the accept path can find a row by token hash before
+the caller's workspace is known, and app_rw DELETE on `ws.permission_scope`.
+Service layer (`workspace/service/users.py`) exposes a 25-entry function
+catalogue (incl. `*`), grant normalisation, a maker/checker guard that rejects
+self-granting `.approve`-family functions, list users/invitations, create
+invitation (SHA-256 token hash stored, plaintext returned once), revoke,
+accept (two-step RLS; COALESCE so an existing password is never overwritten),
+replace grants (last active admin cannot be demoted or deactivated) and
+set status (self-deactivation banned). Routes (`/users`, `/invitations`,
+`/invitations/{id}/revoke`, public `/invitations/accept` with origin check and
+rate limit, `/users/{id}/grants`, `/users/{id}`, `/functions`) are all gated by
+`require_permission("users.manage", product="*", market="*")`.
+
+Frontend: new `web/src/pages/Users.tsx` at `/settings/users` — directory table
+(person, role, function chips, product/market scopes, MFA method, last sign-in,
+status, edit/deactivate actions), invite form with a checkbox function picker,
+one-time accept-token panel (reveal/hide; no e-mail sender exists so the token
+is returned in the invite response for out-of-band delivery), pending-invitation
+table with revoke, and an informational note that e-mail OTP is the only
+sign-in path for invited users until self-service TOTP enrolment exists.
+App.tsx wires the route, breadcrumb and a Settings-page link (only when
+users.manage is granted). Small design tokens-only CSS for the function picker
+grid and settings link.
+
+Checks (UTF-8 env, RCI_TEST_DATABASE_URL to rci_test_foundation):
+`uv run --no-sync pytest -q` → 65 passed, 0 failed, 0 skipped (one
+Starlette/AnyIO deprecation warning), 30.73s; `uv run --no-sync ruff check
+api/src api/tests api/alembic` → clean; `cd web && npm run build` (tsc -b +
+Vite, strict TS) → passed; `alembic heads` → single head 0004 applied.
+Migration downgrade for 0004 is a no-op per the 0003 precedent (additive-only
+policy; tested `downgrade -1` + `upgrade head` round trip on 0003).
+
+Known blockers / deliberate limits: no e-mail sender, so invited users can only
+sign in via e-mail OTP once a sender exists; the accept token is displayed once
+in the UI and cannot be retrieved again. `ws.user.status` is account-wide, not
+per-workspace — deactivating a person blocks sign-in everywhere (per-workspace
+membership deferred to WP-04). Browser/axe acceptance for the Users page, the
+WP-04 workspace directory and real workspace names in the frontend remain
+pending. No commits were made in this session.
+
+
+## 2026-10-20 - WP-04 workspace settings and store directory (F-A03 / F-A04 / REQ-003 / REQ-004)
+
+First WP-04 slice: workspace configuration plus the store directory, with the
+SCR-101 account settings screen.
+
+Migration 0005_workspace_settings (applied to rci_local; additive only): adds
+ws.workspace.timezone (default 'Asia/Kolkata', editable - the India-first R0
+default, not a hard-coded marketplace fact) and ws.workspace.period_start_day
+(CHECK 1..31); creates ws.store (name unique per workspace, channel enum exactly
+per rule 13, market, currency CHAR(3) uppercase CHECK, timezone,
+period_start_day, active flag, revision, workspace RLS, SELECT/INSERT/UPDATE
+grants only - no DELETE, stores archive via active=false).
+
+API (workspace/api/settings.py): GET /workspace/settings for any member; PATCH
+gated by users.manage with optimistic revision (409 REVISION_CONFLICT), 400
+NO_CHANGES, IANA timezone validation via zoneinfo, ISO currency pattern,
+strip/control-character name check, audit action workspace.settings_updated.
+GET /stores for any member; POST /stores and PATCH /stores/{id} gated by
+users.manage (409 STORE_EXISTS on duplicate name, 404 outside the workspace,
+audit store.created / store.updated, market upper-cased, demo workspaces
+blocked by require_permission DEMO_READ_ONLY).
+
+Frontend: new web/src/pages/AccountSettings.tsx at /settings/account (SCR-101) -
+workspace defaults form (name, reporting currency, FX policy, default timezone
+with browser IANA datalist, period start day; the form remounts on revision so
+a 409 reload shows server truth), store directory table with edit/archive/
+reactivate, add/edit store form (channel select from the rule-13 enum). App.tsx
+wires route, breadcrumb, nav highlighting and Settings-page links; tokens-only
+CSS for forms inside settings panels.
+
+Local seed: initialize_shopify_workspace.py now ensures connectors.manage,
+profit.read and users.manage (ON CONFLICT DO NOTHING); ran it so the existing
+local integration workspace can write settings and stores.
+
+Checks (UTF-8, RCI_TEST_DATABASE_URL to rci_test_foundation):
+- uv run --no-sync pytest -q: 70 passed, 0 failed, 0 skipped (one Starlette/
+  AnyIO deprecation warning), ~21s. Includes 5 new REQ-marked tests: REQ-004
+  settings read/update/conflict/validation/guards, REQ-003 store lifecycle,
+  isolation and demo read.
+- uv run --no-sync ruff check api/src api/tests api/alembic scripts: clean.
+- cd web && npm run build (tsc -b + Vite, strict TS): passed, JS 216.9 kB raw
+  / 64.7 kB gzip.
+- uv run alembic heads: single head 0005_workspace_settings; downgrade -1 then
+  upgrade head round trip passed; column and constraint verified in the live DB.
+- python engineering/check_register.py: exit 0 (existing CALC-046 note only).
+- python engineering/reference_calcs.py: 155/155 PASS.
+
+NOT RUN: web npm run lint (script does not exist yet), mypy (not installed in
+this environment), browser/axe acceptance for the Account settings page.
+
+Deliberate limits: legal entities, brands and warehouses (rest of F-A03) are not
+built - stores only; workspace timezone and period are defaults that the profit
+core consumes from WP-07; GET /workspace/settings is membership-level because
+workspace name and timezone are not secret inside the workspace. Two test bugs
+were found and fixed during the slice: the duplicate-name catch used a psycopg
+diag attribute that asyncpg does not have (now a constraint-name substring
+check), and a test helper passed a headers dict where a session dict was
+expected. No commits were made in this session.
+
+
+## 2026-10-20 - WP-04 legal entity and brand directory (F-A03 remainder / REQ-003 / REQ-004)
+
+Migration 0006_entity_directory (applied to rci_local and rci_test_foundation,
+single head, downgrade -1 + upgrade head round trip passed): ws.legal_entity
+(name, country, active, unique (workspace_id, name), RLS, no DELETE), ws.brand
+(name, active, same pattern), ws.store gains optional legal_entity_id and
+brand_id foreign keys (additive; no FK from store to workspace consumers yet),
+ws.workspace gains fiscal_year_start_month SMALLINT 1..12 default 1 with a
+check constraint.
+
+API (api/src/app/workspace/api/settings.py): GET/POST /legal-entities and
+GET/POST/PATCH /brands - members read, users.manage write, extra=forbid bodies,
+name cleanup, country uppercased like market, ENTITY_EXISTS/BRAND_EXISTS on the
+unique name, REVISION_CONFLICT on stale If-Match style revision, 400
+NO_CHANGES, audit legal_entity.created/updated and brand.created/updated.
+PATCH /workspace/settings accepts fiscal_year_start_month (validated 1..12).
+POST/PATCH /stores accept legal_entity_id/brand_id and verify the referenced id
+belongs to the workspace under RLS (404 NOT_FOUND when absent); the link can be
+replaced but not yet cleared (explicit null is ignored - ceiling noted).
+
+Tests (api/tests/platform/test_workspace_settings.py): new REQ-003 test covers
+entity/brand create, duplicates, listing, archive via patch, store linking,
+orphan reference 404, peer write 404 and audit counts; REQ-004 tests now assert
+fiscal_year_start_month round trip and reject 13. Module: 6 tests.
+
+Frontend (web/src/pages/AccountSettings.tsx): shared entrySection renders the
+Legal entities and Brands panels (add/edit/archive/reactivate, country field
+only for entities); Workspace defaults form gains fiscal year start month;
+store form gains Legal entity and Brand selects fed from the directories;
+store table shows both columns; page heading updated to "Entities, currency and
+stores".
+
+Checks (UTF-8, RCI_TEST_DATABASE_URL to rci_test_foundation):
+- uv run --no-sync pytest -q: 71 passed, 0 failed, 0 skipped (one Starlette/
+  AnyIO deprecation warning), ~23s.
+- uv run --no-sync ruff check api/src api/tests api/alembic scripts: clean.
+- cd web && npm run build (tsc -b + Vite, strict TS): passed, JS 222.8 kB raw
+  / 65.9 kB gzip.
+- uv run alembic heads: single head 0006_entity_directory.
+- python engineering/check_register.py: exit 0 (existing CALC-046 note only).
+- python engineering/reference_calcs.py: 155/155 PASS.
+
+NOT RUN: web npm run lint (script does not exist yet), mypy (not installed in
+this environment), browser/axe acceptance for /settings/account.
+
+Deliberate limits: warehouses stay for the inventory slice (WP-15+); no
+per-workspace membership model yet (deferred); store legal/brand links cannot
+be cleared through PATCH (null is ignored); GST/TCS/calculation-logic tabs of
+SCR-101 wait for the tax and profit-core slices (tax settings remain UNVERIFIED
+until CA sign-off). No commits were made in this session.
+
+## 2026-12-14 — replica plan and mockup reference capture (M0)
+
+User requested a complete replica of the RAMA product workbench mockup, Shopify
+first for IN/UK/US/EU. Read the signed-in mockup through Chrome's built-in remote
+debugging (user enabled chrome://inspect remote debugging; agent attached over the
+DevTools WebSocket, navigation clicks only, no form submissions).
+- docs/knowledge-bank/REPLICA_PLAN.md: approved plan (context, stack, HLD, LLD,
+  milestones M0..M10, verification).
+- docs/ux/mockup/: 66 reference pages (65 screens + index) with desktop 1440 and
+  mobile 390x844 screenshots (145 JPEGs, ~19 MB); staff e-mails masked as
+  user@example.test in text and pixels; screens outside the register named MOCK-nnn.
+  Capture used the mockup's "All" data mode (synthetic INR data only).
+- docs/ux/mockup_gap_matrix.md: 70 in-scope screens -> mockup capture, owning WP,
+  milestone, repo status (59 captured; SCR-010/011/016 are inside the overview).
+- docs/governance/CC-001_mockup_extra_screens.md: draft change request (BLOCKER) for
+  MOCK-138 manual Amazon/Walmart uploads, MOCK-139 shared storage, M14 workbench.
+Capture/matrix tools kept out of the repo in .tmp/mockup-capture/.
+No application code, migrations or register/vector changes. No commits.
+
+## 2026-12-14 — pre-commit hooks, CI, branch rules, connector unit tests
+
+User asked for pre-commit, branch rules, CI and unit tests.
+- pre-commit 4.7.0 added to the uv dev group; .pre-commit-config.yaml (commit: no commit
+  to main, merge markers, YAML, >1 MB files, private keys, ruff, check_register,
+  reference_calcs, web typecheck; push: pytest, vitest). Hooks installed locally.
+- .github/workflows/ci.yml: jobs `api` (PG16 + Redis 7 services, pre-commit gates,
+  migration round trip + single head, pytest incl. DB tests, coverage >= 80 %) and
+  `web` (npm ci, vitest, build). Read-only permissions, no secrets, no deploy.
+- .github/rulesets/main.json + docs/runbooks/ci-and-branch-rules.md: PR required,
+  `api`/`web` checks required and up to date, no force push/deletion. NOT APPLIED:
+  gh is not logged in on this machine; a repository admin must apply it.
+- api/tests/ingestion/test_shopify_connector.py: 54 network-free REQ-123 tests for the
+  CON-05 client (revocation 401/403, 429 retry-after bounds, GraphQL throttling,
+  version/size guards, read-only scope probe), devfile credential binding and the
+  raw-write PII allow-list / 4-dp money normalization, pagination.
+- Bug fixed: persistent GraphQL THROTTLED after the last retry returned 502
+  SHOPIFY_QUERY_FAILED; now 429 SHOPIFY_THROTTLED (retryable).
+Checks (CI simulation with throwaway PG16/Redis7 containers on 55432/56379, removed after):
+alembic upgrade/downgrade/upgrade ok, heads 1; pytest 125 passed, coverage 85.94 %;
+ruff clean; pre-commit all hooks passed (commit and push stages); web vitest 25 passed,
+build ok. CI itself has not run on GitHub yet (branch not pushed).

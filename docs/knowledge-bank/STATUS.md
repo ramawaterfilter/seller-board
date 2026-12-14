@@ -1,6 +1,6 @@
 # Project status — read first each session
 
-Last updated: 2026-10-12. Application development started; no work package has
+Last updated: 2026-12-14. Application development started; no work package has
 passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED.
 
 ## Completed locally
@@ -35,12 +35,98 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   and partition-independent idempotency receipts. Applied to local application DB.
 - Created a separate non-demo integration workspace for the synthetic local account:
   84b41ae2-7ef9-46d9-9b02-57711c5f5b6d. Existing demo remains read only.
+- WP-03 invitations/roles backend: migration 0004_user_invitations (ws.invitation,
+  token hash, pending-unique email index, workspace RLS with app.invitation_lookup
+  for the accept path); users/invitations service and routes under users.manage
+  (list, create/revoke with 7-day TTL, accept, replace grants, status changes).
+  Maker/checker self-grant guard and last-admin protection enforced in the service.
+- WP-03 invitations/roles frontend: /settings/users page with directory table,
+  function-picker invite and edit forms, one-time token reveal (no e-mail sender
+  configured), revoke, activate/deactivate and pending-invitation table; Settings
+  links to it when users.manage is granted.
+- WP-04 first slice (F-A03/F-A04, REQ-003/004, SCR-101): migration
+  0005_workspace_settings (workspace timezone + period_start_day columns with
+  editable India-first defaults; ws.store directory - unique names, rule-13
+  channel enum, market/currency/timezone/period per store, workspace RLS,
+  archive via active, no DELETE); GET/PATCH /workspace/settings (members read,
+  users.manage write, revision 409, zoneinfo timezone + ISO currency validation,
+  workspace.settings_updated audit) and GET/POST/PATCH /stores (STORE_EXISTS,
+  store.created/store.updated audit); /settings/account page with workspace
+   defaults form and store directory (add/edit/archive/reactivate). Local
+   integration administrator granted users.manage so the writable workspace can
+   configure stores and settings.
+- WP-04 entity directory slice (F-A03 remainder, REQ-003/REQ-004, SCR-101
+  Entity & market): migration 0006_entity_directory (ws.legal_entity and
+  ws.brand - unique names per workspace, RLS, archive via active, no DELETE;
+  ws.store gains optional legal_entity_id/brand_id FKs; ws.workspace gains
+  fiscal_year_start_month 1..12 default 1). GET/POST/PATCH /legal-entities and
+  /brands under users.manage (ENTITY_EXISTS/BRAND_EXISTS, revision 409,
+  legal_entity.created/updated and brand.* audit); store create/update
+  validate referenced ids under workspace RLS (404 when absent). /settings/account
+  now shows Workspace defaults (incl. fiscal year start month), Legal entities,
+  Brands and Store directory panels; store form gains Legal entity and Brand
+  selects and the table shows both columns.
+- WP-02 first slice (design system, atlas, accessibility baseline; cross-cutting,
+  no F-/REQ- IDs): web test toolchain (vitest + @testing-library/* + axe-core +
+  jsdom, `npm test`); web/src/routes.ts generated from the register - 70 in-scope
+  routes typed as Record<ScreenId, RouteEntry>, 10 OMITTED screens deliberately
+  absent (P0); docs/ux/screen_atlas.md with all 80 rows (scope, roles, owning WP,
+  release); design tokens extended (typography/spacing/focus/success/info/chart
+  palettes, --border-strong for control borders) with parity-dark default,
+  parity-light and themes/rama.css token-only brand stub; ASSETS.md (assets +
+  licences, WCAG contrast table - all 15 pairs pass); components/ui/ directory
+  (Money with decimal.js HALF_EVEN, Button/Input/Select/Table/Tile/Dialog/
+  StatusBadge/StaleBadge/EmptyState/ErrorState/When + IA shells Sidebar,
+  ViewTabs, PeriodTiles, MorePopover, ColumnPicker, GroupBy, Heatmap,
+  ChannelChips, EntitySwitch, DataQualityBarSlot); pages/Stub.tsx explicit
+  unavailable state; six test suites (routes, tokens, Money, StatusBadge, axe
+  a11y in both themes, no-vendor-assets IP scan).
+
+- Replica plan M0 (2026-12-14): user wants a complete working replica of the
+  RAMA product workbench mockup, Shopify first for IN/UK/US/EU, all screen groups.
+  Plan with stack/HLD/LLD and milestones M0..M10 in REPLICA_PLAN.md; mockup reference
+  capture in docs/ux/mockup/ (65 screens, desktop + mobile screenshots, staff e-mails
+  masked); gap matrix docs/ux/mockup_gap_matrix.md; draft CC-001 (BLOCKER) for the
+  three mockup areas without register IDs in docs/governance/.
+
+- Delivery tooling (2026-12-14): pre-commit hooks (installed), GitHub Actions CI
+  (api + web jobs), branch ruleset JSON (not yet applied: gh not logged in), 54 Shopify
+  connector unit tests; backend 125 tests, coverage 85.94 %. See
+  docs/runbooks/ci-and-branch-rules.md.
 
 ## Verification
 
+Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
+(vitest, jsdom): 6 files, 25 passed, 0 failed, ~5s. `cd web && npm run build`
+(tsc -b strict + Vite): passed, JS 255.6 kB raw / 79.1 kB gzip. `python
+engineering/check_register.py` exit 0 (atlas cross-links ok; existing CALC-046
+note only). `python engineering/reference_calcs.py` 155/155 PASS.
+Backend (unchanged this slice, re-run for the report): `uv run --no-sync
+pytest -q` 71 passed, one Starlette/AnyIO deprecation warning, ~24s; ruff clean;
+`alembic heads` single head 0006_entity_directory. NOT RUN this slice: web
+`npm run lint` (no eslint installed and eslint is not in the WP-02 authorized
+dependency list), mypy (not installed), Playwright/axe browser runs (web tests/
+e2e not in WP-02 scope), schemathesis. Deviations recorded in CHANGELOG:
+jsdom + @types/node added beyond the pack's enumerated list (required by the
+authorized tests), vitest.config.ts added (test config), route table is 70 not
+the pack boilerplate 80 because the 10 OMITTED screens may not have routes (P0).
+
+Prior run (2026-10-20, WP-04 entity directory slice): `uv run --no-sync pytest -q`:
+71 passed, 0 failed/skipped, one Starlette/AnyIO deprecation warning, ~23s.
+`uv run --no-sync ruff check api/src api/tests api/alembic scripts`: clean.
+`cd web && npm run build` (tsc -b + Vite, strict TS): passed, JS 222.8 kB raw /
+65.9 kB gzip. `uv run alembic -c api/alembic.ini heads`: single head
+0006_entity_directory, applied to rci_local and rci_test_foundation;
+`downgrade -1` then `upgrade head` round trip passed. `python
+engineering/check_register.py` exit 0; `python engineering/reference_calcs.py`
+155/155 PASS. NOT RUN this slice: web `npm run lint` (script does not exist
+yet), mypy (not installed in this environment), browser/axe checks for the
+Account settings page. Docker postgres/redis containers running
+(rci_test_foundation used via RCI_TEST_DATABASE_URL).
+
 Shopify slice: seven read GraphQL queries validated against 2026-07 (one deprecated
 Shop.billingAddress warning). Frontend build passed. Migration upgrade applied;
-single head 0003_shopify_connections. Local integration workspace helper ran
+single head 0003_shopify_connections at that time. Local integration workspace helper ran
 successfully after fixing script import paths. No agent live provider requests or
 credential enrollment. Security/sync tests, migration round trip and browser/axe
 checks for this slice remain pending; older backend test counts do not cover it.
@@ -75,6 +161,16 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 
 ## Next concrete task
 
+Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
+M1 app-shell parity (App.tsx driven by ROUTES, mockup nav groups, entity/channel/
+store/period/currency filters, Ctrl-K, screen-contract drawer), then M2 ledger core
++ synthetic demo dataset for 4 stores (migration 0007), then M3 profit engine/API.
+Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
+openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
+uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.
+
+Earlier plan:
+
 User requested Shopify integration and versatility for five stores. First manual
 multi-store slice is implemented; follow docs/runbooks/local-shopify.md to install
 apps and configure secrets in a human terminal. Domains/ownership were not given.
@@ -83,19 +179,48 @@ offline token. OAuth install UI/refresh, bulk worker, webhooks/HMAC, Payments,
 normalization/refund/tax/fee reconciliation and profit reporting remain pending.
 DISC-10/29 remain open; current implementation is not full WP-12 acceptance.
 
-Complete the frontend login/browser/accessibility acceptance checks when requested,
-then continue WP-03 invitations / scoped role management under users.manage, with
-audit/demo protection, and WP-04 workspace directory/entity configuration. The
-frontend currently labels workspaces with numbered IDs; wire real names when the
-directory API exists. Then durable jobs/privacy and reporting ingestion/calculations.
-Read docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing auth.
+WP-03 invitations/roles (F-A06) are now implemented end to end (backend, tests,
+frontend page). Remaining WP-03 work: e-mail sender for invitation tokens and MFA
+codes, AWS/Vault secret adapters, remembered-device policy, durable worker jobs,
+mypy/CI gates, browser/axe acceptance for the Users page. Known gaps documented
+in CHANGELOG: invited users authenticate via e-mail OTP until self-service TOTP
+enrolment exists; no e-mail delivery is configured so the accept token is shown
+once in the UI; ws.user.status is account-wide, not per-workspace (per-workspace
+membership deferred to WP-04).
+
+WP-04 entity model now covers stores, legal entities, brands and the fiscal
+year start; warehouses remain (inventory slice, WP-15+). Verify the workspace
+switcher against SCR-002 (the switcher already exists at /workspaces with real
+names). WP-02 first slice (tokens, atlas, primitives, shells, six test suites)
+is done; its remainder is App.tsx consuming ROUTES for the 70 screens (App.tsx
+was outside the WP-02 authorized paths - needs an explicit scope decision or a
+follow-up slice), making the Stub screens and the B2B sidebar group reachable,
+and browser/axe Playwright acceptance. Then continue R0 order: WP-05
+(Amazon SP-API read-only, contract fixtures only), WP-06 (raw ledger).
+The workspace timezone and period_start_day values added here are defaults the
+profit core (WP-07+) must consume rather than re-derive. Read
+docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing auth.
 
 ## Pending work and dependencies
 
+- WP-02 remainder: App.tsx consuming ROUTES (70 stub routes reachable, B2B
+  sidebar group visible) - App.tsx sits outside the WP-02 authorized paths and
+  needs an explicit scope call; Playwright/axe browser acceptance; eslint/mypy
+  gates (neither installed; eslint not in the authorized dependency list).
+  Tokens, atlas, primitives, IA shells and the six unit/a11y/IP test suites
+  are implemented and green.
 - WP-01 human discovery/requirement freeze and connector access decisions.
-- WP-03 invitations / role management, real email sender, AWS/Vault auth key
-  adapters, remembered-device policy, worker/scheduler/queue dispatch and durable
-  job processing, broader demo fixtures, telemetry/privacy jobs, mypy/CI gates.
+- WP-03 remainder: real e-mail sender (invitation tokens and MFA codes),
+  AWS/Vault auth key adapters, remembered-device policy, worker/scheduler/queue
+  dispatch and durable job processing, broader demo fixtures, telemetry/privacy
+  jobs, mypy/CI gates, browser/axe acceptance for the Users page. Invitations,
+  grant editing and status changes are implemented (backend + UI).
+- WP-04 remainder: warehouses (F-A03 inventory slice),
+  per-workspace membership (deferred here), per-store timezone/period consumption
+  in the profit core (WP-07+), SCR-002 switcher verification, browser/axe
+  acceptance for /settings/account. Stores, legal entities, brands, workspace
+  settings (incl. fiscal year start) and /settings/account are implemented
+  (backend + UI).
 - Password reset and self-service MFA enrollment remain pending; the
   backend requires MFA by default, with an explicitly enabled local password-only
   override; MFA secrets support local/test devfile keys only.

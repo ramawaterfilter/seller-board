@@ -10,6 +10,8 @@ from app.platform.database import Database
 from app.platform.health import router
 from app.settings import Settings, get_settings
 from app.workspace.api.auth import router as auth_router
+from app.workspace.api.settings import router as settings_router
+from app.workspace.api.users import router as users_router
 from app.workspace.service.email_otp import NullEmailSender
 
 
@@ -65,6 +67,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(shopify_router, prefix="/api/v1")
+    app.include_router(users_router, prefix="/api/v1")
+    app.include_router(settings_router, prefix="/api/v1")
     return app
 
 

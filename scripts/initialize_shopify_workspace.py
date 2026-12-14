@@ -58,13 +58,22 @@ def main():
                     ),
                     {"id": role, "ws": workspace},
                 )
-                for function in ("connectors.manage", "profit.read"):
-                    conn.execute(
-                        text("""INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,
-                      function_code,product_scope,market_scope)
-                      VALUES (:ws,:user,:role,:function,'*','*')"""),
-                        {"ws": workspace, "user": user, "role": role, "function": function},
-                    )
+                created = True
+            else:
+                role = conn.execute(
+                    text("""SELECT role_id FROM ws.permission_scope
+                      WHERE workspace_id=:ws AND user_id=:user LIMIT 1"""),
+                    {"ws": workspace, "user": user},
+                ).scalar_one()
+                created = False
+            for function in ("connectors.manage", "profit.read", "users.manage"):
+                conn.execute(
+                    text("""INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,
+                  function_code,product_scope,market_scope)
+                  VALUES (:ws,:user,:role,:function,'*','*') ON CONFLICT DO NOTHING"""),
+                    {"ws": workspace, "user": user, "role": role, "function": function},
+                )
+            if created:
                 conn.execute(
                     text("""INSERT INTO platform.audit_log(workspace_id,actor_user_id,
                   actor_kind,action,trace_id)

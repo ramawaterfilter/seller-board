@@ -1,6 +1,26 @@
-:root {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+/* WP-02 design tokens. Parity profile: dark is the default set (:root and
+   [data-theme="dark"]); [data-theme="light"] swaps values only - no component
+   rewrites. web/src/design/themes/rama.css proves a token-only brand swap.
+   Raw colour literals are allowed ONLY in web/src/design/ (tokens.test.ts).
+   Contrast ratios for key pairs: see ASSETS.md ("Token contrast"). */
+
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
   --bg: #0f141a;
   --surface: #18202a;
   --surface-alt: #212b37;
@@ -8,6 +28,7 @@
   --text: #e6ebf0;
   --muted: #9aa7b4;
   --border: #394b5c;
+  --border-strong: #6b7f93;
   --accent: #7fb4e8;
   --accent-soft: #29334f;
   --button-bg: #7fb4e8;
@@ -16,9 +37,20 @@
   --warning-bg: #30281f;
   --danger: #ffc2c9;
   --danger-bg: #3a222b;
+  --success: #8fe3b0;
+  --success-bg: #14301f;
+  --info: #8ec9f5;
+  --info-bg: #14283a;
   --overlay: #070910b3;
   --shadow: 0 16px 50px #00000026;
+  --shadow-sm: 0 2px 8px #0000002e;
+  --focus: 0 0 0 2px #7fb4e8;
   --radius: 10px;
+  --chart-1: #7fb4e8;
+  --chart-2: #2fb6a8;
+  --chart-3: #b48cf2;
+  --chart-4: #f0b44c;
+  --chart-5: #ef8fa8;
   --tile-today: #2f6fae;
   --tile-yesterday: #1f7f74;
   --tile-mtd: #5a52b8;
@@ -28,6 +60,19 @@
 }
 :root[data-theme="light"] {
   color-scheme: light;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
   --bg: #f5f7fa;
   --surface: #ffffff;
   --surface-alt: #eef1f7;
@@ -35,6 +80,7 @@
   --text: #18212b;
   --muted: #55636f;
   --border: #c6cdd9;
+  --border-strong: #8b95a3;
   --accent: #1f5f99;
   --accent-soft: #e8edff;
   --button-bg: #1f5f99;
@@ -43,5 +89,24 @@
   --warning-bg: #fff4df;
   --danger: #9a2035;
   --danger-bg: #ffedf0;
+  --success: #106b3a;
+  --success-bg: #e7f7ec;
+  --info: #1f5f99;
+  --info-bg: #e8f1fb;
   --overlay: #16213a80;
+  --shadow: 0 16px 50px #16213a26;
+  --shadow-sm: 0 2px 8px #16213a24;
+  --focus: 0 0 0 2px #1f5f99;
+  --radius: 10px;
+  --chart-1: #1f5f99;
+  --chart-2: #0f7b6c;
+  --chart-3: #6b46c1;
+  --chart-4: #9a6a00;
+  --chart-5: #b13a56;
+  --tile-today: #2f6fae;
+  --tile-yesterday: #1f7f74;
+  --tile-mtd: #5a52b8;
+  --tile-forecast: #8a5a12;
+  --tile-lastmonth: #4e5d6c;
+  --tile-text: #ffffff;
 }

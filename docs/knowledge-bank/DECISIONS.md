@@ -124,3 +124,19 @@ move to arq/bulk before unattended or large-store use. No claimed automatic sync
 webhooks/Payments or profit. Append sanitized records with partition-independent
 idempotency receipts; retain partial imports explicitly on failure. Snapshot
 inventory versions use job IDs to retain reversions; order lines use parent time.
+
+## 2026-12-14 — replica of the RAMA product workbench mockup
+
+The Owner asked for a complete working replica of the RAMA Commerce Intelligence
+product workbench mockup (vanilla-JS prototype with synthetic data), Shopify first
+for India / UK / US / EU stores, all screen groups. Decisions taken with the user:
+UI first on a server-side synthetic demo dataset, then real Shopify data on the same
+screens; one store per entity (INR / GBP / USD / EUR) plus a Consolidated view using
+a manually entered, dated FX table (no live FX). Calculations are written once in
+the server profit engine (Decimal, golden vectors as oracle); the demo workspace is
+seeded with synthetic ledger facts, so phase 2 only adds Shopify normalization.
+The mockup is a behavioural/visual reference, never a formula source. Its
+vendor-named compat label stays "Compat mode"; its ChatGPT sign-in and browser
+storage are not replicated. Screens without register IDs (manual marketplace
+uploads, shared storage, product-review workbench) wait for CC-001. Milestones
+M0..M10 and HLD/LLD are in REPLICA_PLAN.md.

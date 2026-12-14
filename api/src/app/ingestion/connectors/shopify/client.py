@@ -123,9 +123,11 @@ class ShopifyClient:
             errors = result.get("errors", [])
             if errors:
                 codes = {e.get("extensions", {}).get("code") for e in errors}
-                if codes == {"THROTTLED"} and attempt < 3:
-                    await asyncio.sleep(2 ** (attempt + 1))
-                    continue
+                if codes == {"THROTTLED"}:
+                    if attempt < 3:
+                        await asyncio.sleep(2 ** (attempt + 1))
+                        continue
+                    break  # persistent throttling is retryable (429), not a query failure
                 if "ACCESS_DENIED" in codes:
                     raise AppError(
                         403,

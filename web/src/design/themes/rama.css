@@ -1,0 +1,58 @@
+/* RAMA brand token set - a stub proving the parity profile is a token-only
+   swap (teal, navy, sand gold; Fraunces / IBM Plex Sans). Same token names as
+   parity-dark/parity-light; components never change. Fonts fall back to the
+   system stack until the licensed font files are added and listed in
+   ASSETS.md. */
+
+:root[data-theme="rama"] {
+  color-scheme: dark;
+  --font-sans: "IBM Plex Sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 14px;
+  --fs-lg: 17px;
+  --fs-xl: 22px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --bg: #0a1e26;
+  --surface: #102b34;
+  --surface-alt: #173844;
+  --sidebar: #081a21;
+  --text: #eef6f7;
+  --muted: #a4b8bf;
+  --border: #2c4a55;
+  --border-strong: #5f7f8c;
+  --accent: #3fc1b2;
+  --accent-soft: #123c43;
+  --button-bg: #d9b45b;
+  --button-text: #1a2a10;
+  --warning: #e7c76a;
+  --warning-bg: #33301b;
+  --danger: #ffb9c3;
+  --danger-bg: #3c2129;
+  --success: #7fd8a6;
+  --success-bg: #13301f;
+  --info: #7ec4e8;
+  --info-bg: #122c3c;
+  --overlay: #041218c4;
+  --shadow: 0 16px 50px #00000033;
+  --shadow-sm: 0 2px 8px #00000038;
+  --focus: 0 0 0 2px #3fc1b2;
+  --radius: 10px;
+  --chart-1: #3fc1b2;
+  --chart-2: #d9b45b;
+  --chart-3: #7ea6f0;
+  --chart-4: #e7975b;
+  --chart-5: #c08ee0;
+  --tile-today: #1f6f85;
+  --tile-yesterday: #1c8574;
+  --tile-mtd: #5a52b8;
+  --tile-forecast: #96700f;
+  --tile-lastmonth: #4e5d6c;
+  --tile-text: #ffffff;
+}

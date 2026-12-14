@@ -1,0 +1,56 @@
+# Local gates. Install once: uv run pre-commit install
+# Fast checks run on commit; unit tests run on push. CI (.github/workflows/ci.yml) runs everything.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: no-commit-to-branch          # work on wp-XX/<slug> branches, never main
+        args: [--branch, main]
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: detect-private-key           # secrets never enter the repo (vault reference model)
+
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff (api, scripts)
+        entry: uv run --no-sync ruff check
+        language: system
+        types: [python]
+        files: ^(api|scripts)/
+      - id: check-register
+        name: register IDs and cross-links
+        entry: python -X utf8 engineering/check_register.py
+        language: system
+        pass_filenames: false
+        files: ^(engineering|docs|prompts|integration)/
+      - id: reference-calcs
+        name: golden vectors 155/155
+        entry: python -X utf8 engineering/reference_calcs.py
+        language: system
+        pass_filenames: false
+        files: ^engineering/
+      - id: web-typecheck
+        name: web typecheck (tsc strict)
+        entry: npm --prefix web run typecheck
+        language: system
+        pass_filenames: false
+        files: ^web/
+      - id: pytest
+        name: api unit tests (DB tests skip without RCI_TEST_DATABASE_URL)
+        entry: uv run --no-sync pytest -q
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+        files: ^(api|engineering|scripts|pyproject.toml|uv.lock)
+      - id: vitest
+        name: web unit tests
+        entry: npm --prefix web test
+        language: system
+        pass_filenames: false
+        stages: [pre-push]
+        files: ^web/

@@ -1,0 +1,83 @@
+# CI gates (AGENTS.md "Commands"). Synthetic data only: no secrets, no cloud credentials,
+# no deploy. Required status checks for main: "api" and "web".
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: rci_test_foundation
+          POSTGRES_USER: rci_local
+          POSTGRES_PASSWORD: synthetic-local-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U rci_local -d rci_test_foundation"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      RCI_ENV: test
+      RCI_SECRETS_BACKEND: devfile
+      RCI_DATABASE_URL: postgresql+psycopg://rci_local:synthetic-local-only@127.0.0.1:5432/rci_test_foundation
+      RCI_TEST_DATABASE_URL: postgresql+psycopg://rci_local:synthetic-local-only@127.0.0.1:5432/rci_test_foundation
+      RCI_REDIS_URL: redis://127.0.0.1:6379/0
+      RCI_DEV_SECRETS_FILE: ${{ runner.temp }}/auth-secrets.json
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv python install 3.12
+      - run: uv sync --locked
+      - name: Hygiene, ruff, register IDs, golden vectors (pre-commit)
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: no-commit-to-branch,web-typecheck
+      - name: Migrations round trip and single head
+        run: |
+          uv run alembic -c api/alembic.ini upgrade head
+          uv run alembic -c api/alembic.ini downgrade -1
+          uv run alembic -c api/alembic.ini upgrade head
+          test "$(uv run alembic -c api/alembic.ini heads | wc -l)" -eq 1
+      - name: Unit, golden and DB tests with coverage
+        run: uv run pytest -q --cov=api/src/app --cov-report=term-missing --cov-fail-under=80
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Unit, a11y and IP tests (vitest)
+        run: npm test
+      - name: Typecheck and build
+        run: npm run build
