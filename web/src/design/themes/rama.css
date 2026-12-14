@@ -55,4 +55,7 @@
   --tile-forecast: #96700f;
   --tile-lastmonth: #4e5d6c;
   --tile-text: #ffffff;
+  --nav-active-bg: #173844;
+  --nav-active-text: #9fe6dc;
+  --table-head: #0d2630;
 }

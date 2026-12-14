@@ -1,15 +1,14 @@
-import { Construction } from 'lucide-react';
 import { EmptyState } from '../components/ui';
+import { SCREEN_CONTRACTS } from '../screenContracts.generated';
+import type { ScreenId } from '../routes';
 
-/* WP-02 route stub: screens that are registered but whose data wiring lands in
-   a later work package render this explicit unavailable state - never mock
-   data. The route table in src/routes.ts is the source of truth for paths. */
-export function Stub({ screenId, name }: { screenId: string; name: string }) {
-  return <>
-    <div className="page-heading"><div>
-      <span className="eyebrow">{screenId}</span><h1>{name}</h1></div>
-      <Construction size={20} aria-hidden="true" /></div>
+/* Route stub: screens that are registered but whose data wiring lands in a later
+   work package render this explicit unavailable state - never mock data. The shell
+   renders the title, breadcrumb and screen contract. */
+export function Stub({ screenId }: { screenId: ScreenId }) {
+  const wps = SCREEN_CONTRACTS[screenId].wps;
+  return <section className="panel stub-panel">
     <EmptyState title="Arrives in a later work package"
-      detail="The screen exists in the register; its data and calculations are not implemented yet." />
-  </>;
+      detail={`The screen exists in the register${wps.length ? ` (${wps.join(', ')})` : ''}; its data and calculations are not implemented yet.`} />
+  </section>;
 }
