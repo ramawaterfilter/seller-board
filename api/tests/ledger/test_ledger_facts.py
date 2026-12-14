@@ -106,3 +106,15 @@ def test_demo_generator_is_deterministic_per_day_and_uses_only_synthetic_ids():
         )
         assert fee.amount < 0 and fee.currency == "GBP"
     assert all(o.order_ts.astimezone(UTC).tzinfo is UTC for o in orders)
+
+
+def test_seed_cutoff_drops_events_after_now():
+    from app.ledger.service.demo_seed import _not_after
+
+    market = next(m for m in MARKETS if m.key == "US")
+    facts = list(_facts(market, 7, date(2026, 10, 1), date(2026, 10, 2)))
+    cutoff = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
+    kept = list(_not_after(facts, cutoff))
+    stamps = [getattr(f, "order_ts", None) or getattr(f, "posted_ts", None) for f in kept]
+    assert all(s is None or s <= cutoff for s in stamps) and len(kept) < len(facts)
+    assert list(_not_after(facts, None)) == facts

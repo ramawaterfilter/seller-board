@@ -42,7 +42,7 @@ def main():
             if workspace is None:
                 raise SystemExit("Run scripts/initialize_local_auth.py first (creates SYNTH Demo).")
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('synth-demo-ledger'))"))
-            result = seed_demo(conn, workspace, args.as_of, args.days)
+            result = seed_demo(conn, workspace, args.as_of, args.days, not_after=datetime.now(UTC))
     finally:
         engine.dispose()
     print(

@@ -7,6 +7,9 @@ import { Login } from './pages/Login';
 import { Overview } from './pages/profit/Overview';
 import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
+import { Products } from './pages/costs/Products';
+import { CogsBatches } from './pages/costs/CogsBatches';
+import { FeeMapping } from './pages/costs/FeeMapping';
 import { Channels } from './pages/Channels';
 import { Users } from './pages/Users';
 import { AccountSettings } from './pages/AccountSettings';
@@ -125,6 +128,9 @@ export function App() {
   const canManageUsers = preview || (grants?.some(g => ['*', 'users.manage'].includes(g.function_code) && g.product_scope === '*') ?? false);
   const canReadProfit = preview || grants?.some(g => g.function_code === 'profit.read');
   const common = { workspace, csrf: identity?.csrf_token ?? '', grants: grants ?? [], preview, onSessionExpired: expireSession };
+  const demo = identity?.workspaces?.find(w => w.id === workspace)?.demo_mode ?? false;
+  const has = (...codes: string[]) => preview || (grants ?? []).some(g => ['*', ...codes].includes(g.function_code) && g.product_scope === '*');
+  const openBatches = (id: string) => navigate(pathFor('SCR-021', { id }) + filterQuery(filter));
 
   function page() {
     if (location.path === '/settings') return <MyAccess identity={identity} workspace={workspace} grants={grants ?? []}
@@ -141,6 +147,17 @@ export function App() {
         if (screen === 'SCR-013') return <PnL key={workspace} {...profit} />;
         if (screen === 'SCR-012') return <Chart key={workspace} {...profit} />;
         return <Overview key={workspace} {...profit} lockedChannel={screen === 'SCR-090' ? match?.params.channel : undefined} />;
+      }
+      case 'SCR-020':
+      case 'SCR-021':
+      case 'SCR-032': {
+        if (!has('costing.read', 'costing.write')) return <EmptyState title="Costing access not assigned" detail="Your workspace does not include costing.read permission. Ask your administrator for access." />;
+        const costs = { workspace, csrf: common.csrf, preview, onSessionExpired: expireSession,
+          readOnly: preview || demo || !has('costing.write') };
+        if (screen === 'SCR-020') return <Products key={workspace} {...costs} onOpenBatches={openBatches} />;
+        if (screen === 'SCR-021') return <CogsBatches key={`${workspace}:${match?.params.id}`} {...costs}
+          variantId={match?.params.id ?? 'all'} onOpenBatches={openBatches} />;
+        return <FeeMapping key={workspace} {...costs} />;
       }
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;

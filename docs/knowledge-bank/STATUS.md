@@ -110,6 +110,10 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   Profit & loss (compat/CM, heatmap), Chart, channel views on /api/v1/profit/*; verified in
   the browser against a seeded local stack. Regions/Trends/Order items/XLSX/compare deferred.
 
+- Replica M5a costing (2026-12-14): products with COGS coverage, COGS batch editor,
+  fee-code mapping (API + screens, audited, revisioned); backend 228 passed, coverage
+  90.67 %; verified in the browser on a seeded non-demo stack.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -178,8 +182,8 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M4b (Regions, Trends, Order items, XLSX, P&L compare) or M5 costs
-(products & COGS, expenses, shipping/payment-fee profiles).
+M5b expenses (indirect/variable, schedules) and shipping / payment-fee
+profiles feeding the P&L, or M4b (Regions, Trends, Order items, XLSX, compare).
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.

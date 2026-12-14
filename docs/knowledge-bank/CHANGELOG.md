@@ -508,3 +508,33 @@ wrapping and a stale quality-bar note.
 Deferred to a follow-up slice: Regions map (SCR-014, needs ship-region endpoint + geo
 data), Trends (SCR-015), Order items (SCR-017), XLSX export (openpyxl), P&L compare/YoY,
 "Choose tile metrics".
+
+## 2026-12-14 — replica M5a: products & COGS batches, fee mapping (WP-09 / WP-07)
+
+- Migration 0009_fee_taxonomy_revision: ledger.fee_taxonomy.revision + allowed P&L
+  lines (payment_fee, marketplace_fee, shipping, refund_admin, tax_withheld, other,
+  unclassified).
+- app/costing/api/routes.py: GET /products (current unit COGS, batches, units sold,
+  units without COGS, coverage present/partial/missing), GET/POST
+  /variants/{id}/cost-batches, PATCH/DELETE /cost-batches/{id} (body/query revision,
+  409 REVISION_CONFLICT, 409 BATCH_EXISTS, soft delete), GET /fee-taxonomy (events,
+  totals per currency, workspace timezone), PATCH /fee-taxonomy/{id}. costing.read /
+  costing.write; CSRF, demo read-only and audit on every write.
+- Web: costsApi.ts; pages/costs/Products.tsx (SCR-020), CogsBatches.tsx (SCR-021:
+  add / edit with revision / two-step soft delete, product picker for /products/all/cogs,
+  read-only mode), FeeMapping.tsx (SCR-032, last posted via <When> in workspace tz).
+- Demo seeder: no future-dated cost batches; optional not_after cutoff (CLI uses now)
+  so no synthetic events lie in the future.
+- Tests: test_costing_api.py (10, REQ-021/REQ-030: coverage, earlier batch completes
+  July profit with sales unchanged, revisions, unique dates, soft delete + audit,
+  invalid amounts incl. JSON number, reader/demo/CSRF refused, reclassification keeps
+  net profit identical); costs.test.tsx (6 incl. axe); seed cutoff test.
+Checks: backend 228 passed + 101 xfailed, coverage 90.67 % (costing API 94 %); alembic
+round trip ok, head 0009_fee_taxonomy_revision; ruff clean; web 51 passed, build ok.
+Browser check on a seeded non-demo local stack (all removed after): products coverage,
+UI batch add (stored 555.2500 INR, candle units without COGS 227 -> 0), fee
+reclassification in the UI (UNCLASSIFIED_FEE cleared, net profit unchanged to 4 dp);
+found and fixed UTC-sliced dates on fee mapping and seeded future events.
+Deferred to M5b: expenses (indirect/variable, schedules, CALC-011/024), shipping /
+pick-pack profiles, payment-fee rules (CALC-022), order inclusion rules, landed cost,
+import/export, bundles, recurring feeds, closed-period guard.

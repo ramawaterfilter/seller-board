@@ -246,7 +246,7 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
     return stores
 
 
-def _catalogue(conn, workspace: UUID, stores: dict[str, StoreRef], start: date) -> None:
+def _catalogue(conn, workspace: UUID, stores: dict[str, StoreRef], start: date, end: date) -> None:
     for sku, (title, cogs, _) in PRODUCTS.items():
         product = uuid5(NS, f"{workspace}:product:{sku}")
         variant = uuid5(NS, f"{workspace}:variant:{sku}")
@@ -279,9 +279,7 @@ def _catalogue(conn, workspace: UUID, stores: dict[str, StoreRef], start: date) 
         # early candle sales stay cogs_missing (GV-018), never zero.
         first = start + timedelta(days=90) if sku == "SKU-CANDLE-2" else start
         for i, quarter in enumerate(
-            m
-            for m in _months(first, start + timedelta(days=400))
-            if m.month in (1, 4, 7, 10) or m == first.replace(day=1)
+            m for m in _months(first, end) if m.month in (1, 4, 7, 10) or m == first.replace(day=1)
         ):
             batch = uuid5(NS, f"{workspace}:batch:{sku}:{quarter}")
             conn.execute(
@@ -427,16 +425,31 @@ def _facts(m: Market, seed: int, start: date, end: date):
             )
 
 
+def _not_after(facts, cutoff: datetime | None):
+    """Drop facts stamped after `cutoff` (no synthetic events in the future); a later
+    top-up adds them once their time has passed."""
+    for fact in facts:
+        stamp = getattr(fact, "order_ts", None) or getattr(fact, "posted_ts", None)
+        if cutoff is None or stamp is None or stamp <= cutoff:
+            yield fact
+
+
 def seed_demo(
-    conn, workspace: UUID, as_of: date, days: int = 365, seed: int = 20261214
+    conn,
+    workspace: UUID,
+    as_of: date,
+    days: int = 365,
+    seed: int = 20261214,
+    not_after: datetime | None = None,
 ) -> WriteResult:
     """Seed (or top up, idempotently) the demo workspace up to `as_of` inclusive."""
     conn.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(workspace)})
     start = as_of - timedelta(days=days - 1)
     stores = _setup(conn, workspace)
-    _catalogue(conn, workspace, stores, start)
+    _catalogue(conn, workspace, stores, start, as_of)
     _fx(conn, workspace, start, as_of)
     result = WriteResult()
     for m in MARKETS:
-        ingest(conn, stores[m.key], _facts(m, seed, start, as_of), cause="backfill", result=result)
+        facts = _not_after(_facts(m, seed, start, as_of), not_after)
+        ingest(conn, stores[m.key], facts, cause="backfill", result=result)
     return result

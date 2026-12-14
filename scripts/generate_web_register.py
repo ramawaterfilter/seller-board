@@ -19,9 +19,18 @@ def build() -> str:
     for req in reg["requirements"]:
         if req["priority"] == "MUST":
             reqs_by_feature.setdefault(req["feature"], []).append(req["id"])
-    contracts = {s["id"]: {"features": set(), "conditional": set(), "reqs": set(), "calcs": set(),
-                           "wps": set(), "releases": set()}
-                 for s in reg["screens"] if s["scope"] == "IN"}
+    contracts = {
+        s["id"]: {
+            "features": set(),
+            "conditional": set(),
+            "reqs": set(),
+            "calcs": set(),
+            "wps": set(),
+            "releases": set(),
+        }
+        for s in reg["screens"]
+        if s["scope"] == "IN"
+    }
     for f in reg["features"]:
         if f["disposition"] not in ("IN", "CONDITIONAL"):
             continue

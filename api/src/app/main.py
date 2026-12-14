@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from redis.asyncio import Redis
 
+from app.costing.api.routes import router as costing_router
 from app.errors import ErrorEnvelope, install_error_handlers
 from app.ingestion.api.shopify import router as shopify_router
 from app.platform.database import Database
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(profit_router, prefix="/api/v1")
+    app.include_router(costing_router, prefix="/api/v1")
     return app
 
 

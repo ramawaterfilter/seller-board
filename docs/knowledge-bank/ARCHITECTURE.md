@@ -87,6 +87,8 @@ entrypoints. AWS Mumbai primary, Hyderabad DR; human production gates.
 | api/src/app/profit/domain/calcs.py / pnl.py | Pure CALC functions; compat and CM stacks, metrics, null propagation |
 | api/src/app/profit/repo/read.py / service/report.py | Ledger aggregates per store-local day; FX with lineage; tiles, P&L, product rows |
 | api/src/app/profit/api/routes.py | GET /api/v1/profit/summary, tiles, pnl, products (market-scoped stores) |
+| api/src/app/costing/api/routes.py | Products/COGS coverage, cost batches, fee taxonomy (costing.read/write, audited) |
+| web/src/pages/profit/, web/src/pages/costs/ | Profit screens (overview, P&L, chart) and costing screens |
 | api/tests/golden/test_vectors.py | 139 in-scope golden vectors through app code (strict xfail by owning WP) |
 
 Foundation persistence uses explicit migration DDL and parameterized SQLAlchemy

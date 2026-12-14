@@ -435,3 +435,13 @@ td.numeric, th.numeric { white-space: nowrap; }
 .data-table .table-toolbar .search-field { flex: 1 1 200px; max-width: 320px; }
 .data-table .table-toolbar .panel-title { white-space: nowrap; }
 .table-toolbar .tile-more { width: auto; border: 0; padding: 0; }
+
+/* Replica M5a costing screens. Tokens only. */
+.pick-list { list-style: none; margin: 0; padding: 0 16px 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+.batch-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 16px; margin-bottom: 16px; }
+.batch-form .panel-title { flex-basis: 100%; }
+.batch-form .tiny { flex-basis: 100%; }
+.inline-form { padding: 4px 0; margin: 0; }
+.wide-field { flex: 1 1 220px; }
+.wide-field input { width: 100%; }
+.danger-button { color: var(--danger); border-color: var(--danger); }
