@@ -41,7 +41,7 @@ jobs:
       RCI_DATABASE_URL: postgresql+psycopg://rci_local:synthetic-local-only@127.0.0.1:5432/rci_test_foundation
       RCI_TEST_DATABASE_URL: postgresql+psycopg://rci_local:synthetic-local-only@127.0.0.1:5432/rci_test_foundation
       RCI_REDIS_URL: redis://127.0.0.1:6379/0
-      RCI_DEV_SECRETS_FILE: ${{ runner.temp }}/auth-secrets.json
+      RCI_DEV_SECRETS_FILE: /tmp/rci-auth-secrets.json  # runner context is not allowed in job env
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
