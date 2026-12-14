@@ -89,6 +89,11 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   masked); gap matrix docs/ux/mockup_gap_matrix.md; draft CC-001 (BLOCKER) for the
   three mockup areas without register IDs in docs/governance/.
 
+- Delivery tooling (2026-12-14): pre-commit hooks (installed), GitHub Actions CI
+  (api + web jobs), branch ruleset JSON (not yet applied: gh not logged in), 54 Shopify
+  connector unit tests; backend 125 tests, coverage 85.94 %. See
+  docs/runbooks/ci-and-branch-rules.md.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`

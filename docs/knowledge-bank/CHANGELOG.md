@@ -375,3 +375,26 @@ DevTools WebSocket, navigation clicks only, no form submissions).
   MOCK-138 manual Amazon/Walmart uploads, MOCK-139 shared storage, M14 workbench.
 Capture/matrix tools kept out of the repo in .tmp/mockup-capture/.
 No application code, migrations or register/vector changes. No commits.
+
+## 2026-12-14 — pre-commit hooks, CI, branch rules, connector unit tests
+
+User asked for pre-commit, branch rules, CI and unit tests.
+- pre-commit 4.7.0 added to the uv dev group; .pre-commit-config.yaml (commit: no commit
+  to main, merge markers, YAML, >1 MB files, private keys, ruff, check_register,
+  reference_calcs, web typecheck; push: pytest, vitest). Hooks installed locally.
+- .github/workflows/ci.yml: jobs `api` (PG16 + Redis 7 services, pre-commit gates,
+  migration round trip + single head, pytest incl. DB tests, coverage >= 80 %) and
+  `web` (npm ci, vitest, build). Read-only permissions, no secrets, no deploy.
+- .github/rulesets/main.json + docs/runbooks/ci-and-branch-rules.md: PR required,
+  `api`/`web` checks required and up to date, no force push/deletion. NOT APPLIED:
+  gh is not logged in on this machine; a repository admin must apply it.
+- api/tests/ingestion/test_shopify_connector.py: 54 network-free REQ-123 tests for the
+  CON-05 client (revocation 401/403, 429 retry-after bounds, GraphQL throttling,
+  version/size guards, read-only scope probe), devfile credential binding and the
+  raw-write PII allow-list / 4-dp money normalization, pagination.
+- Bug fixed: persistent GraphQL THROTTLED after the last retry returned 502
+  SHOPIFY_QUERY_FAILED; now 429 SHOPIFY_THROTTLED (retryable).
+Checks (CI simulation with throwaway PG16/Redis7 containers on 55432/56379, removed after):
+alembic upgrade/downgrade/upgrade ok, heads 1; pytest 125 passed, coverage 85.94 %;
+ruff clean; pre-commit all hooks passed (commit and push stages); web vitest 25 passed,
+build ok. CI itself has not run on GitHub yet (branch not pushed).
