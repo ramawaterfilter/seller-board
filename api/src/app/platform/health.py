@@ -34,6 +34,9 @@ async def readiness(request: Request):
     dependencies = {"postgres": postgres_status, "redis": redis_status}
     if all(status == "ok" for status in dependencies.values()):
         return {"status": "ok", "dependencies": dependencies}
-    code = "DEPENDENCIES_NOT_CONFIGURED" if "not_configured" in dependencies.values() \
+    code = (
+        "DEPENDENCIES_NOT_CONFIGURED"
+        if "not_configured" in dependencies.values()
         else "DEPENDENCIES_UNAVAILABLE"
+    )
     return error_response(request, 503, code, "Required dependencies are not ready.", dependencies)

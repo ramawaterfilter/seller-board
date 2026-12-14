@@ -1,0 +1,334 @@
+"""Golden vectors replayed through the application's own domain functions.
+
+Parametrised over the in-scope vectors only (vectors of OMITTED v0.3 calcs carry the
+marker omitted_v03 and run only in engineering/reference_calcs.py). A vector whose calc
+has no application implementation yet is xfail(strict=True) naming its work package, so
+it turns into a failure the moment an implementation exists but disagrees, and an
+xpass forces the adapter to be registered. Never edit golden_vectors.json to pass.
+"""
+
+import json
+from collections import defaultdict
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from app.profit.domain import calcs, pnl
+
+ROOT = Path(__file__).resolve().parents[3]
+REGISTER = json.loads((ROOT / "engineering/scope_register.json").read_text(encoding="utf-8"))
+VECTORS = json.loads((ROOT / "engineering/golden_vectors.json").read_text(encoding="utf-8"))[
+    "vectors"
+]
+IN_SCOPE_CALCS = {c["id"] for c in REGISTER["calculations"] if c["scope"] == "IN"}
+CALC_WPS: dict[str, set[str]] = defaultdict(set)
+for feature in REGISTER["features"]:
+    if feature["disposition"] in ("IN", "CONDITIONAL"):
+        for calc in filter(None, feature["calcs"].split(",")):
+            CALC_WPS[calc].add(feature["wp"])
+
+RATIO_KEYS = {
+    "margin",
+    "mean_of_row_margins_WRONG",
+    "roi",
+    "tacos",
+    "poas",
+    "pct",
+    "pct_refunds",
+    "sellable_pct",
+    "margin_net_basis",
+    "margin_gross_basis",
+}
+KNOWN_FEES = {
+    "Commission",
+    "FBAPerUnitFulfillmentFee",
+    "FixedClosingFee",
+    "TechnologyFee",
+    "FBAStorageFee",
+    "FBAWeightBasedFee",
+    "ItemTDS",
+    "AffordabilityExpense",
+    "PaymentRetraction",
+}
+
+
+def D(x) -> Decimal:  # noqa: N802 - test shorthand
+    return Decimal(str(x))
+
+
+def _age_hours(since: str, until: str) -> Decimal:
+    parse = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))  # noqa: E731
+    return D(int((parse(until) - parse(since)).total_seconds())) / 3600
+
+
+def _fees(i):
+    total, unclassified = calcs.fees_by_taxonomy(
+        [(f["code"], D(f["amt"])) for f in i["fees"]], KNOWN_FEES
+    )
+    out = {"fees_total": total, "unclassified": unclassified}
+    if unclassified:
+        out["alert"] = "UNKNOWN_FEE_CODE"
+    return out
+
+
+def _cogs_periods(i):
+    periods = [(date.fromisoformat(p["from"]), D(p["cost"])) for p in i["periods"]]
+    return {
+        "cogs": calcs.cogs(
+            calcs.unit_cost_at(periods, date.fromisoformat(i["order_date"])), i["qty"]
+        )
+    }
+
+
+def _cogs_missing(i):
+    value = calcs.cogs(None if i["cost"] is None else D(i["cost"]), i["qty"])
+    return {"cogs": None, "flag": "COGS_MISSING"} if value is None else {"cogs": value}
+
+
+def _gross_profit(i):
+    keys = ("net_sales", "fees", "refund_cost", "cogs", "shipping", "payment_fees")
+    return {"gross_profit": calcs.gross_profit(*(D(i[k]) for k in keys))}
+
+
+def _single_count(i):
+    gross, promo, principal = D(i["gross_sales"]), D(i["promo"]), D(i["refunded_principal"])
+    reversal, admin, fees, cogs = (
+        D(i["fee_reversal"]),
+        D(i["refund_admin_fee"]),
+        D(i["fees"]),
+        D(i["cogs"]),
+    )
+    in_sales = calcs.gross_profit(
+        calcs.net_sales(gross, promo, principal),
+        -calcs.refund_cost(D(0), reversal, admin),
+        fees,
+        cogs,
+    )
+    in_cost = calcs.gross_profit(
+        calcs.net_sales(gross, promo, D(0)),
+        -calcs.refund_cost(principal, reversal, admin),
+        fees,
+        cogs,
+    )
+    return {
+        "gp_principal_in_net_sales": in_sales,
+        "gp_principal_in_refund_cost": in_cost,
+        "equal": in_sales == in_cost,
+    }
+
+
+def _chain(i):
+    return calcs.net_profit_chain(
+        D(i["gross_profit"]), D(i["variable_expenses"]), D(i["ad_spend"]), D(i["indirect_alloc"])
+    )
+
+
+def _compat_amazon(i):
+    keys = (
+        "sales",
+        "promo",
+        "advertising",
+        "shipping",
+        "giftwrap",
+        "refund_cost",
+        "amazon_fees",
+        "cogs",
+        "output_tax",
+    )
+    return calcs.gross_profit(*(D(i[k]) for k in keys))
+
+
+def _compat_vs_cm(i):
+    gp = _compat_amazon(i)
+    np_compat = gp + D(i["indirect"])
+    net_sales = D(i["sales"]) + D(i["promo"]) + D(i["output_tax"])  # CM: ex output tax
+    gp_cm = calcs.gross_profit(
+        net_sales,
+        D(i["shipping"]),
+        D(i["giftwrap"]),
+        D(i["refund_cost"]),
+        D(i["amazon_fees"]),
+        D(i["cogs"]),
+    )
+    np_cm = calcs.net_profit_chain(gp_cm, D(0), -D(i["advertising"]), -D(i["indirect"]))[
+        "net_profit"
+    ]
+    return {"np_compat": np_compat, "np_cm": np_cm, "equal": np_compat == np_cm}
+
+
+def _compat_shopify(i):
+    keys = (
+        "sales",
+        "advertising",
+        "shipping_costs",
+        "pick_pack",
+        "payment_fees",
+        "cogs",
+        "tax",
+        "chargebacks",
+    )
+    return {"gross_profit": calcs.gross_profit(*(D(i[k]) for k in keys))}
+
+
+def _shopify_stack_identity():
+    """The app's own stack (pnl.py) keeps compat NP == CM NP (GV-074 identity)."""
+    c = pnl.Components(
+        gross=D("50000"),
+        promo=D("1000"),
+        output_tax=D("7474.58"),
+        payment_fees=D("-1000"),
+        ad_spend=D("8000"),
+        cogs=D("20000"),
+    )
+    assert pnl.compat_lines(c)["net_profit"] == pnl.cm_lines(c)["net_profit"]
+
+
+ADAPTERS = {
+    "GV-001": lambda i: {
+        "gross_sales": calcs.gross_sales((D(x["price"]), x["qty"]) for x in i["items"])
+    },
+    "GV-002": lambda i: {
+        "net_sales": calcs.net_sales(D(i["gross"]), D(i["promo"]), D(i["refund_product"]))
+    },
+    "GV-003": lambda i: {"net_sales": calcs.ex_tax(D(i["gross_incl"]), D(i["vat_rate"]))},
+    "GV-004": _fees,
+    "GV-011": _fees,
+    "GV-005": lambda i: {
+        "refund_cost": calcs.refund_cost(
+            D(i["refunded"]), D(i["fee_reversal"]), D(i["refund_admin_fee"])
+        )
+    },
+    "GV-006": _cogs_periods,
+    "GV-018": _cogs_missing,
+    "GV-069": lambda i: {"cogs": calcs.cogs_pct(D(i["net_sales_item"]), D(i["pct"]))},
+    "GV-014": _gross_profit,
+    "GV-143": _single_count,
+    "GV-015": _chain,
+    "GV-066": lambda i: {
+        "contribution_before_ads": calcs.net_profit_chain(
+            D(i["gross_profit"]), D(i["variable_expenses"]), None, D(0)
+        )["contribution_before_ads"]
+    },
+    "GV-067": lambda i: {
+        "contribution_after_ads": calcs.net_profit_chain(
+            D(i["contribution_before_ads"]), D(0), D(i["ad_spend"]), D(0)
+        )["contribution_after_ads"]
+    },
+    "GV-017": lambda i: {
+        "margin": calcs.margin_of_rows((D(r["profit"]), D(r["sales"])) for r in i["rows"]),
+        "mean_of_row_margins_WRONG": sum(D(r["profit"]) / D(r["sales"]) for r in i["rows"])
+        / len(i["rows"]),
+    },
+    "GV-019": lambda i: {"margin": calcs.ratio(D(i["profit"]), D(i["sales"]))},
+    "GV-135": lambda i: {
+        "margin_net_basis": calcs.ratio(D(i["net_profit"]), D(i["sales"]) - D(i["output_tax"])),
+        "margin_gross_basis": calcs.ratio(D(i["net_profit"]), D(i["sales"])),
+    },
+    "GV-030": lambda i: {"sales": calcs.gross_sales([(D(i["business_sales"]), 1)])},
+    "GV-053": lambda i: {"roi": calcs.roi(D(i["net_profit"]), D(i["cogs"]))},
+    "GV-054": lambda i: {"roi": calcs.roi(D(i["net_profit"]), D(i["cogs"]))},
+    "GV-068": lambda i: {"roi": calcs.roi(D(i["net_profit"]), D(i["cogs"]))},
+    "GV-055": lambda i: {"asp": calcs.asp(D(i["revenue"]), i["units_sold"], i["units_refunded"])},
+    "GV-056": lambda i: {"aov": calcs.aov(D(i["gross_sales"]), i["orders"])},
+    "GV-045": lambda i: {
+        "forecast": calcs.run_rate(D(i["mtd_sales"]), i["elapsed_days"], i["days_in_month"])
+    },
+    "GV-046": lambda i: {
+        "status": calcs.freshness(_age_hours(i["last_sync"], i["as_of"]), D(i["max_age_hours"])),
+        "sales": D(i["sales_cached"]),
+        "treated_as_zero": False,
+    },
+    "GV-033": lambda i: {
+        "inr": calcs.fx(
+            D(i["amount_gbp"]),
+            D(i["rates"][i["order_date" if i["policy"] == "order" else "posted_date"]]),
+        )
+    },
+    "GV-083": lambda i: {
+        "blended_roas": calcs.roas(D(i["sales"]), D(i["ad_spend"])),
+        "poas": calcs.poas(D(i["net_profit"]), D(i["ad_spend"])),
+    },
+    "GV-103": lambda i: {
+        "advertising_cost": calcs.advertising_cost(
+            [D(x) for x in i["platform_spend"]],
+            D(i["flagged_expenses"]),
+            D(i["local_tax_rate"]),
+            i["tax_recoverable"],
+        )
+    },
+    "GV-155": lambda i: {
+        case: calcs.split_ad_spend(
+            D(i["connector_spend"]), [(c, D(a)) for c, a in i["settlement"]], i["mapping"], case
+        )
+        for case in i["cases"]
+    },
+    "GV-048": lambda i: {"tacos": calcs.tacos(D(i["ad_spend"]), D(i["total_sales"]))},
+    "GV-141": lambda i: {"tacos": calcs.tacos(D(i["advertising_cost"]), D(i["compat_sales"]))},
+    "GV-073": lambda i: {"gross_profit": _compat_amazon(i)},
+    "GV-074": _compat_vs_cm,
+    "GV-075": _compat_shopify,
+    "GV-077": lambda i: {"pct_refunds": calcs.units_ratio(i["returned_units"], i["units_sold"])},
+    "GV-078": lambda i: {"sellable_pct": calcs.units_ratio(i["sellable_returned"], i["returned"])},
+    "GV-146": lambda i: {
+        "results": [
+            dict(zip(("delta", "pct"), calcs.change(D(c), D(p)), strict=True))
+            for c, p in i["cases"]
+        ]
+    },
+    "GV-027": lambda i: (lambda parts: {"allocations": parts, "sum": sum(parts, D(0))})(
+        calcs.allocate(D(i["total"]), [D(w) for w in i["weights"]], D("0.01"))
+    ),
+}
+
+
+def _matches(expected, got, key="") -> bool:
+    if isinstance(expected, dict):
+        return isinstance(got, dict) and all(
+            _matches(v, got.get(k), k) for k, v in expected.items()
+        )
+    if isinstance(expected, list):
+        return (
+            isinstance(got, list)
+            and len(got) == len(expected)
+            and all(_matches(e, g, key) for e, g in zip(expected, got, strict=True))
+        )
+    if expected is None or isinstance(expected, (bool, str)):
+        return got == expected
+    if not isinstance(got, Decimal):
+        return False
+    return got.quantize(D("0.0001" if key in RATIO_KEYS else "0.01")) == D(expected)
+
+
+def _params():
+    for vector in VECTORS:
+        if vector["calc"] not in IN_SCOPE_CALCS:
+            continue
+        marks = []
+        if vector["id"] not in ADAPTERS:
+            owner = ", ".join(sorted(CALC_WPS[vector["calc"]])) or "unassigned"
+            marks.append(
+                pytest.mark.xfail(
+                    strict=True,
+                    raises=NotImplementedError,
+                    reason=f"{vector['calc']} not implemented yet ({owner})",
+                )
+            )
+        yield pytest.param(vector, id=f"{vector['id']}-{vector['calc']}", marks=marks)
+
+
+def test_in_scope_vector_count():
+    assert sum(1 for v in VECTORS if v["calc"] in IN_SCOPE_CALCS) == 139
+
+
+@pytest.mark.parametrize("vector", list(_params()))
+def test_golden_vector(vector):
+    adapter = ADAPTERS.get(vector["id"])
+    if adapter is None:
+        raise NotImplementedError(vector["id"])
+    got = adapter(json.loads(json.dumps(vector["input"])))
+    assert _matches(vector["expected"], got), (vector["expected"], got)
+
+
+def test_invariant_compat_equals_cm_net_profit():
+    _shopify_stack_identity()

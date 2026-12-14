@@ -333,8 +333,9 @@ async def stores(request: Request, workspace=Depends(selected_workspace)):
         rows = (
             (
                 await session.execute(
-                    text(f"SELECT {STORE_COLUMNS} FROM ws.store "
-                         "WHERE workspace_id=:ws ORDER BY name"),
+                    text(
+                        f"SELECT {STORE_COLUMNS} FROM ws.store WHERE workspace_id=:ws ORDER BY name"
+                    ),
                     {"ws": workspace},
                 )
             )
@@ -436,9 +437,7 @@ async def update_store(
         if row is None:
             raise AppError(404, "NOT_FOUND", "Store was not found.")
         if row["revision"] != body.revision:
-            raise AppError(
-                409, "REVISION_CONFLICT", "Store changed. Refresh before trying again."
-            )
+            raise AppError(409, "REVISION_CONFLICT", "Store changed. Refresh before trying again.")
         if body.legal_entity_id is not None and not await _owned(
             session, "ws.legal_entity", body.legal_entity_id, workspace
         ):
@@ -485,8 +484,10 @@ async def legal_entities(request: Request, workspace=Depends(selected_workspace)
         rows = (
             (
                 await session.execute(
-                    text(f"SELECT {LEGAL_ENTITY_COLUMNS} FROM ws.legal_entity "
-                         "WHERE workspace_id=:ws ORDER BY name"),
+                    text(
+                        f"SELECT {LEGAL_ENTITY_COLUMNS} FROM ws.legal_entity "
+                        "WHERE workspace_id=:ws ORDER BY name"
+                    ),
                     {"ws": workspace},
                 )
             )
@@ -592,8 +593,9 @@ async def brands(request: Request, workspace=Depends(selected_workspace)):
         rows = (
             (
                 await session.execute(
-                    text(f"SELECT {BRAND_COLUMNS} FROM ws.brand "
-                         "WHERE workspace_id=:ws ORDER BY name"),
+                    text(
+                        f"SELECT {BRAND_COLUMNS} FROM ws.brand WHERE workspace_id=:ws ORDER BY name"
+                    ),
                     {"ws": workspace},
                 )
             )
@@ -614,8 +616,9 @@ async def create_brand(
     async with database(request).transaction(workspace) as session:
         try:
             await session.execute(
-                text("INSERT INTO ws.brand(id,workspace_id,name) "
-                     "VALUES (:id,:ws,:name) RETURNING id"),
+                text(
+                    "INSERT INTO ws.brand(id,workspace_id,name) VALUES (:id,:ws,:name) RETURNING id"
+                ),
                 {"id": brand_id, "ws": workspace, "name": body.name},
             )
         except IntegrityError as exc:
@@ -665,9 +668,7 @@ async def update_brand(
         if row is None:
             raise AppError(404, "NOT_FOUND", "Brand was not found.")
         if row["revision"] != body.revision:
-            raise AppError(
-                409, "REVISION_CONFLICT", "Brand changed. Refresh before trying again."
-            )
+            raise AppError(409, "REVISION_CONFLICT", "Brand changed. Refresh before trying again.")
         await _apply_update(session, "ws.brand", changes, brand_id, workspace)
         await append_audit(
             session,

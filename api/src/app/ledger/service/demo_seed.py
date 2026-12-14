@@ -177,8 +177,8 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
         conn.execute(
             text("""
             INSERT INTO ws.store(id,workspace_id,name,channel,market,currency,timezone,
-              legal_entity_id)
-            VALUES (:id,:ws,:name,'shopify',:market,:currency,:tz,:entity)
+              legal_entity_id,tax_basis)
+            VALUES (:id,:ws,:name,'shopify',:market,:currency,:tz,:entity,:basis)
             ON CONFLICT DO NOTHING"""),
             {
                 "id": store,
@@ -188,6 +188,15 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
                 "currency": m.currency,
                 "tz": m.timezone,
                 "entity": entity,
+                "basis": "inclusive" if m.tax_inclusive else "exclusive",
+            },
+        )
+        conn.execute(
+            text("UPDATE ws.store SET tax_basis=:basis WHERE id=:id AND workspace_id=:ws"),
+            {
+                "id": store,
+                "ws": workspace,
+                "basis": "inclusive" if m.tax_inclusive else "exclusive",
             },
         )
         connector = uuid5(NS, f"{workspace}:connector:{m.key}")

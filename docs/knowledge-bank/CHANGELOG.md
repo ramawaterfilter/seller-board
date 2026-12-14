@@ -452,3 +452,33 @@ pre-commit all hooks passed incl. ruff, check_register, reference_calcs 155/155,
 typecheck; pre-push pytest + vitest passed.
 NOT RUN: scripts/seed_demo_ledger.py against the local rci_local DB (local Postgres
 container not running; port 5432 is used by another project).
+
+## 2026-12-14 — replica M3: profit engine and reporting API (WP-07/WP-08/WP-32/WP-34 slice)
+
+- Migration 0008_store_tax_basis: ws.store.tax_basis (inclusive/exclusive, spec
+  ws.marketplace.tax_basis); demo US store exclusive.
+- app/profit/domain/calcs.py: CALC-001/002/003/004/005/010/011/012/013/014/015/016/017/
+  023/026/030/045/050/051/053/054/059/079/108 as exact Decimal functions (null on zero
+  or unknown denominators, null propagation, conserving allocation).
+- app/profit/domain/pnl.py: Components; Shopify compat stack (Sales, Advertising,
+  Payment fees, Unclassified fees, Other fees, COGS, Tax) and CM regrouping; compat NP ==
+  CM NP enforced (PL_MODE_MISMATCH otherwise); metrics incl. NP margin (net basis), ROI,
+  ROAS, POAS, MER (D2C), TACOS, AOV, % refunds. Shipping/pick-pack (WP-35) and expenses
+  (WP-10) lines are not shown until those exist (never zero).
+- app/profit/repo/read.py + service/report.py: on-read aggregates per store-local day and
+  variant (period-method COGS by order date), refunds, fees by taxonomy line, ad spend,
+  order counts; FX via workspace manual rates (direct / inverse / one pivot) with rate-id
+  lineage, FX_MISSING -> null money; tiles (today/yesterday/MTD/forecast/last month,
+  CALC-108 vs prior same elapsed days), P&L by day/month, product/store/entity/channel
+  rows with store-level fees and spend allocated by Sales share + Unallocated row.
+- app/profit/api/routes.py: GET /api/v1/profit/summary|tiles|pnl|products (entity,
+  channel, store, period keys resolved server-side, custom from/to, currency, grain,
+  basis, group_by). Stores filtered by profit.read market scope (market:<m> /
+  country:<c> / *); product-scoped grants see nothing until product filtering exists.
+- api/tests/golden/test_vectors.py: 139 in-scope vectors through app code — 38 pass,
+  101 xfail(strict) naming their WPs; plus profit domain invariants (compat == CM,
+  null propagation, ratio of sums, allocation conservation, FX paths/round trip,
+  periods) and 9 PostgreSQL API tests (REQ-079).
+Checks (throwaway PG16/Redis7, removed): alembic round trip ok, head 0008_store_tax_basis;
+pytest 216 passed + 101 xfailed, coverage 90.42 % (profit 96-100 %, ledger 95-100 %);
+ruff clean; pre-commit hooks passed (check_register, reference_calcs 155/155).

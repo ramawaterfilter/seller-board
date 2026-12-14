@@ -1,0 +1,216 @@
+"""Read model for profit reporting: ledger aggregates per store, store-local day and variant.
+
+Synchronous (Connection/Session) so the async API calls it through AsyncSession.run_sync
+and tests call it directly. Every query filters workspace_id and the caller's visible
+stores; amounts stay in their source currency (FX happens in the service, §3.1).
+ponytail: aggregates are computed on read; materialize profit.pnl_product_day (§3.3) when
+volume makes this slow.
+"""
+
+from datetime import date
+from uuid import UUID
+
+from sqlalchemy import text
+
+LOCAL_DAY = "(({ts}) AT TIME ZONE s.timezone)::date"
+
+
+def visible_stores(conn, workspace: UUID, user: UUID) -> list[dict]:
+    """Active stores the user may read profit for (function profit.read, market scope matching
+    the store market or its legal entity country). Product-scoped grants see nothing until
+    product filtering exists (fail closed)."""
+    rows = (
+        conn.execute(
+            text("""
+        SELECT s.id, s.name, s.market, s.currency, s.timezone, s.tax_basis, s.channel,
+               s.legal_entity_id, le.name AS entity_name, c.kind AS channel_kind
+        FROM ws.store s
+        LEFT JOIN ws.legal_entity le ON le.id = s.legal_entity_id
+        JOIN ws.channel c ON c.code = s.channel
+        WHERE s.workspace_id = :ws AND s.active
+          AND EXISTS (
+            SELECT 1 FROM ws.permission_scope p JOIN ws."user" u ON u.id = p.user_id
+            WHERE p.user_id = :user AND p.workspace_id = :ws AND u.status = 'active'
+              AND p.function_code IN ('*', 'profit.read') AND p.product_scope = '*'
+              AND p.market_scope IN ('*', 'market:' || s.market,
+                'country:' || coalesce(le.country, ''))
+              AND (p.expires_at IS NULL OR p.expires_at > now()))
+        ORDER BY s.name"""),
+            {"ws": workspace, "user": user},
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(r) for r in rows]
+
+
+def workspace_settings(conn, workspace: UUID) -> dict:
+    return dict(
+        conn.execute(
+            text("SELECT reporting_currency, timezone FROM ws.workspace WHERE id = :ws"),
+            {"ws": workspace},
+        )
+        .mappings()
+        .one()
+    )
+
+
+def rates(conn, workspace: UUID) -> list[dict]:
+    rows = (
+        conn.execute(
+            text("""
+        SELECT id, base, quote, rate_date, rate, workspace_id IS NOT NULL AS own
+        FROM ws.currency_rate WHERE workspace_id = :ws OR workspace_id IS NULL
+        ORDER BY rate_date"""),
+            {"ws": workspace},
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(r) for r in rows]
+
+
+def first_order_day(conn, workspace: UUID, stores: list[UUID]) -> date | None:
+    return conn.execute(
+        text(f"""
+        SELECT min({LOCAL_DAY.format(ts="h.order_ts")}) FROM ledger.order_header h
+        JOIN ws.store s ON s.id = h.store_id
+        WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores)"""),
+        {"ws": workspace, "stores": stores},
+    ).scalar_one()
+
+
+def _rows(conn, sql: str, workspace: UUID, stores: list[UUID], start: date, end: date):
+    params = {"ws": workspace, "stores": stores, "from": start, "to": end}
+    return [dict(r) for r in conn.execute(text(sql), params).mappings().all()]
+
+
+def line_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+    """Sales lines per store/day/variant with period-method COGS (CALC-005): the latest batch
+    received on or before the order's local date, store-specific before multi-channel."""
+    day = LOCAL_DAY.format(ts="h.order_ts")
+    return _rows(
+        conn,
+        f"""
+        WITH lines AS (
+          SELECT h.store_id, {day} AS day, l.variant_id, l.channel_sku, h.id AS order_id,
+            l.currency,
+                 l.qty_ordered AS qty, l.item_price, l.promo_discount, l.shipping_price,
+                 l.item_tax + l.shipping_tax AS tax, cb.unit_cost, cb.currency AS cogs_currency
+          FROM ledger.order_header h
+          JOIN ledger.order_line l ON l.order_id = h.id
+          JOIN ws.store s ON s.id = h.store_id
+          LEFT JOIN LATERAL (
+            SELECT b.unit_cost, b.currency FROM cost.cost_batch b
+            WHERE b.workspace_id = h.workspace_id AND b.variant_id = l.variant_id
+              AND (b.store_id IS NULL OR b.store_id = h.store_id) AND b.deleted_at IS NULL
+              AND b.receipt_date <= {day}
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
+          WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to)
+        SELECT store_id, day, variant_id, currency, min(channel_sku) AS channel_sku, cogs_currency,
+               count(DISTINCT order_id) AS orders, sum(qty) AS units, sum(item_price) AS gross,
+               sum(promo_discount) AS promo, sum(shipping_price) AS shipping, sum(tax) AS tax,
+               sum(qty * unit_cost) AS cogs,
+                 count(*) FILTER (WHERE unit_cost IS NULL) AS cogs_missing
+        FROM lines GROUP BY store_id, day, variant_id, currency, cogs_currency""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def order_counts(conn, workspace, stores, start, end) -> list[dict]:
+    day = LOCAL_DAY.format(ts="h.order_ts")
+    return _rows(
+        conn,
+        f"""
+        SELECT h.store_id, {day} AS day, count(*) AS orders FROM ledger.order_header h
+        JOIN ws.store s ON s.id = h.store_id
+        WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+        GROUP BY h.store_id, {day}""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def refund_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+    day = LOCAL_DAY.format(ts="r.posted_ts")
+    return _rows(
+        conn,
+        f"""
+        SELECT r.store_id, {day} AS day, l.variant_id, r.currency,
+          sum(r.refunded_amount + r.refunded_shipping) AS refunded,
+               sum(r.refunded_tax) AS refunded_tax, sum(r.qty) AS qty,
+               coalesce(sum(r.qty) FILTER (WHERE r.return_condition = 'SELLABLE'), 0) AS sellable
+        FROM ledger.refund_event r JOIN ws.store s ON s.id = r.store_id
+        LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
+        WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+        GROUP BY r.store_id, {day}, l.variant_id, r.currency""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def fee_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+    day = LOCAL_DAY.format(ts="f.posted_ts")
+    return _rows(
+        conn,
+        f"""
+        SELECT f.store_id, {day} AS day, f.currency, coalesce(t.pnl_line,
+          'unclassified') AS pnl_line,
+               sum(f.amount) AS amount
+        FROM ledger.fee_event f JOIN ws.store s ON s.id = f.store_id
+        LEFT JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
+        WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+        GROUP BY f.store_id, {day}, f.currency, coalesce(t.pnl_line, 'unclassified')""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def spend_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+    return _rows(
+        conn,
+        """
+        SELECT store_id, day, currency, sum(spend) AS spend,
+          bool_or(source = 'csv_upload') AS estimate
+        FROM ads.ad_spend_day
+        WHERE workspace_id = :ws AND store_id = ANY(:stores) AND day BETWEEN :from AND :to
+        GROUP BY store_id, day, currency""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def variant_labels(conn, workspace: UUID) -> dict[UUID, dict]:
+    rows = (
+        conn.execute(
+            text("""
+        SELECT v.id, v.variant_sku, p.title FROM cost.product_variant v
+        JOIN cost.product p ON p.id = v.product_id WHERE v.workspace_id = :ws"""),
+            {"ws": workspace},
+        )
+        .mappings()
+        .all()
+    )
+    return {r["id"]: {"sku": r["variant_sku"], "title": r["title"]} for r in rows}
+
+
+def data_as_of(conn, workspace: UUID, stores: list[UUID]):
+    """Latest raw record received for the stores' connectors (freshness, §6.1)."""
+    return conn.execute(
+        text("""
+        SELECT max(r.received_at) FROM ing.raw_payload r
+        JOIN ing.connector c ON c.id = r.connector_id
+        WHERE r.workspace_id = :ws AND c.store_id = ANY(:stores)"""),
+        {"ws": workspace, "stores": stores},
+    ).scalar_one()
