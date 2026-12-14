@@ -1358,3 +1358,393 @@ async def delete_rule(
             rule_id,
             "payment_fee_rule.deleted",
         )
+
+
+# --- order inclusion rules and return cost profiles (WP-35, replica M5d) -------------------
+RULE_TYPES = ("status", "channel", "tag")
+INCLUSION_COLUMNS = (
+    "id, store_id, rule_type, value, retain_costs, treat_as_rto, revision, updated_at"
+)
+RETURN_COLUMNS = (
+    "id, store_id, name, currency, return_ship_per_item, proc_per_package, proc_per_item, "
+    "starts_on, ends_on, revision, updated_at"
+)
+RETURN_MONEY = ("return_ship_per_item", "proc_per_package", "proc_per_item")
+
+
+class InclusionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rule_type: str
+    value: str = Field(min_length=1, max_length=120)
+    store_id: UUID | None = None
+    retain_costs: bool = True
+    treat_as_rto: bool = False
+
+
+class InclusionPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    retain_costs: bool | None = None
+    treat_as_rto: bool | None = None
+
+
+def _check_inclusion(r: dict) -> None:
+    if r["rule_type"] not in RULE_TYPES:
+        raise AppError(422, "VALIDATION_ERROR", "Rule type must be status, channel or tag.")
+    if r["treat_as_rto"] and not r["retain_costs"]:
+        raise AppError(422, "VALIDATION_ERROR", "RTO orders always keep their costs (CALC-104).")
+
+
+def inclusion_out(row) -> dict:
+    return {k: row[k] for k in INCLUSION_COLUMNS.split(", ")}
+
+
+@router.get("/order-inclusion-rules")
+async def list_inclusion_rules(
+    request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
+):
+    async with database(request).transaction(workspace) as session:
+        rows = (
+            (
+                await session.execute(
+                    text(f"""
+            SELECT {INCLUSION_COLUMNS} FROM cost.order_inclusion_rule
+            WHERE workspace_id = :ws AND deleted_at IS NULL ORDER BY rule_type, value"""),
+                    {"ws": workspace},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        # What a rule could match: observed statuses, channels and tags (last 365 days).
+        seen = (
+            (
+                await session.execute(
+                    text("""
+            SELECT array_agg(DISTINCT status) AS statuses,
+                   array_agg(DISTINCT coalesce(sales_channel_detail, channel)) AS channels,
+                   (SELECT array_agg(DISTINCT t) FROM ledger.order_header o, unnest(o.tags) t
+                    WHERE o.workspace_id = :ws AND o.order_ts > now() - interval '365 days') AS tags
+            FROM ledger.order_header
+            WHERE workspace_id = :ws AND order_ts > now() - interval '365 days'"""),
+                    {"ws": workspace},
+                )
+            )
+            .mappings()
+            .one()
+        )
+    return {
+        "items": [inclusion_out(r) for r in rows],
+        "observed": {k: sorted(v or []) for k, v in seen.items()},
+    }
+
+
+@router.post("/order-inclusion-rules", status_code=201)
+async def create_inclusion_rule(
+    body: InclusionBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    data = body.model_dump()
+    _check_inclusion(data)
+    async with database(request).transaction(workspace) as session:
+        await _owned(session, workspace, "ws.store", body.store_id)
+        duplicate = (
+            await session.execute(
+                text("""
+            SELECT EXISTS (SELECT 1 FROM cost.order_inclusion_rule
+              WHERE workspace_id = :ws AND deleted_at IS NULL AND rule_type = :rule_type
+                AND value = :value AND store_id IS NOT DISTINCT FROM :store_id)"""),
+                {**data, "ws": workspace},
+            )
+        ).scalar_one()
+        if duplicate:
+            raise AppError(409, "RULE_EXISTS", "This rule already exists for that store.")
+        row = (
+            (
+                await session.execute(
+                    text(f"""
+            INSERT INTO cost.order_inclusion_rule
+              (workspace_id, created_by, store_id, rule_type, value, retain_costs, treat_as_rto)
+            VALUES (:ws, :user, :store_id, :rule_type, :value, :retain_costs, :treat_as_rto)
+            RETURNING {INCLUSION_COLUMNS}"""),
+                    {**data, "ws": workspace, "user": user["id"]},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="order_inclusion_rule.created",
+            trace_id=request.state.trace_id,
+            entity_type="order_inclusion_rule",
+            entity_id=str(row["id"]),
+            after={k: None if v is None else str(v) for k, v in data.items()},
+        )
+    return inclusion_out(row)
+
+
+@router.patch("/order-inclusion-rules/{rule_id}")
+async def update_inclusion_rule(
+    rule_id: UUID,
+    body: InclusionPatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k != "revision"}
+    if not changes:
+        raise AppError(400, "NO_CHANGES", "Supply at least one field to change.")
+    async with database(request).transaction(workspace) as session:
+        row = await _locked(
+            session,
+            workspace,
+            "cost.order_inclusion_rule",
+            INCLUSION_COLUMNS,
+            rule_id,
+            body.revision,
+        )
+        _check_inclusion({**row, **changes})
+        updated = await _patch(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.order_inclusion_rule",
+            INCLUSION_COLUMNS,
+            rule_id,
+            changes,
+            row,
+            "order_inclusion_rule.updated",
+        )
+    return inclusion_out(updated)
+
+
+@router.delete("/order-inclusion-rules/{rule_id}", status_code=204)
+async def delete_inclusion_rule(
+    rule_id: UUID,
+    request: Request,
+    revision: int = Query(...),
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    async with database(request).transaction(workspace) as session:
+        await _locked(
+            session, workspace, "cost.order_inclusion_rule", INCLUSION_COLUMNS, rule_id, revision
+        )
+        await _soft_delete(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.order_inclusion_rule",
+            rule_id,
+            "order_inclusion_rule.deleted",
+        )
+
+
+class Surcharge(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    country: str = Field(pattern=r"^[A-Z]{2}$")
+    amount: str = Field(pattern=AMOUNT)
+
+
+class ReturnBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+    store_id: UUID | None = None
+    currency: str = Field(pattern=CURRENCY)
+    return_ship_per_item: str = Field(default="0", pattern=AMOUNT)
+    proc_per_package: str = Field(default="0", pattern=AMOUNT)
+    proc_per_item: str = Field(default="0", pattern=AMOUNT)
+    starts_on: date
+    ends_on: date | None = None
+    surcharges: list[Surcharge] = Field(default_factory=list, max_length=250)
+
+
+class ReturnPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    return_ship_per_item: str | None = Field(default=None, pattern=AMOUNT)
+    proc_per_package: str | None = Field(default=None, pattern=AMOUNT)
+    proc_per_item: str | None = Field(default=None, pattern=AMOUNT)
+    starts_on: date | None = None
+    ends_on: date | None = None
+
+
+def return_out(row, surcharges: list[dict]) -> dict:
+    out = {k: row[k] for k in ("id", "store_id", "name", "starts_on", "ends_on", "revision")}
+    out.update({k: money(row[k], row["currency"]) for k in RETURN_MONEY})
+    out["surcharges"] = [
+        {"country": s["country"], "amount": money(s["amount"], s["currency"])} for s in surcharges
+    ]
+    return out
+
+
+async def _surcharges(session, workspace, ids) -> dict:
+    rows = (
+        (
+            await session.execute(
+                text("""
+        SELECT profile_id, country, amount, currency FROM cost.return_surcharge
+        WHERE workspace_id = :ws AND profile_id = ANY(:ids) ORDER BY country"""),
+                {"ws": workspace, "ids": list(ids)},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    out: dict = {}
+    for r in rows:
+        out.setdefault(r["profile_id"], []).append(dict(r))
+    return out
+
+
+def _check_dates(r: dict) -> None:
+    if r.get("ends_on") and r["ends_on"] < r["starts_on"]:
+        raise AppError(422, "VALIDATION_ERROR", "End date is before the start date.")
+
+
+@router.get("/return-cost-profiles")
+async def list_return_profiles(
+    request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
+):
+    async with database(request).transaction(workspace) as session:
+        rows = (
+            (
+                await session.execute(
+                    text(f"""
+            SELECT {RETURN_COLUMNS} FROM cost.return_cost_profile
+            WHERE workspace_id = :ws AND deleted_at IS NULL ORDER BY starts_on DESC, name"""),
+                    {"ws": workspace},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        extra = await _surcharges(session, workspace, [r["id"] for r in rows])
+    return {"items": [return_out(r, extra.get(r["id"], [])) for r in rows]}
+
+
+@router.post("/return-cost-profiles", status_code=201)
+async def create_return_profile(
+    body: ReturnBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    data = body.model_dump(exclude={"surcharges"})
+    _check_dates(data)
+    countries = [s.country for s in body.surcharges]
+    if len(set(countries)) != len(countries):
+        raise AppError(422, "VALIDATION_ERROR", "Each country may have one surcharge.")
+    fields = [k for k in data if k != "surcharges"]
+    async with database(request).transaction(workspace) as session:
+        await _owned(session, workspace, "ws.store", body.store_id)
+        row = (
+            (
+                await session.execute(
+                    text(f"""
+            INSERT INTO cost.return_cost_profile (workspace_id, created_by, {", ".join(fields)})
+            VALUES (:ws, :user, {", ".join(":" + f for f in fields)})
+            RETURNING {RETURN_COLUMNS}"""),
+                    {**_decimals(data, RETURN_MONEY), "ws": workspace, "user": user["id"]},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        for s in body.surcharges:
+            await session.execute(
+                text("""
+                INSERT INTO cost.return_surcharge
+                  (workspace_id, profile_id, country, amount, currency)
+                VALUES (:ws, :profile, :country, :amount, :currency)"""),
+                {
+                    "ws": workspace,
+                    "profile": row["id"],
+                    "country": s.country,
+                    "amount": Decimal(s.amount),
+                    "currency": body.currency,
+                },
+            )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="return_cost_profile.created",
+            trace_id=request.state.trace_id,
+            entity_type="return_cost_profile",
+            entity_id=str(row["id"]),
+            after={
+                **{k: None if v is None else str(v) for k, v in data.items()},
+                "surcharges": {s.country: s.amount for s in body.surcharges},
+            },
+        )
+        extra = await _surcharges(session, workspace, [row["id"]])
+    return return_out(row, extra.get(row["id"], []))
+
+
+@router.patch("/return-cost-profiles/{profile_id}")
+async def update_return_profile(
+    profile_id: UUID,
+    body: ReturnPatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k != "revision"}
+    if not changes:
+        raise AppError(400, "NO_CHANGES", "Supply at least one field to change.")
+    async with database(request).transaction(workspace) as session:
+        row = await _locked(
+            session,
+            workspace,
+            "cost.return_cost_profile",
+            RETURN_COLUMNS,
+            profile_id,
+            body.revision,
+        )
+        _check_dates({**row, **changes})
+        updated = await _patch(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.return_cost_profile",
+            RETURN_COLUMNS,
+            profile_id,
+            _decimals(changes, RETURN_MONEY),
+            row,
+            "return_cost_profile.updated",
+        )
+        extra = await _surcharges(session, workspace, [profile_id])
+    return return_out(updated, extra.get(profile_id, []))
+
+
+@router.delete("/return-cost-profiles/{profile_id}", status_code=204)
+async def delete_return_profile(
+    profile_id: UUID,
+    request: Request,
+    revision: int = Query(...),
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    async with database(request).transaction(workspace) as session:
+        await _locked(
+            session, workspace, "cost.return_cost_profile", RETURN_COLUMNS, profile_id, revision
+        )
+        await _soft_delete(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.return_cost_profile",
+            profile_id,
+            "return_cost_profile.deleted",
+        )

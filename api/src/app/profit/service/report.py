@@ -152,6 +152,7 @@ def build_book(
         c = Components(orders=int(row["orders"]))
         finish(Cell(by_id[row["store_id"]], row["day"], None, c))
     add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert)
+    add_returns(conn, workspace, book, by_id, ids, start, end, convert)
     add_expenses(conn, workspace, book, by_id, start, end, convert)
     return book
 
@@ -244,6 +245,48 @@ def add_fulfilment(conn, workspace, book: Book, by_id: dict, ids, start: date, e
         if shipping or picking:
             c.flags.add("FULFILMENT_ESTIMATE")  # profiles until courier actuals (CALC-105)
         book.cells.append(Cell(store, day, None, c))
+
+
+def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, convert):
+    """CALC-077 return costs per returned order and posted day (return shipping per item,
+    processing per package and item, destination-country surcharge) and the CALC-104 RTO
+    return leg (return shipping per item on the order day; the forward leg and COD fee stay
+    in their own lines). A covered kind with no profile for an order is unknown, never 0."""
+    profiles = read.return_cost_profiles(conn, workspace)
+    if not profiles:
+        return
+    book.configured.add("returns")
+
+    def cell(store, day, items, packages, country, rto):
+        c = Components(return_costs=ZERO)
+        mine = [p for p in profiles if p["store_id"] in (None, store["id"])]
+        profile = calcs.effective_profile(mine, day)
+        if profile is None:
+            c.return_costs = None
+        else:
+            parts = calcs.return_costs(
+                items,
+                0 if rto else packages,
+                profile["return_ship_per_item"],
+                profile["proc_per_package"],
+                ZERO if rto else profile["proc_per_item"],
+                ZERO if rto else Decimal(profile["surcharges"].get(country or "", "0")),
+            )
+            c.return_costs = convert(sum(parts.values(), ZERO), profile["currency"], day, c)
+            c.flags.add("FULFILMENT_ESTIMATE")  # profile estimate until courier actuals
+        book.cells.append(Cell(store, day, None, c))
+
+    for row in read.return_lines(conn, workspace, ids, start, end):
+        store = by_id[row["store_id"]]
+        cell(store, row["day"], int(row["items"]), int(row["packages"]), row["ship_country"], False)
+    rto: dict = {}
+    # ponytail: re-reads order lines; share one read with add_fulfilment if volume grows.
+    for row in read.order_cost_lines(conn, workspace, ids, start, end):
+        if row["rto"]:
+            head = rto.setdefault(row["order_id"], [row, 0])
+            head[1] += row["qty"]
+    for head, items in rto.values():
+        cell(by_id[head["store_id"]], head["day"], items, 1, head["ship_country"], True)
 
 
 def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: date, convert):
@@ -469,6 +512,7 @@ def products(book: Book, group_by: str) -> list[dict]:
             "indirect_expenses",
             "shipping_costs",
             "pick_pack",
+            "return_costs",
         ):
             amount = getattr(level, name)
             if amount is None:  # unknown store-level cost stays unknown on every row

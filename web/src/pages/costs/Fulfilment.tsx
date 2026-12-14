@@ -8,7 +8,7 @@ import { useApiGet, type MoneyValue } from '../../profitApi';
 import { MoneyText, percent } from '../profit/format';
 
 /* SCR-033 shipping + pick & pack profiles with the per-store mixed-order policy (CALC-020 /
-   CALC-021) and SCR-135 payment-fee rules per gateway (CALC-022). Profiles are effective-dated:
+   CALC-021) and return costs with country surcharges (CALC-077), and SCR-135 payment-fee rules per gateway (CALC-022). Profiles are effective-dated:
    a change is a new profile from a later date. Every figure is an estimate until an actual
    (courier invoice, gateway fee) replaces it (CALC-105). Percentages go out as fractions. */
 export interface Profile {
@@ -164,6 +164,7 @@ export function ShippingProfiles(props: Props) {
         </td></tr>)}</tbody></table></div></section>
     {table('shipping')}
     {table('pick_pack')}
+    <ReturnProfiles {...props} stores={stores} />
   </Gate>;
 }
 
@@ -228,6 +229,152 @@ export function PaymentFees(props: Props) {
         </tr>)}
           {!list.loading && !list.data?.items.length && <tr><td colSpan={10}><EmptyState title="No payment-fee rules"
             detail="Only actual gateway fees are counted until a rule is added." /></td></tr>}
+        </tbody></table></div></section>
+  </Gate>;
+}
+
+export interface ReturnProfile {
+  id: string; store_id: string | null; name: string; return_ship_per_item: MoneyValue; proc_per_package: MoneyValue;
+  proc_per_item: MoneyValue; starts_on: string; ends_on: string | null; revision: number;
+  surcharges: { country: string; amount: MoneyValue }[];
+}
+const SURCHARGE_PATTERN = '^\\s*([A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)(\\s*,\\s*[A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)*\\s*$';
+
+/** "DE 150, FR 90" -> [{country, amount}] (validated again server-side). */
+export function parseSurcharges(text: string) {
+  return text.split(',').map(s => s.trim()).filter(Boolean)
+    .map(s => { const [country, amount] = s.split(/\s+/); return { country, amount }; });
+}
+
+function ReturnProfiles(props: Props & { stores: StorePolicy[] }) {
+  const { workspace, csrf, preview, readOnly, onSessionExpired, stores } = props;
+  const list = useApiGet<{ items: ReturnProfile[] }>(preview || !workspace ? null : '/return-cost-profiles',
+    workspace, onSessionExpired);
+  const { busy, error, run } = useWriter(props, list.retry);
+  const empty: Fields = { currency: 'INR' };
+  const [f, setF] = useState<Fields>(empty);
+  const set = (p: Fields) => setF({ ...f, ...p });
+  const storeName = (id: string | null) => (id ? stores.find(s => s.id === id)?.name ?? 'One store' : 'All stores');
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const body = { name: f.name, store_id: f.store_id || null, currency: f.currency, ...dates(f),
+      return_ship_per_item: f.return_ship_per_item || '0', proc_per_package: f.proc_per_package || '0',
+      proc_per_item: f.proc_per_item || '0', surcharges: parseSurcharges(f.surcharges ?? '') };
+    void run(() => send('POST', '/return-cost-profiles', workspace, csrf, body)).then(ok => { if (ok) setF(empty); });
+  }
+  const amountField = (key: string, label: string) => <Field label={label}><input inputMode="decimal" pattern={AMOUNT_PATTERN}
+    value={f[key] ?? ''} onChange={e => set({ [key]: e.target.value.trim() })} /></Field>;
+  const items = list.data?.items ?? [];
+  return <>
+    {error && <ErrorState message={error} />}
+    {!readOnly && <form className="panel batch-form" onSubmit={submit} aria-label="Add return cost profile">
+      <h2 className="panel-title">Add return cost profile</h2>
+      <Field label="Name" wide><input required maxLength={120} value={f.name ?? ''} onChange={e => set({ name: e.target.value })} /></Field>
+      <Field label="Store"><select value={f.store_id ?? ''} onChange={e => set({ store_id: e.target.value })}>
+        <option value="">All stores</option>{stores.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      {amountField('return_ship_per_item', 'Return shipping per item')}
+      {amountField('proc_per_package', 'Processing per package')}
+      {amountField('proc_per_item', 'Processing per item')}
+      <Field label="Currency"><select value={f.currency} onChange={e => set({ currency: e.target.value })}>
+        {CURRENCIES.map(c => <option key={c}>{c}</option>)}</select></Field>
+      <Field label="Country surcharges (optional)" wide><input placeholder="DE 150, FR 90" pattern={SURCHARGE_PATTERN}
+        value={f.surcharges ?? ''} onChange={e => set({ surcharges: e.target.value.toUpperCase() })} /></Field>
+      <DateFields f={f} set={set} />
+      <button type="submit" className="primary-button" disabled={busy}><Plus size={16} aria-hidden="true" />Add</button>
+      <p className="tiny muted">Charged per physical return (refunds with returned items); the surcharge applies once per
+        returned order by its destination country. RTO orders get the return shipping only.</p>
+    </form>}
+    <section className="panel data-table" aria-label="Return cost profiles">
+      <h2 className="panel-title">Return cost profiles</h2>
+      <div className="table-scroll"><table><caption className="sr-only">Return cost profiles</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col">Store</th><th scope="col" className="numeric">Shipping / item</th>
+          <th scope="col" className="numeric">Per package</th><th scope="col" className="numeric">Per item</th>
+          <th scope="col">Surcharges</th><th scope="col">Starts</th><th scope="col">Ends</th>
+          <th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>{items.map(p => <tr key={p.id}>
+          <th scope="row">{p.name}</th><td className="tiny">{storeName(p.store_id)}</td>
+          <td className="numeric"><MoneyText value={p.return_ship_per_item} /></td>
+          <td className="numeric"><MoneyText value={p.proc_per_package} /></td>
+          <td className="numeric"><MoneyText value={p.proc_per_item} /></td>
+          <td className="tiny">{p.surcharges.length ? p.surcharges.map(s => <span key={s.country} className="block">
+            {s.country} <MoneyText value={s.amount} /></span>) : '—'}</td>
+          <td>{p.starts_on}</td><td>{p.ends_on ?? 'Open'}</td>
+          <td>{!readOnly && <DeleteButton name={p.name} busy={busy}
+            onConfirm={() => void run(() => send('DELETE', `/return-cost-profiles/${p.id}?revision=${p.revision}`, workspace, csrf))} />}</td>
+        </tr>)}
+          {!list.loading && !items.length && <tr><td colSpan={9}><EmptyState title="No return cost profiles"
+            detail="Without a profile return costs are left out of the P&L; once one exists, uncovered returns show as unknown." /></td></tr>}
+        </tbody></table></div></section>
+  </>;
+}
+
+export interface InclusionRule {
+  id: string; store_id: string | null; rule_type: 'status' | 'channel' | 'tag'; value: string;
+  retain_costs: boolean; treat_as_rto: boolean; revision: number;
+}
+const TYPE_LABELS = { status: 'Order status', channel: 'Sales channel', tag: 'Order tag' };
+
+/* SCR-136 order inclusion rules (CALC-090) and RTO handling (CALC-104). Matching orders leave
+   Sales, tax, COGS and the order count; their costs stay unless "keep costs" is off. RTO
+   rules always keep costs and add the return leg from the return cost profile. */
+export function OrderRules(props: Props) {
+  const { workspace, csrf, preview, readOnly, onSessionExpired } = props;
+  const list = useApiGet<{ items: InclusionRule[]; observed: Record<'statuses' | 'channels' | 'tags', string[]> }>(
+    preview || !workspace ? null : '/order-inclusion-rules', workspace, onSessionExpired);
+  const stores = useApiGet<{ stores: { id: string; name: string; active: boolean }[] }>(
+    preview || !workspace ? null : '/stores', workspace, onSessionExpired);
+  const { busy, error, run } = useWriter(props, list.retry);
+  const empty = { rule_type: 'tag' as InclusionRule['rule_type'], value: '', store_id: '', retain_costs: true, treat_as_rto: false };
+  const [f, setF] = useState(empty);
+  const observed = list.data?.observed;
+  const suggestions = f.rule_type === 'status' ? observed?.statuses : f.rule_type === 'channel' ? observed?.channels : observed?.tags;
+  const storeName = (id: string | null) => (id ? stores.data?.stores.find(s => s.id === id)?.name ?? 'One store' : 'All stores');
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    void run(() => send('POST', '/order-inclusion-rules', workspace, csrf, { ...f, store_id: f.store_id || null }))
+      .then(ok => { if (ok) setF(empty); });
+  }
+  const items = list.data?.items ?? [];
+  return <Gate preview={preview} readOnly={readOnly}>
+    {(error || list.error) && <ErrorState message={error || list.error!} retry={list.error ? list.retry : undefined} />}
+    {!readOnly && <form className="panel batch-form" onSubmit={submit} aria-label="Add exclusion rule">
+      <h2 className="panel-title">Exclude orders</h2>
+      <Field label="Match on"><select value={f.rule_type}
+        onChange={e => setF({ ...f, rule_type: e.target.value as InclusionRule['rule_type'], value: '' })}>
+        {Object.entries(TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+      <Field label="Value" wide><input required maxLength={120} list="observed-values" value={f.value}
+        onChange={e => setF({ ...f, value: e.target.value })} />
+        <datalist id="observed-values">{(suggestions ?? []).map(v => <option key={v} value={v} />)}</datalist></Field>
+      <Field label="Store"><select value={f.store_id} onChange={e => setF({ ...f, store_id: e.target.value })}>
+        <option value="">All stores</option>
+        {(stores.data?.stores ?? []).filter(s => s.active).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      <label className="tiny inline-check"><input type="checkbox" checked={f.treat_as_rto}
+        onChange={e => setF({ ...f, treat_as_rto: e.target.checked, retain_costs: e.target.checked || f.retain_costs })} />
+        Returned to origin (RTO)</label>
+      <label className="tiny inline-check"><input type="checkbox" checked={f.retain_costs} disabled={f.treat_as_rto}
+        onChange={e => setF({ ...f, retain_costs: e.target.checked })} /> Keep shipping, payment and other costs</label>
+      <button type="submit" className="primary-button" disabled={busy}><Plus size={16} aria-hidden="true" />Add rule</button>
+      <p className="tiny muted">Rules apply to every report at once; orders stay in the ledger and come back when a rule
+        is removed. Suggestions list the statuses, channels and tags seen in the last year.</p>
+    </form>}
+    <section className="panel data-table" aria-label="Exclusion rules">
+      <div className="table-scroll"><table><caption className="sr-only">Exclusion rules</caption>
+        <thead><tr><th scope="col">Match on</th><th scope="col">Value</th><th scope="col">Store</th>
+          <th scope="col">Costs</th><th scope="col">RTO</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+        <tbody>{items.map(r => <tr key={r.id}>
+          <td>{TYPE_LABELS[r.rule_type]}</td><th scope="row">{r.value}</th><td className="tiny">{storeName(r.store_id)}</td>
+          <td><label className="tiny inline-check"><input type="checkbox" checked={r.retain_costs} disabled={readOnly || busy || r.treat_as_rto}
+            onChange={e => void run(() => send('PATCH', `/order-inclusion-rules/${r.id}`, workspace, csrf,
+              { revision: r.revision, retain_costs: e.target.checked }))} />
+            {r.retain_costs ? 'Kept' : 'Dropped'}<span className="sr-only"> for {r.value}</span></label></td>
+          <td>{r.treat_as_rto ? 'Yes' : 'No'}</td>
+          <td>{!readOnly && <DeleteButton name={r.value} busy={busy}
+            onConfirm={() => void run(() => send('DELETE', `/order-inclusion-rules/${r.id}?revision=${r.revision}`, workspace, csrf))} />}</td>
+        </tr>)}
+          {!list.loading && !items.length && <tr><td colSpan={6}><EmptyState title="Every order is included"
+            detail="Add a rule to leave cancelled, test or RTO orders out of sales." /></td></tr>}
         </tbody></table></div></section>
   </Gate>;
 }

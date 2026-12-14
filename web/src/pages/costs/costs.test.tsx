@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CogsBatches } from './CogsBatches';
@@ -186,7 +186,7 @@ describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, 
       const path = String(url);
       if (init?.method && init.method !== 'GET') return new Response(JSON.stringify({}), { status: 200 });
       const body = path.includes('/fulfilment-profiles') ? PROFILES : path.includes('/payment-fee-rules') ? RULES
-        : path.includes('/stores') ? { stores: [{ id: 's1', name: 'Shopify India (SYNTH)', active: true }] } : PRODUCTS;
+        : path.includes('/return-cost-profiles') ? { items: [] } : path.includes('/stores') ? { stores: [{ id: 's1', name: 'Shopify India (SYNTH)', active: true }] } : PRODUCTS;
       return new Response(JSON.stringify(body), { status: 200 });
     });
   });
@@ -196,11 +196,12 @@ describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, 
     const { container } = render(<ShippingProfiles {...base} readOnly={false} />);
     await screen.findByRole('rowheader', { name: 'SYNTH courier' });
     expect(screen.getByRole('rowheader', { name: 'SYNTH 3PL' })).toBeDefined();
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'pick_pack' } });
-    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'SYNTH warehouse' } });
-    fireEvent.change(screen.getByLabelText('Per order'), { target: { value: '15' } });
-    fireEvent.change(screen.getByLabelText('Per item'), { target: { value: '2.5' } });
-    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2026-11-01' } });
+    const form = within(screen.getByRole('form', { name: 'Add profile' }));
+    fireEvent.change(form.getByLabelText('Type'), { target: { value: 'pick_pack' } });
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'SYNTH warehouse' } });
+    fireEvent.change(form.getByLabelText('Per order'), { target: { value: '15' } });
+    fireEvent.change(form.getByLabelText('Per item'), { target: { value: '2.5' } });
+    fireEvent.change(form.getByLabelText('Starts on'), { target: { value: '2026-11-01' } });
     fireEvent.submit(screen.getByRole('form', { name: 'Add profile' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ kind: 'pick_pack', name: 'SYNTH warehouse', currency: 'INR',
@@ -240,5 +241,67 @@ describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, 
     await screen.findByRole('rowheader', { name: 'SYNTH courier' });
     expect(screen.queryByRole('form', { name: 'Add profile' })).toBeNull();
     expect((screen.getByLabelText('Mixed-order shipping for Shopify India (SYNTH)') as HTMLSelectElement).disabled).toBe(true);
+  });
+});
+
+describe('Order rules and return costs (SCR-136 / SCR-033, REQ-090, REQ-091)', () => {
+  const RULES = {
+    items: [{ id: 'x1', store_id: null, rule_type: 'tag', value: 'RTO', retain_costs: true, treat_as_rto: true, revision: 2 },
+      { id: 'x2', store_id: null, rule_type: 'status', value: 'cancelled', retain_costs: true, treat_as_rto: false, revision: 5 }],
+    observed: { statuses: ['cancelled', 'fulfilled'], channels: ['online_store'], tags: ['COD_CANCELLED', 'RTO'] },
+  };
+  const RETURNS = { items: [{ id: 'rp1', store_id: null, name: 'SYNTH returns desk', return_ship_per_item: inr('70.0000'),
+    proc_per_package: inr('20.0000'), proc_per_item: inr('5.0000'), starts_on: '2026-01-01', ends_on: null, revision: 1,
+    surcharges: [{ country: 'DE', amount: inr('150.0000') }] }] };
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method && init.method !== 'GET') return new Response(JSON.stringify({}), { status: 200 });
+      const body = path.includes('/order-inclusion-rules') ? RULES : path.includes('/return-cost-profiles') ? RETURNS
+        : path.includes('/fulfilment-profiles') ? { items: [], stores: [] }
+        : path.includes('/stores') ? { stores: [{ id: 's1', name: 'Shopify India (SYNTH)', active: true }] } : PRODUCTS;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+  });
+
+  it('adds a tag rule from observed values, toggles kept costs and keeps RTO costs locked', async () => {
+    const { OrderRules } = await import('./Fulfilment');
+    const { container } = render(<OrderRules {...base} readOnly={false} />);
+    await screen.findByRole('rowheader', { name: 'cancelled' });
+    expect(container.querySelectorAll('#observed-values option')).toHaveLength(2);  // tags
+    fireEvent.change(screen.getByLabelText('Value'), { target: { value: 'COD_CANCELLED' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Add exclusion rule' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ rule_type: 'tag', value: 'COD_CANCELLED', store_id: null,
+      retain_costs: true, treat_as_rto: false });
+    expect((screen.getByLabelText('Kept for RTO') as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('Kept for cancelled'));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1][0]).toContain('/order-inclusion-rules/x2');
+    expect(JSON.parse(String(writes()[1][1]?.body))).toEqual({ revision: 5, retain_costs: false });
+    const results = await axe.run(container);
+    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+
+  it('posts a return cost profile with parsed country surcharges', async () => {
+    const { ShippingProfiles, parseSurcharges } = await import('./Fulfilment');
+    expect(parseSurcharges(' DE 150, FR 90.5 ')).toEqual([{ country: 'DE', amount: '150' }, { country: 'FR', amount: '90.5' }]);
+    const { container } = render(<ShippingProfiles {...base} readOnly={false} />);
+    await screen.findByRole('rowheader', { name: 'SYNTH returns desk' });
+    const form = screen.getByRole('form', { name: 'Add return cost profile' });
+    const field = (label: string) => [...form.querySelectorAll('label')]
+      .find(l => l.querySelector('span')?.textContent === label)!.querySelector('input, select')!;
+    fireEvent.change(field('Name'), { target: { value: 'SYNTH EU returns' } });
+    fireEvent.change(field('Return shipping per item'), { target: { value: '60' } });
+    fireEvent.change(field('Country surcharges (optional)'), { target: { value: 'de 150' } });
+    fireEvent.change(field('Starts on'), { target: { value: '2026-11-01' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0]).toContain('/return-cost-profiles');
+    expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ name: 'SYNTH EU returns', store_id: null, currency: 'INR',
+      starts_on: '2026-11-01', ends_on: null, return_ship_per_item: '60', proc_per_package: '0', proc_per_item: '0',
+      surcharges: [{ country: 'DE', amount: '150' }] });
+    const results = await axe.run(container);
+    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
   });
 });

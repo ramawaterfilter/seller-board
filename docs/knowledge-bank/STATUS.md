@@ -123,6 +123,11 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   payment-fee rules feed the P&L as estimates; actual gateway fees always win; backend
   266 passed, coverage 91 %; verified in the browser on a seeded stack.
 
+- Replica M5d order rules & returns (2026-12-14): order exclusion rules by status /
+  channel / tag (sales out, costs kept unless switched off), RTO rules (sale out, costs
+  and return leg kept), return cost profiles with country surcharges; backend 273 passed,
+  coverage 91 %; verified in the browser on a seeded stack.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -191,8 +196,9 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M5d (order inclusion rules CALC-090, returns CALC-077, RTO/COD CALC-104, courier
-actuals CALC-105) or M4b (Regions, Trends, Order items, XLSX, compare).
+M5e courier/3PL actuals import (F-D16 CONDITIONAL, CON-32 CSV first, CALC-105; needs a
+flag and the logistics.write function; provider layouts are DISC-33/39) or M4b (Regions,
+Trends, Order items, XLSX, compare).
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.

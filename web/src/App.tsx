@@ -11,7 +11,7 @@ import { Products } from './pages/costs/Products';
 import { CogsBatches } from './pages/costs/CogsBatches';
 import { FeeMapping } from './pages/costs/FeeMapping';
 import { Expenses } from './pages/costs/Expenses';
-import { PaymentFees, ShippingProfiles } from './pages/costs/Fulfilment';
+import { OrderRules, PaymentFees, ShippingProfiles } from './pages/costs/Fulfilment';
 import { Channels } from './pages/Channels';
 import { Users } from './pages/Users';
 import { AccountSettings } from './pages/AccountSettings';
@@ -156,7 +156,8 @@ export function App() {
       case 'SCR-031':
       case 'SCR-032':
       case 'SCR-033':
-      case 'SCR-135': {
+      case 'SCR-135':
+      case 'SCR-136': {
         if (!has('costing.read', 'costing.write')) return <EmptyState title="Costing access not assigned" detail="Your workspace does not include costing.read permission. Ask your administrator for access." />;
         const costs = { workspace, csrf: common.csrf, preview, onSessionExpired: expireSession,
           readOnly: preview || demo || !has('costing.write') };
@@ -167,6 +168,7 @@ export function App() {
           kind={screen === 'SCR-030' ? 'indirect' : 'variable'} />;
         if (screen === 'SCR-033') return <ShippingProfiles key={workspace} {...costs} />;
         if (screen === 'SCR-135') return <PaymentFees key={workspace} {...costs} />;
+        if (screen === 'SCR-136') return <OrderRules key={workspace} {...costs} />;
         return <FeeMapping key={workspace} {...costs} />;
       }
       case 'SCR-100': return <Channels key={workspace} {...common} />;

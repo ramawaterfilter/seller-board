@@ -15,6 +15,24 @@ from sqlalchemy import text
 LOCAL_DAY = "(({ts}) AT TIME ZONE s.timezone)::date"
 
 
+def _rule(h: str, extra: str = "") -> str:
+    """CALC-090 inclusion-rule match for order alias `h` (mirrors calcs.matching_rules).
+    Rules are evaluated at projection; every order stays in the ledger and in raw."""
+    return f"""EXISTS (SELECT 1 FROM cost.order_inclusion_rule x
+        WHERE x.workspace_id = {h}.workspace_id AND x.deleted_at IS NULL {extra}
+          AND (x.store_id IS NULL OR x.store_id = {h}.store_id)
+          AND ((x.rule_type = 'status' AND x.value = {h}.status)
+            OR (x.rule_type = 'channel'
+                AND x.value = coalesce({h}.sales_channel_detail, {h}.channel))
+            OR (x.rule_type = 'tag' AND x.value = ANY({h}.tags))))"""
+
+
+EXCLUDED = _rule("h")  # sale, tax, COGS, refunds and the order count leave the P&L
+# Costs of an excluded order are dropped only when no matching rule retains them.
+COSTS_DROPPED = f"({EXCLUDED} AND NOT {_rule('h', 'AND x.retain_costs')})"
+RTO = _rule("h", "AND x.treat_as_rto")  # CALC-104: sale excluded, costs + return leg kept
+
+
 def visible_stores(conn, workspace: UUID, user: UUID) -> list[dict]:
     """Active stores the user may read profit for (function profit.read, market scope matching
     the store market or its legal entity country). Product-scoped grants see nothing until
@@ -107,7 +125,8 @@ def line_aggregates(conn, workspace, stores, start, end) -> list[dict]:
               AND (b.store_id IS NULL OR b.store_id = h.store_id) AND b.deleted_at IS NULL
               AND b.receipt_date <= {day}
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
-          WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to)
+          WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+            AND NOT {EXCLUDED})
         SELECT store_id, day, variant_id, currency, min(channel_sku) AS channel_sku, cogs_currency,
                count(DISTINCT order_id) AS orders, sum(qty) AS units, sum(item_price) AS gross,
                sum(promo_discount) AS promo, sum(shipping_price) AS shipping, sum(tax) AS tax,
@@ -129,6 +148,7 @@ def order_counts(conn, workspace, stores, start, end) -> list[dict]:
         SELECT h.store_id, {day} AS day, count(*) AS orders FROM ledger.order_header h
         JOIN ws.store s ON s.id = h.store_id
         WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+          AND NOT {EXCLUDED}
         GROUP BY h.store_id, {day}""",
         workspace,
         stores,
@@ -148,7 +168,9 @@ def refund_aggregates(conn, workspace, stores, start, end) -> list[dict]:
                coalesce(sum(r.qty) FILTER (WHERE r.return_condition = 'SELLABLE'), 0) AS sellable
         FROM ledger.refund_event r JOIN ws.store s ON s.id = r.store_id
         LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
+        LEFT JOIN ledger.order_header h ON h.id = r.order_id
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+          AND NOT {EXCLUDED}
         GROUP BY r.store_id, {day}, l.variant_id, r.currency""",
         workspace,
         stores,
@@ -167,7 +189,9 @@ def fee_aggregates(conn, workspace, stores, start, end) -> list[dict]:
                sum(f.amount) AS amount
         FROM ledger.fee_event f JOIN ws.store s ON s.id = f.store_id
         LEFT JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
+        LEFT JOIN ledger.order_header h ON h.id = f.order_id
         WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+          AND NOT {COSTS_DROPPED}
         GROUP BY f.store_id, {day}, f.currency, coalesce(t.pnl_line, 'unclassified')""",
         workspace,
         stores,
@@ -248,6 +272,7 @@ def daily_store_sales(conn, workspace: UUID, start: date, end: date) -> list[dic
         FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
         JOIN ws.store s ON s.id = h.store_id
         WHERE h.workspace_id = :ws AND s.active AND {day} BETWEEN :from AND :to
+          AND NOT {EXCLUDED}
         GROUP BY h.store_id, {day}, l.currency"""),
             {"ws": workspace, "from": start, "to": end},
         )
@@ -306,11 +331,55 @@ def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
                EXISTS (SELECT 1 FROM ledger.fee_event f
                        JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
                        WHERE f.workspace_id = h.workspace_id AND f.order_id = h.id
-                         AND t.pnl_line = 'payment_fee') AS has_actual_payment_fee
+                         AND t.pnl_line = 'payment_fee') AS has_actual_payment_fee,
+               {RTO} AS rto, h.ship_country
         FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
         JOIN ws.store s ON s.id = h.store_id
         WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+          AND NOT {COSTS_DROPPED}
         ORDER BY h.id""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def return_cost_profiles(conn, workspace: UUID) -> list[dict]:
+    rows = [
+        dict(r)
+        for r in conn.execute(
+            text("""
+        SELECT p.id, p.store_id, p.currency, p.return_ship_per_item, p.proc_per_package,
+               p.proc_per_item, p.starts_on, p.ends_on,
+               coalesce(jsonb_object_agg(x.country, x.amount::text)
+                        FILTER (WHERE x.id IS NOT NULL), '{}') AS surcharges
+        FROM cost.return_cost_profile p
+        LEFT JOIN cost.return_surcharge x ON x.profile_id = p.id
+        WHERE p.workspace_id = :ws AND p.deleted_at IS NULL GROUP BY p.id"""),
+            {"ws": workspace},
+        )
+        .mappings()
+        .all()
+    ]
+    return rows
+
+
+def return_lines(conn, workspace, stores, start, end) -> list[dict]:
+    """Physical returns per order and posted day (CALC-077): returned items and packages
+    (distinct refunds); RTO orders are costed through the RTO path instead."""
+    day = LOCAL_DAY.format(ts="r.posted_ts")
+    return _rows(
+        conn,
+        f"""
+        SELECT r.order_id, r.store_id, {day} AS day, h.ship_country, sum(r.qty) AS items,
+               count(DISTINCT r.external_refund_id) AS packages
+        FROM ledger.refund_event r JOIN ledger.order_header h ON h.id = r.order_id
+        JOIN ws.store s ON s.id = r.store_id
+        WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+          AND r.qty > 0 AND r.return_condition IN ('SELLABLE', 'UNSELLABLE', 'PENDING')
+          AND NOT {COSTS_DROPPED} AND NOT {RTO}
+        GROUP BY r.order_id, r.store_id, {day}, h.ship_country""",
         workspace,
         stores,
         start,

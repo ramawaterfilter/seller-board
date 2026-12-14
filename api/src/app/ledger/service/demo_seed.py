@@ -371,6 +371,7 @@ def _facts(m: Market, seed: int, start: date, end: date):
                 str(uuid5(NS, f"customer:{m.key}:{customer}")),
                 m.country if m.key != "EU" else rng.choice(("DE", "FR", "NL", "IT", "AT")),
                 rng.choice(m.regions),
+                _cod_tags(order_id) if cod else (),
             )
             yield order
             fee_ts = (ts + timedelta(hours=1)).astimezone(UTC)
@@ -423,6 +424,13 @@ def _facts(m: Market, seed: int, start: date, end: date):
                 -Decimal(rng.randint(500, 5000)) / 100,
                 m.currency,
             )
+
+
+def _cod_tags(order_id: str) -> tuple[str, ...]:
+    """Some synthetic India COD orders come back (RTO) or are cancelled at the door; a
+    separate generator keeps the main random stream (and every other figure) unchanged."""
+    roll = random.Random(f"tags:{order_id}").random()
+    return ("RTO",) if roll < 0.06 else ("COD_CANCELLED",) if roll < 0.10 else ()
 
 
 def _not_after(facts, cutoff: datetime | None):

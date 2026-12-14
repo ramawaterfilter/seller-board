@@ -158,6 +158,7 @@ def write_order(
         "customer_id": order.customer_id,
         "ship_country": order.ship_country,
         "ship_region": order.ship_region,
+        "tags": list(order.tags),
     }
     existing = conn.execute(
         text("""
@@ -186,11 +187,12 @@ def write_order(
             INSERT INTO ledger.order_header(id,workspace_id,store_id,external_order_id,channel,
               legal_entity_id,sales_channel_detail,payment_method,fulfillment_channel,status,
               order_ts,currency,order_total,subtotal,tax_total,shipping_total,discount_total,
-              customer_id,ship_country,ship_region,ship_region_source,raw_payload_id,revision_id)
+              customer_id,ship_country,ship_region,ship_region_source,raw_payload_id,revision_id,
+              tags)
             VALUES (:id,:ws,:store,:ext,:channel,:entity,:sales_channel_detail,:payment_method,
               'SHOPIFY',:status,:order_ts,:currency,:order_total,:subtotal,:tax_total,
               :shipping_total,:discount_total,:customer_id,:ship_country,:ship_region,
-              :region_source,:raw,:rev)"""),
+              :region_source,:raw,:rev,:tags)"""),
             {**params, "id": order_id},
         )
     else:
@@ -216,7 +218,7 @@ def write_order(
               payment_method=:payment_method, sales_channel_detail=:sales_channel_detail,
               customer_id=:customer_id, ship_country=:ship_country, ship_region=:ship_region,
               ship_region_source=:region_source, raw_payload_id=:raw, revision_id=:rev,
-              updated_at=now()
+              tags=:tags, updated_at=now()
             WHERE id=:id AND workspace_id=:ws"""),
             {**params, "id": order_id},
         )

@@ -599,3 +599,40 @@ profit down exactly 7,100; all stores switched to Highest -> -5,750.0000; UI pay
 left payment fees unchanged (actuals present); compat NP == CM NP (213,050.9410).
 Not covered: the payment-estimate path end to end (demo orders all carry actual fees; the
 calc is covered by golden vectors); profile editing in the UI (dated profiles replace it).
+
+## 2026-12-14 — replica M5d: order inclusion rules, RTO handling, return costs (WP-35; REQ-090 / REQ-091)
+
+- Migration 0012_order_rules_returns: ledger.order_header.tags; cost.order_inclusion_rule
+  (store or all, rule_type status | channel | tag, value, retain_costs default true,
+  treat_as_rto which forces retain_costs; unique live rule per store/type/value);
+  cost.return_cost_profile (return shipping per item, processing per package and per
+  item, dated, revisioned, soft delete) and cost.return_surcharge (country, amount +
+  currency, set at creation). RLS and grants (no DELETE).
+- Ledger: Order facts carry tags through raw (tuple serialization now handles plain
+  values); the synthetic seed tags some India COD orders RTO / COD_CANCELLED from a
+  separate generator, so every other synthetic figure is unchanged.
+- Domain: calcs.matching_rules (CALC-090), return_costs (CALC-077), rto_cost (CALC-104);
+  Components.return_costs with compat/CM "Return costs" line and RETURN_COST_MISSING
+  (null, status incomplete). Golden adapters GV-101, GV-118, GV-130 (56 vectors through
+  app code).
+- Engine: rules are evaluated in SQL at projection (read.EXCLUDED / COSTS_DROPPED / RTO):
+  excluded orders leave sales, tax, COGS, refunds, order counts and allocation weights;
+  their fees and per-order estimates stay unless no matching rule retains costs. Return
+  costs per returned order and posted day; RTO orders add the return shipping leg.
+- API: GET/POST /order-inclusion-rules (observed statuses, channels and tags for
+  suggestions; 409 RULE_EXISTS), PATCH/DELETE /order-inclusion-rules/{id}; GET/POST
+  /return-cost-profiles, PATCH/DELETE /return-cost-profiles/{id} (revision, audit).
+- Web: OrderRules screen (SCR-136) with suggestions from observed values and a kept-costs
+  toggle; return cost section on SCR-033 ("DE 150, FR 90" surcharges); labels and flags.
+- Tests: 4 PostgreSQL API tests checked against independent ledger counts; 2 web tests
+  incl. axe; M5c tests adapted to the second form on SCR-033.
+Checks: backend 273 passed + 88 xfailed, coverage 91 % (costing api 94 %, profit 94-100 %);
+an earlier full run stalled for 3.6 h (machine asleep) and 6 fixture logins failed; the
+modules passed alone and the clean rerun passed. Head 0012_order_rules_returns,
+upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok; reference_calcs 155/155;
+web 58 passed, build ok. Browser check (seeded non-demo stack, removed; India, 1 Sep -
+14 Dec): UI COD_CANCELLED tag rule -> orders 189 -> 188, payment fees unchanged; UI RTO
+rule -> 185 orders; UI ₹70/item return profile -> Return costs -1,120.0000 = 70 x (10
+returned items + 6 RTO units, both counted in the ledger); compat NP == CM NP; consolidated
+view flags RETURN_COST_MISSING for stores without a profile.
+Not built: rechannel_b2b draft-order action (needs WP-31 B2B), courier actuals (M5e).

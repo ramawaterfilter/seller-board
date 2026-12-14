@@ -305,3 +305,40 @@ def effective_profile(profiles: Sequence[dict], day: date, variant=None) -> dict
         if group:
             return max(group, key=lambda p: p["starts_on"])
     return None
+
+
+def matching_rules(order: dict, rules: Sequence[dict]) -> list[dict]:
+    """CALC-090 (GV-130): inclusion rules that exclude this order, by status, sales channel
+    or tag; an empty list means the order is included. The SQL projection in
+    profit.repo.read mirrors this predicate."""
+    channel = order.get("sales_channel_detail") or order.get("channel")
+    return [
+        r
+        for r in rules
+        if (r["rule_type"] == "status" and r["value"] == order.get("status"))
+        or (r["rule_type"] == "channel" and r["value"] == channel)
+        or (r["rule_type"] == "tag" and r["value"] in (order.get("tags") or ()))
+    ]
+
+
+def return_costs(
+    items: int,
+    packages: int,
+    ship_per_item: Decimal,
+    proc_per_package: Decimal,
+    proc_per_item: Decimal,
+    surcharge: Decimal,
+) -> dict[str, Decimal]:
+    """CALC-077 (GV-101): return shipping per item, processing per package and per item,
+    plus the destination-country surcharge (once per returned order)."""
+    return {
+        "return_shipping": ship_per_item * items,
+        "return_processing": proc_per_package * packages + proc_per_item * items,
+        "surcharge": surcharge,
+    }
+
+
+def rto_cost(forward: Decimal, return_leg: Decimal, cod_fee: Decimal, damage: Decimal) -> Decimal:
+    """CALC-104 (GV-118): an RTO order's sale is excluded but forward + return + COD fee +
+    return damage are retained as costs."""
+    return forward + return_leg + cod_fee + damage

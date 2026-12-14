@@ -195,7 +195,11 @@ async def pnl_table(
         lines_of = pnl.compat_lines if basis == "compat" else pnl.cm_lines
         grand = report.total(book.cells) if book else pnl.Components()
         configured = book.configured if book else set()
-        optional = {"shipping_costs": "shipping", "pick_pack": "pick_pack"}
+        optional = {
+            "shipping_costs": "shipping",
+            "pick_pack": "pick_pack",
+            "return_costs": "returns",
+        }
         line_names = [
             name
             for name in lines_of(pnl.Components())

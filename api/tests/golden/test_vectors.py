@@ -232,6 +232,36 @@ def _profile_precedence(i):
     return {"cost": chosen["cost"]}
 
 
+def _inclusion(i):
+    rules = [{"rule_type": "status", "value": v} for v in i["exclude_status"]]
+    rules += [{"rule_type": "tag", "value": v} for v in i["exclude_tags"]]
+    rules += [{"rule_type": "channel", "value": v} for v in i["exclude_channels"]]
+    return {"included": D(sum(not calcs.matching_rules(o, rules) for o in i["orders"]))}
+
+
+def _returns(i):
+    surcharge = D(i["surcharges"].get(i["country"], 0))
+    return calcs.return_costs(
+        i["returned_items"],
+        i["packages"],
+        D(i["return_ship_per_item"]),
+        D(i["proc_per_package"]),
+        D(i["proc_per_item"]),
+        surcharge,
+    )
+
+
+def _rto(i):
+    rule = {"rule_type": "status", "value": "rto", "treat_as_rto": True}
+    excluded = calcs.matching_rules({"status": "rto"}, [rule])
+    return {
+        "rto_cost": calcs.rto_cost(
+            D(i["forward"]), D(i["return"]), D(i["cod_fee"]), D(i["damage"])
+        ),
+        "sales_recognised": D(0) if excluded else D(i["order_value"]),
+    }
+
+
 ADAPTERS = {
     "GV-001": lambda i: {
         "gross_sales": calcs.gross_sales((D(x["price"]), x["qty"]) for x in i["items"])
@@ -345,6 +375,9 @@ ADAPTERS = {
         "auto_fee": calcs.actual_or_estimate(D(i["auto_actual"]), None)[0],
     },
     "GV-137": _profile_precedence,
+    "GV-101": _returns,
+    "GV-118": _rto,
+    "GV-130": _inclusion,
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])
     },
