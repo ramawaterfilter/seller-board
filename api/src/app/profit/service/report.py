@@ -62,6 +62,7 @@ class Cell:
     variant: UUID | None
     c: Components
     product_orders: int = 0
+    detail: str | None = None  # region key or order id when the book is built at that grain
 
 
 @dataclass
@@ -73,6 +74,22 @@ class Book:
     lineage: set[int] = field(default_factory=set)
     labels: dict = field(default_factory=dict)
     configured: set[str] = field(default_factory=set)  # profile kinds that exist (lines shown)
+    grain: str = "variant"  # variant | region | order (detail key on order-linked cells)
+
+
+def region_key(country: str | None, region: str | None) -> str:
+    """CALC-111 (GV-149): the key read.region_sql builds, for rows read in Python."""
+    if not country:
+        return "UNKNOWN"
+    return f"{country}-{region}" if region else country
+
+
+def detail_of(book: "Book", order_id, country, region) -> str | None:
+    if book.grain == "order":
+        return str(order_id)
+    if book.grain == "region":
+        return region_key(country, region)
+    return None
 
 
 def scope_stores(stores: list[dict], entity: str, channel: str, store: str) -> list[dict]:
@@ -86,10 +103,16 @@ def scope_stores(stores: list[dict], entity: str, channel: str, store: str) -> l
 
 
 def build_book(
-    conn, workspace: UUID, stores: list[dict], start: date, end: date, currency: str
+    conn,
+    workspace: UUID,
+    stores: list[dict],
+    start: date,
+    end: date,
+    currency: str,
+    grain: str = "variant",
 ) -> Book:
     fx = Fx(read.rates(conn, workspace))
-    book = Book(currency, [], labels=read.variant_labels(conn, workspace))
+    book = Book(currency, [], labels=read.variant_labels(conn, workspace), grain=grain)
     by_id = {s["id"]: s for s in stores}
     ids = list(by_id)
 
@@ -108,7 +131,7 @@ def build_book(
             cell.c.d2c_sales = pnl.sales(cell.c)
         book.cells.append(cell)
 
-    for row in read.line_aggregates(conn, workspace, ids, start, end):
+    for row in read.line_aggregates(conn, workspace, ids, start, end, grain):
         store, c = by_id[row["store_id"]], Components()
         cv = lambda v, c=c, row=row: convert(v, row["currency"], row["day"], c)  # noqa: E731
         c.gross, c.promo, c.shipping_charged = (
@@ -125,32 +148,32 @@ def build_book(
             if row["cogs_missing"] or row["cogs"] is None
             else convert(row["cogs"], row["cogs_currency"], row["day"], c)
         )
-        finish(Cell(store, row["day"], row["variant_id"], c, int(row["orders"])))
-    for row in read.refund_aggregates(conn, workspace, ids, start, end):
+        finish(Cell(store, row["day"], row["variant_id"], c, int(row["orders"]), row["detail"]))
+    for row in read.refund_aggregates(conn, workspace, ids, start, end, grain):
         store, c = by_id[row["store_id"]], Components()
         c.refunded = convert(row["refunded"], row["currency"], row["day"], c)
         c.refunded_tax = convert(row["refunded_tax"], row["currency"], row["day"], c)
         if store["tax_basis"] == "exclusive":
             c.tax_exclusive_refunds = c.refunded_tax
         c.returned_units, c.sellable_returns = int(row["qty"]), int(row["sellable"])
-        finish(Cell(store, row["day"], row["variant_id"], c))
-    for row in read.fee_aggregates(conn, workspace, ids, start, end):
+        finish(Cell(store, row["day"], row["variant_id"], c, detail=row["detail"]))
+    for row in read.fee_aggregates(conn, workspace, ids, start, end, grain):
         store, c = by_id[row["store_id"]], Components()
         amount = convert(row["amount"], row["currency"], row["day"], c)
         target = {"payment_fee": "payment_fees", "unclassified": "unclassified_fees"}.get(
             row["pnl_line"], "other_fees"
         )
         setattr(c, target, amount)
-        finish(Cell(store, row["day"], None, c))
+        finish(Cell(store, row["day"], None, c, detail=row["detail"]))
     for row in read.spend_aggregates(conn, workspace, ids, start, end):
         store, c = by_id[row["store_id"]], Components()
         c.ad_spend = convert(row["spend"], row["currency"], row["day"], c)
         if row["estimate"]:
             c.flags.add("AD_SPEND_ESTIMATE")  # CSV spend is labelled "est." (rule 15)
         finish(Cell(store, row["day"], None, c))
-    for row in read.order_counts(conn, workspace, ids, start, end):
+    for row in read.order_counts(conn, workspace, ids, start, end, grain):
         c = Components(orders=int(row["orders"]))
-        finish(Cell(by_id[row["store_id"]], row["day"], None, c))
+        finish(Cell(by_id[row["store_id"]], row["day"], None, c, detail=row["detail"]))
     actuals = courier_actuals(read.courier_actuals(conn, workspace, ids))
     add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert, actuals)
     add_returns(conn, workspace, book, by_id, ids, start, end, convert, actuals)
@@ -166,7 +189,14 @@ def courier_actuals(rows: list[dict]) -> dict:
     for r in rows:
         a = out.setdefault(
             r["order_id"],
-            {"store_id": r["store_id"], "day": r["day"], "shipping": [], "returns": []},
+            {
+                "store_id": r["store_id"],
+                "day": r["day"],
+                "country": r["ship_country"],
+                "region": r["ship_region"],
+                "shipping": [],
+                "returns": [],
+            },
         )
         for key in ("shipping", "returns"):
             if r[key]:
@@ -289,7 +319,8 @@ def add_fulfilment(
                     c.flags.add("PAYMENT_FEE_PENDING")  # 'Auto' waits for the actual fee
         if estimated:
             c.flags.add("FULFILMENT_ESTIMATE")  # profiles until courier actuals (CALC-105)
-        book.cells.append(Cell(store, day, None, c))
+        detail = detail_of(book, head["order_id"], head["ship_country"], head["ship_region"])
+        book.cells.append(Cell(store, day, None, c, detail=detail))
 
 
 def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, actuals=None):
@@ -310,13 +341,15 @@ def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, conve
         if a["store_id"] in by_id and start <= a["day"] <= end:
             c = Components(return_costs=ZERO)
             c.return_costs = sum((convert(x, cur, a["day"], c) for x, cur in a["returns"]), ZERO)
-            book.cells.append(Cell(by_id[a["store_id"]], a["day"], None, c))
+            detail = detail_of(book, order_id, a["country"], a["region"])
+            book.cells.append(Cell(by_id[a["store_id"]], a["day"], None, c, detail=detail))
 
-    def cell(store, day, items, packages, country, rto):
+    def cell(store, day, items, packages, country, rto, order_id, region):
         c = Components(return_costs=ZERO)
+        detail = detail_of(book, order_id, country, region)
         if not profiles:  # courier actuals only: other returns are not modelled (partial)
             c.flags.add("COURIER_PARTIAL")
-            book.cells.append(Cell(store, day, None, c))
+            book.cells.append(Cell(store, day, None, c, detail=detail))
             return
         mine = [p for p in profiles if p["store_id"] in (None, store["id"])]
         profile = calcs.effective_profile(mine, day)
@@ -333,13 +366,22 @@ def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, conve
             )
             c.return_costs = convert(sum(parts.values(), ZERO), profile["currency"], day, c)
             c.flags.add("FULFILMENT_ESTIMATE")  # profile estimate until courier actuals
-        book.cells.append(Cell(store, day, None, c))
+        book.cells.append(Cell(store, day, None, c, detail=detail))
 
     for row in read.return_lines(conn, workspace, ids, start, end):
         if row["order_id"] in returned:
             continue
         store = by_id[row["store_id"]]
-        cell(store, row["day"], int(row["items"]), int(row["packages"]), row["ship_country"], False)
+        cell(
+            store,
+            row["day"],
+            int(row["items"]),
+            int(row["packages"]),
+            row["ship_country"],
+            False,
+            row["order_id"],
+            row["ship_region"],
+        )
     rto: dict = {}
     # ponytail: re-reads order lines; share one read with add_fulfilment if volume grows.
     for row in read.order_cost_lines(conn, workspace, ids, start, end):
@@ -347,7 +389,16 @@ def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, conve
             head = rto.setdefault(row["order_id"], [row, 0])
             head[1] += row["qty"]
     for head, items in rto.values():
-        cell(by_id[head["store_id"]], head["day"], items, 1, head["ship_country"], True)
+        cell(
+            by_id[head["store_id"]],
+            head["day"],
+            items,
+            1,
+            head["ship_country"],
+            True,
+            head["order_id"],
+            head["ship_region"],
+        )
 
 
 def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: date, convert):
@@ -525,6 +576,21 @@ def tiles(book: Book, today: date) -> list[dict]:
     return out
 
 
+def compare_range(start: date, end: date, mode: str) -> tuple[date, date] | None:
+    """REQ-118 comparison window: the same number of days just before (previous) or the same
+    dates one year earlier (yoy; 29 Feb maps to 28 Feb)."""
+    if mode == "previous":
+        days = (end - start).days + 1
+        return start - timedelta(days=days), start - timedelta(days=1)
+    if mode == "yoy":
+
+        def shift(d: date) -> date:
+            return d.replace(year=d.year - 1, day=28 if (d.month, d.day) == (2, 29) else d.day)
+
+        return shift(start), shift(end)
+    return None
+
+
 def period_key(day: date, grain: str) -> str:
     return day.isoformat() if grain == "day" else day.strftime("%Y-%m")
 
@@ -538,6 +604,8 @@ def by_period(book: Book, grain: str) -> dict[str, Components]:
 
 
 def group_key(cell: Cell, group_by: str):
+    if group_by in ("region", "order"):
+        return cell.detail, None
     if group_by == "store":
         return str(cell.store["id"]), cell.store["name"]
     if group_by == "entity":
@@ -554,13 +622,19 @@ def products(book: Book, group_by: str) -> list[dict]:
     rows: dict[tuple, Components] = defaultdict(Components)
     orders: dict[tuple, int] = defaultdict(int)
     store_level: dict[UUID, Components] = defaultdict(Components)
+    by_detail = group_by in ("region", "order")  # rows are destinations or orders
     for cell in book.cells:
-        if cell.variant is None and not cell.c.units and not cell.c.returned_units:
+        if (
+            (cell.detail is None)
+            if by_detail
+            else (cell.variant is None and not cell.c.units and not cell.c.returned_units)
+        ):
             store_level[cell.store["id"]] = store_level[cell.store["id"]] + cell.c
         else:
             key = (group_key(cell, group_by), cell.store["id"])
             rows[key] = rows[key] + cell.c
-            orders[key] += cell.product_orders
+            # order-count cells carry distinct orders per destination / order
+            orders[key] += cell.c.orders if by_detail else cell.product_orders
     unallocated = Components()
     for store_id, level in store_level.items():
         keys = [k for k in rows if k[1] == store_id]
@@ -604,7 +678,8 @@ def products(book: Book, group_by: str) -> list[dict]:
         out.append(
             {
                 "key": key,
-                "label": label or (info["title"] if info else "Unmapped SKU"),
+                "label": label
+                or (info["title"] if info else ("Unmapped SKU" if group_by == "sku" else key)),
                 "sku": info["sku"] if info else None,
                 "components": comp,
                 "orders": merged_orders[(key, label)],
@@ -620,6 +695,9 @@ def products(book: Book, group_by: str) -> list[dict]:
             unallocated.indirect_expenses,
             unallocated.unclassified_fees,
             unallocated.other_fees,
+            unallocated.shipping_costs,
+            unallocated.pick_pack,
+            unallocated.return_costs,
         )
     ):
         out.append(

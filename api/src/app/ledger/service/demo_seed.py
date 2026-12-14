@@ -370,7 +370,8 @@ def _facts(m: Market, seed: int, start: date, end: date):
                 "online_store",
                 str(uuid5(NS, f"customer:{m.key}:{customer}")),
                 m.country if m.key != "EU" else rng.choice(("DE", "FR", "NL", "IT", "AT")),
-                rng.choice(m.regions),
+                # EU orders carry the country only; the draw stays so other figures don't move.
+                (None, rng.choice(m.regions))[m.key != "EU"],  # always draw
                 _cod_tags(order_id) if cod else (),
             )
             yield order

@@ -378,6 +378,7 @@ ADAPTERS = {
     "GV-101": _returns,
     "GV-118": _rto,
     "GV-130": _inclusion,
+    "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])
     },

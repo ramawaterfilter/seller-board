@@ -27,9 +27,35 @@ export interface Tile {
   sales_vs_prior?: { delta: MoneyValue | null; pct: string | null };
 }
 export interface Tiles extends Envelope { today: string; tiles: Tile[] }
-export interface PnlRow { line: string; values: (MoneyValue | null)[]; total: MoneyValue | null }
+export interface PnlRow {
+  line: string; values: (MoneyValue | null)[]; total: MoneyValue | null;
+  compare?: MoneyValue | null; delta?: MoneyValue | null; delta_pct?: string | null;
+}
+export interface CompareWindow { mode: 'previous' | 'yoy'; from: string; to: string }
 export interface Pnl extends Envelope {
   grain: 'day' | 'month'; basis: 'compat' | 'cm'; columns: string[]; rows: PnlRow[]; metrics: Metrics;
+  compare: CompareWindow | null;
+}
+export interface RegionRow {
+  key: string; country: string | null; region: string | null; detail: 'region' | 'country' | 'unknown';
+  orders: number; metrics: Metrics;
+}
+export interface Regions extends Envelope { items: RegionRow[]; unallocated: Metrics | null; totals: Metrics }
+export interface OrderItem {
+  order_id: string; order_ref: string | null; placed_at: string | null; timezone: string | null; store: string | null;
+  channel: string | null; sales_channel: string | null; payment_method: string | null; region: string | null;
+  products: string[]; skus: string[]; status: string | null; refund_state: 'none' | 'partial' | 'full'; metrics: Metrics;
+}
+export interface OrderItems extends Envelope {
+  total: number; offset: number; limit: number; items: OrderItem[]; unallocated: Metrics | null; totals: Metrics;
+}
+export type TrendValue = MoneyValue | string | number | null;
+export interface TrendRow {
+  key: string; label: string; sku: string | null; values: TrendValue[]; total: TrendValue; forecast: TrendValue;
+  compare?: TrendValue; delta?: TrendValue; delta_pct?: string | null;
+}
+export interface Trends extends Envelope {
+  metric: string; months: string[]; forecast_month: string | null; compare: CompareWindow | null; rows: TrendRow[];
 }
 export interface ProductRow { key: string; label: string; sku: string | null; orders: number; metrics: Metrics }
 export interface Products extends Envelope { group_by: string; items: ProductRow[] }

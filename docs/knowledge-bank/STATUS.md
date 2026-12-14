@@ -134,6 +134,11 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   invoice footing hold, manual match; backend 281 passed, coverage 91 %; verified in the
   browser on a seeded stack.
 
+- Replica M4b profit tabs (2026-12-15): Regions (tile cartogram + table, CALC-111),
+  Trends (product x month, forecast, compare), Order items (per-order P&L, search, paging),
+  P&L compare (previous / YoY), CSV + XLSX exports; backend 286 passed, coverage 91 %;
+  verified in the browser on a seeded stack.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -202,8 +207,8 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M4b (Regions, Trends, Order items, XLSX, compare) or M6 (customers, inventory,
-exceptions). M5 costs is complete apart from the CON-32 blockers below.
+M6 (customers & LTV, inventory planner, exceptions / Money Back). M4 profit screens and
+M5 costs are complete apart from the CON-32 blockers below.
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.

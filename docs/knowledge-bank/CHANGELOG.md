@@ -676,3 +676,37 @@ UI CSV import -> 2 matched + 1 unmatched, consignee column dropped; shipping -3,
 -3,460.0000 exactly as computed (actual 300 vs 4 x 80, RTO 65 vs 80, unmatched 55);
 orders 21 -> 20 (courier RTO); return costs -65.0000; UI manual match cleared the queue and
 COURIER_UNMATCHED with shipping unchanged.
+
+## 2026-12-15 — replica M4b: Regions, Trends, Order items, compare, XLSX (WP-08 / WP-32; REQ-013 / 014 / 015 / 016 / 118)
+
+- Engine: one `grain` switch (variant | region | order) on the line, refund, fee and
+  order-count reads; cells carry a `detail` key, and fulfilment / return / courier cells
+  get the order's region or id. `products()` groups by region or order with the same
+  sales-share allocation of store-level costs, so regions and orders sum back to the P&L.
+  CALC-111 region key = ship_country-ship_region, country only, or UNKNOWN (never inferred
+  from store, currency or entity); calcs.by_region + GV-149 adapter (57 vectors via app).
+- API: GET /profit/regions, /profit/order-items (q on order ref / SKU, region, sort,
+  offset / limit, local placed_at with offset), /profit/trends (metric, months, all row,
+  CALC-045 forecast for the current month, compare previous | yoy, ratios in points);
+  /profit/pnl gains compare (compare, delta, delta_pct per line); report.compare_range.
+- Web: pages/profit/Regions.tsx (equal-tile cartogram for IN / US / GB / EU from geo.ts,
+  hatched = unavailable, coral = negative, outlined = no records; table with orders per
+  region), Trends.tsx (sparklines, heatmap, sort, forecast est., compare), OrderItems.tsx;
+  P&L compare columns; XLSX export written in the browser (web/src/xlsx.ts: stored zip +
+  CRC-32, exact numeric cells from 4-dp strings, no dependency) on products, regions,
+  trends and order items. Sparkline allow-listed in the IP test and ASSETS.md.
+- Seed: EU orders now carry the country only (the region draw stays, so other synthetic
+  figures are unchanged).
+- Tests: 4 PostgreSQL API tests (regions and orders reconcile to the total, distinct
+  orders per region, search / paging / sort, trends months and previous-period compare,
+  P&L compare); 4 page tests incl. axe; 3 XLSX writer tests.
+Checks: backend 286 passed + 87 xfailed, coverage 91 % (profit 93-100 %); head unchanged
+0013_courier_actuals (no migration); ruff clean; check_register ok; reference_calcs
+155/155; web 67 passed, build ok. Browser check (seeded non-demo stack, removed): India map
+filled for states with orders; MTD regions sum to sales 699,687.3110 and net profit
+221,672.9810 exactly; EU rows country-only; trends over 13 months with the December
+forecast 699,687.311 x 31 / 15 = 1,446,020.4427; order items newest first in store time;
+XLSX download is a valid workbook (PK header, sheet rows). Fixed during the check: default
+map order and tile size; region "View orders" accessible name.
+Not built: Order-detail drawer, saved views, server-side exports of all pages (the browser
+exports the loaded page / table).

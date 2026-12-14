@@ -7,6 +7,9 @@ import { Login } from './pages/Login';
 import { Overview } from './pages/profit/Overview';
 import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
+import { OrderItems } from './pages/profit/OrderItems';
+import { Regions } from './pages/profit/Regions';
+import { Trends } from './pages/profit/Trends';
 import { Products } from './pages/costs/Products';
 import { CogsBatches } from './pages/costs/CogsBatches';
 import { FeeMapping } from './pages/costs/FeeMapping';
@@ -143,11 +146,17 @@ export function App() {
       case 'SCR-010':
       case 'SCR-013':
       case 'SCR-012':
+      case 'SCR-014':
+      case 'SCR-015':
+      case 'SCR-017':
       case 'SCR-090': {
         if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
         const profit = { workspace, preview, onSessionExpired: expireSession };
         if (screen === 'SCR-013') return <PnL key={workspace} {...profit} />;
         if (screen === 'SCR-012') return <Chart key={workspace} {...profit} />;
+        if (screen === 'SCR-014') return <Regions key={workspace} {...profit} />;
+        if (screen === 'SCR-015') return <Trends key={workspace} {...profit} />;
+        if (screen === 'SCR-017') return <OrderItems key={workspace} {...profit} />;
         return <Overview key={workspace} {...profit} lockedChannel={screen === 'SCR-090' ? match?.params.channel : undefined} />;
       }
       case 'SCR-020':

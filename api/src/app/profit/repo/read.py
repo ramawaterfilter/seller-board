@@ -109,12 +109,25 @@ def first_order_day(conn, workspace: UUID, stores: list[UUID]) -> date | None:
     ).scalar_one()
 
 
+def region_sql(h: str = "h") -> str:
+    """CALC-111 region key: ship-to country + region as supplied (IN-KA, GB-ENG, US-CA), the
+    country alone when no region was supplied, UNKNOWN when neither; NULL when the row has no
+    order (store-level). The store, currency or entity never stand in for a destination."""
+    return f"""CASE WHEN {h}.id IS NULL THEN NULL WHEN {h}.ship_country IS NULL THEN 'UNKNOWN'
+        WHEN {h}.ship_region IS NULL THEN {h}.ship_country
+        ELSE {h}.ship_country || '-' || {h}.ship_region END"""
+
+
+# Extra grouping key per grain: none (product views), region (SCR-014) or order (SCR-017).
+DETAIL = {"variant": "CAST(NULL AS text)", "region": region_sql(), "order": "CAST(h.id AS text)"}
+
+
 def _rows(conn, sql: str, workspace: UUID, stores: list[UUID], start: date, end: date):
     params = {"ws": workspace, "stores": stores, "from": start, "to": end}
     return [dict(r) for r in conn.execute(text(sql), params).mappings().all()]
 
 
-def line_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
     """Sales lines per store/day/variant with period-method COGS (CALC-005): the latest batch
     received on or before the order's local date, store-specific before multi-channel."""
     day = LOCAL_DAY.format(ts="h.order_ts")
@@ -123,6 +136,7 @@ def line_aggregates(conn, workspace, stores, start, end) -> list[dict]:
         f"""
         WITH lines AS (
           SELECT h.store_id, {day} AS day, l.variant_id, l.channel_sku, h.id AS order_id,
+            {DETAIL[grain]} AS detail,
             l.currency,
                  l.qty_ordered AS qty, l.item_price, l.promo_discount, l.shipping_price,
                  l.item_tax + l.shipping_tax AS tax, cb.unit_cost, cb.currency AS cogs_currency
@@ -137,12 +151,13 @@ def line_aggregates(conn, workspace, stores, start, end) -> list[dict]:
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
           WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
             AND NOT {EXCLUDED})
-        SELECT store_id, day, variant_id, currency, min(channel_sku) AS channel_sku, cogs_currency,
+        SELECT store_id, day, variant_id, detail, currency, min(channel_sku) AS channel_sku,
+               cogs_currency,
                count(DISTINCT order_id) AS orders, sum(qty) AS units, sum(item_price) AS gross,
                sum(promo_discount) AS promo, sum(shipping_price) AS shipping, sum(tax) AS tax,
                sum(qty * unit_cost) AS cogs,
                  count(*) FILTER (WHERE unit_cost IS NULL) AS cogs_missing
-        FROM lines GROUP BY store_id, day, variant_id, currency, cogs_currency""",
+        FROM lines GROUP BY store_id, day, variant_id, detail, currency, cogs_currency""",
         workspace,
         stores,
         start,
@@ -150,16 +165,17 @@ def line_aggregates(conn, workspace, stores, start, end) -> list[dict]:
     )
 
 
-def order_counts(conn, workspace, stores, start, end) -> list[dict]:
+def order_counts(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
     day = LOCAL_DAY.format(ts="h.order_ts")
     return _rows(
         conn,
         f"""
-        SELECT h.store_id, {day} AS day, count(*) AS orders FROM ledger.order_header h
+        SELECT h.store_id, {day} AS day, {DETAIL[grain]} AS detail, count(*) AS orders
+        FROM ledger.order_header h
         JOIN ws.store s ON s.id = h.store_id
         WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {EXCLUDED}
-        GROUP BY h.store_id, {day}""",
+        GROUP BY h.store_id, {day}, 3""",
         workspace,
         stores,
         start,
@@ -167,12 +183,12 @@ def order_counts(conn, workspace, stores, start, end) -> list[dict]:
     )
 
 
-def refund_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
     day = LOCAL_DAY.format(ts="r.posted_ts")
     return _rows(
         conn,
         f"""
-        SELECT r.store_id, {day} AS day, l.variant_id, r.currency,
+        SELECT r.store_id, {day} AS day, l.variant_id, {DETAIL[grain]} AS detail, r.currency,
           sum(r.refunded_amount + r.refunded_shipping) AS refunded,
                sum(r.refunded_tax) AS refunded_tax, sum(r.qty) AS qty,
                coalesce(sum(r.qty) FILTER (WHERE r.return_condition = 'SELLABLE'), 0) AS sellable
@@ -181,7 +197,7 @@ def refund_aggregates(conn, workspace, stores, start, end) -> list[dict]:
         LEFT JOIN ledger.order_header h ON h.id = r.order_id
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {EXCLUDED}
-        GROUP BY r.store_id, {day}, l.variant_id, r.currency""",
+        GROUP BY r.store_id, {day}, l.variant_id, 4, r.currency""",
         workspace,
         stores,
         start,
@@ -189,12 +205,12 @@ def refund_aggregates(conn, workspace, stores, start, end) -> list[dict]:
     )
 
 
-def fee_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+def fee_aggregates(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
     day = LOCAL_DAY.format(ts="f.posted_ts")
     return _rows(
         conn,
         f"""
-        SELECT f.store_id, {day} AS day, f.currency, coalesce(t.pnl_line,
+        SELECT f.store_id, {day} AS day, {DETAIL[grain]} AS detail, f.currency, coalesce(t.pnl_line,
           'unclassified') AS pnl_line,
                sum(f.amount) AS amount
         FROM ledger.fee_event f JOIN ws.store s ON s.id = f.store_id
@@ -202,7 +218,7 @@ def fee_aggregates(conn, workspace, stores, start, end) -> list[dict]:
         LEFT JOIN ledger.order_header h ON h.id = f.order_id
         WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {COSTS_DROPPED}
-        GROUP BY f.store_id, {day}, f.currency, coalesce(t.pnl_line, 'unclassified')""",
+        GROUP BY f.store_id, {day}, 3, f.currency, coalesce(t.pnl_line, 'unclassified')""",
         workspace,
         stores,
         start,
@@ -342,7 +358,7 @@ def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
                        JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
                        WHERE f.workspace_id = h.workspace_id AND f.order_id = h.id
                          AND t.pnl_line = 'payment_fee') AS has_actual_payment_fee,
-               {RTO} AS rto, h.ship_country
+               {RTO} AS rto, h.ship_country, h.ship_region
         FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
         JOIN ws.store s ON s.id = h.store_id
         WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
@@ -382,14 +398,15 @@ def return_lines(conn, workspace, stores, start, end) -> list[dict]:
     return _rows(
         conn,
         f"""
-        SELECT r.order_id, r.store_id, {day} AS day, h.ship_country, sum(r.qty) AS items,
+        SELECT r.order_id, r.store_id, {day} AS day, h.ship_country, h.ship_region,
+               sum(r.qty) AS items,
                count(DISTINCT r.external_refund_id) AS packages
         FROM ledger.refund_event r JOIN ledger.order_header h ON h.id = r.order_id
         JOIN ws.store s ON s.id = r.store_id
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND r.qty > 0 AND r.return_condition IN ('SELLABLE', 'UNSELLABLE', 'PENDING')
           AND NOT {COSTS_DROPPED} AND NOT {RTO}
-        GROUP BY r.order_id, r.store_id, {day}, h.ship_country""",
+        GROUP BY r.order_id, r.store_id, {day}, h.ship_country, h.ship_region""",
         workspace,
         stores,
         start,
@@ -406,7 +423,8 @@ def courier_actuals(conn, workspace, stores) -> list[dict]:
         dict(r)
         for r in conn.execute(
             text(f"""
-        SELECT h.id AS order_id, h.store_id, {day} AS day, c.currency,
+        SELECT h.id AS order_id, h.store_id, {day} AS day, h.ship_country, h.ship_region,
+               c.currency,
                sum(c.forward_charge + c.cod_charge + c.other_charge) AS shipping,
                sum(c.return_charge + c.rto_charge) AS returns
         FROM ing.courier_charge c
@@ -414,7 +432,7 @@ def courier_actuals(conn, workspace, stores) -> list[dict]:
         JOIN ws.store s ON s.id = h.store_id
         WHERE {APPLIED.format(h="h")} AND h.workspace_id = :ws AND h.store_id = ANY(:stores)
           AND NOT {COSTS_DROPPED}
-        GROUP BY h.id, h.store_id, {day}, c.currency"""),
+        GROUP BY h.id, h.store_id, {day}, h.ship_country, h.ship_region, c.currency"""),
             {"ws": workspace, "stores": stores},
         )
         .mappings()
@@ -458,3 +476,26 @@ def courier_held(conn, workspace, stores, start, end) -> list[dict]:
         start,
         end,
     )
+
+
+def order_headers(conn, workspace, order_ids: list) -> dict:
+    """Display facts for order rows (SCR-017): reference, local time, status, channel, store,
+    destination and the products on it. Hashed customer ids only; never names or addresses."""
+    rows = (
+        conn.execute(
+            text("""
+        SELECT h.id, h.external_order_id, h.order_ts, s.timezone, h.status, h.payment_method,
+               h.sales_channel_detail, h.channel, h.store_id, h.ship_country, h.ship_region,
+               h.tags, array_agg(DISTINCT l.variant_id) FILTER (WHERE l.variant_id IS NOT NULL)
+                 AS variants,
+               array_agg(DISTINCT l.channel_sku) AS skus
+        FROM ledger.order_header h JOIN ws.store s ON s.id = h.store_id
+        JOIN ledger.order_line l ON l.order_id = h.id
+        WHERE h.workspace_id = :ws AND h.id = ANY(:ids)
+        GROUP BY h.id, s.timezone"""),
+            {"ws": workspace, "ids": order_ids},
+        )
+        .mappings()
+        .all()
+    )
+    return {str(r["id"]): dict(r) for r in rows}

@@ -342,3 +342,12 @@ def rto_cost(forward: Decimal, return_leg: Decimal, cod_fee: Decimal, damage: De
     """CALC-104 (GV-118): an RTO order's sale is excluded but forward + return + COD fee +
     return damage are retained as costs."""
     return forward + return_leg + cod_fee + damage
+
+
+def by_region(rows: Iterable[tuple[str, Decimal]]) -> dict[str, Decimal]:
+    """CALC-111 (GV-149): amounts summed per region key; UNKNOWN stays its own region and is
+    never spread over known ones."""
+    out: dict[str, Decimal] = {}
+    for key, amount in rows:
+        out[key] = out.get(key, ZERO) + amount
+    return out

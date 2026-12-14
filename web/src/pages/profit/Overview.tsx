@@ -7,6 +7,7 @@ import {
   profitPath, useApiGet, type Metrics, type Products, type Summary, type Tile, type Tiles,
 } from '../../profitApi';
 import { PERIODS, useReportFilter } from '../../shell/filters';
+import { download, type XlsxCell } from '../../xlsx';
 import { Flags, MoneyText, multiple, percent, signedPercent } from './format';
 
 /* Business overview (SCR-120 / SCR-010 / SCR-016 / SCR-090): KPI strip, period tiles with
@@ -74,17 +75,12 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
     ['MER', multiple(m.mer), 'D2C only · B2B excluded'],
   ] : [];
 
-  function exportCsv() {
-    const header = ['Group', 'SKU', ...visible.map(c => c.label), 'Currency', 'Flags'];
-    const quote = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const lines = [header, ...rows.map(r => [r.label, r.sku ?? '', ...visible.map(c => c.csv(r.metrics)),
-      currency, r.metrics.flags.join(' ')])].map(cols => cols.map(quote).join(','));
-    const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
-    const link = Object.assign(document.createElement('a'), {
-      href: url, download: `product-performance-${summary.data?.from}-${summary.data?.to}.csv`,
-    });
-    link.click();
-    URL.revokeObjectURL(url);
+  function exportAs(kind: 'csv' | 'xlsx') {
+    const cell = (v: string): XlsxCell => (/^-?\d+(\.\d+)?$/.test(v) ? { num: v } : v);
+    download(kind, `product-performance-${summary.data?.from}-${summary.data?.to}`, 'Products', [
+      ['Group', 'SKU', ...visible.map(c => c.label), 'Currency', 'Flags'],
+      ...rows.map(r => [r.label, r.sku ?? '', ...visible.map(c => cell(c.csv(r.metrics))), currency, r.metrics.flags.join(' ')]),
+    ]);
   }
 
   return <>
@@ -156,8 +152,10 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
           {COLUMNS.map(c => <label key={c.id} className="tiny"><input type="checkbox" checked={!hidden.has(c.id)}
             onChange={() => setHidden(prev => { const next = new Set(prev); if (next.has(c.id)) next.delete(c.id); else next.add(c.id); return next; })} /> {c.label}</label>)}
         </div></MorePopover>
-        <button type="button" className="secondary-button" onClick={exportCsv} disabled={!rows.length}>
+        <button type="button" className="secondary-button" onClick={() => exportAs('csv')} disabled={!rows.length}>
           <Download size={15} aria-hidden="true" />CSV</button>
+        <button type="button" className="secondary-button" onClick={() => exportAs('xlsx')} disabled={!rows.length}>
+          <Download size={15} aria-hidden="true" />XLSX</button>
       </div>
       {products.error && <ErrorState message={products.error} retry={products.retry} />}
       <div className="table-scroll"><table>
