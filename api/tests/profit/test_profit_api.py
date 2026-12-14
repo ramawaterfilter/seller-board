@@ -1,0 +1,254 @@
+"""Profit API over the seeded synthetic ledger (WP-07/08/32/34; REQ-079, REQ-117)."""
+
+import os
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from app.ledger.service.demo_seed import seed_demo
+from app.main import create_app
+from app.settings import Settings
+from app.workspace.service.auth import PASSWORDS
+from app.workspace.service.auth_secrets import AuthSecrets
+from app.workspace.service.totp import totp_code
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+
+ROOT = Path(__file__).resolve().parents[3]
+SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+PASSWORD = "synthetic-password-for-tests"
+AS_OF = date(2026, 10, 20)
+WINDOW = {"period": "custom", "from": "2026-10-01", "to": "2026-10-20"}
+pytestmark = pytest.mark.db
+
+
+@pytest.fixture(scope="module")
+def api():
+    url = os.environ.get("RCI_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("RCI_TEST_DATABASE_URL not configured; needs real PostgreSQL and Redis")
+    assert make_url(url).host in {"localhost", "127.0.0.1"}
+    old = os.environ.get("RCI_DATABASE_URL")
+    os.environ["RCI_DATABASE_URL"] = url
+    try:
+        command.upgrade(Config(str(ROOT / "api/alembic.ini")), "head")
+    finally:
+        if old is None:
+            os.environ.pop("RCI_DATABASE_URL", None)
+        else:
+            os.environ["RCI_DATABASE_URL"] = old
+    engine = create_engine(make_url(url), hide_parameters=True)
+    workspace, finance, india = uuid4(), uuid4(), uuid4()
+    secrets = AuthSecrets(Fernet.generate_key())
+    emails = {finance: f"finance-{finance}@example.test", india: f"india-{india}@example.test"}
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO ws.workspace(id,name,demo_mode) VALUES (:id,'SYNTH profit',true)"),
+            {"id": workspace},
+        )
+        for user, email in emails.items():
+            conn.execute(
+                text(
+                    'INSERT INTO ws."user"(id,email,display_name,password_hash) '
+                    "VALUES (:id,:email,'SYNTH',:hash)"
+                ),
+                {"id": user, "email": email, "hash": PASSWORDS.hash(PASSWORD)},
+            )
+            conn.execute(
+                text("INSERT INTO ws.mfa_secret(user_id,method,secret_enc) VALUES (:u,'totp',:s)"),
+                {"u": user, "s": secrets.encrypt(SECRET)},
+            )
+        role = uuid4()
+        conn.execute(
+            text("INSERT INTO ws.role(id,workspace_id,name) VALUES (:id,:ws,'finance')"),
+            {"id": role, "ws": workspace},
+        )
+        for user, market in ((finance, "*"), (india, "country:IN")):
+            conn.execute(
+                text("""INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,function_code,
+                product_scope,market_scope) VALUES (:ws,:u,:r,'profit.read','*',:m)"""),
+                {"ws": workspace, "u": user, "r": role, "m": market},
+            )
+        seed_demo(
+            conn, workspace, AS_OF, days=120
+        )  # candle COGS starts on day 90: October complete
+    settings = Settings(
+        _env_file=None,
+        env="test",
+        database_url=url,
+        redis_url=os.environ.get("RCI_REDIS_URL", "redis://127.0.0.1:6379/0"),
+    )
+    app = create_app(settings)
+    app.state.auth_secrets = secrets
+    with TestClient(app, client=(f"SYNTH-{workspace}", 50000)) as client:
+        yield {
+            "client": client,
+            "workspace": workspace,
+            "emails": emails,
+            "finance": finance,
+            "india": india,
+            "engine": engine,
+            "sessions": {},
+        }
+    engine.dispose()
+
+
+def _login(api, user):
+    """Sign in once per user (TOTP codes are single-use) and reuse the session cookie."""
+    client = api["client"]
+    client.cookies.clear()
+    if user in api["sessions"]:
+        client.cookies.update(api["sessions"][user])
+        return client
+    challenge = client.post(
+        "/api/v1/auth/login",
+        json={"email": api["emails"][api[user]], "password": PASSWORD, "method": "totp"},
+    )
+    assert challenge.status_code == 200, challenge.text
+    code = totp_code(SECRET, int(datetime.now(UTC).timestamp()) // 30)
+    verified = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"challenge_id": challenge.json()["challenge_id"], "code": code},
+    )
+    assert verified.status_code == 200, verified.text
+    api["sessions"][user] = dict(client.cookies)
+    return client
+
+
+def _get(api, user, path, **params):
+    client = _login(api, user)
+    response = client.get(
+        f"/api/v1/profit/{path}", params=params, headers={"X-Workspace-Id": str(api["workspace"])}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def amount(money) -> Decimal:
+    return Decimal(money["amount"])
+
+
+@pytest.mark.req("REQ-079")
+def test_consolidated_summary_is_complete_with_fx_lineage(api):
+    body = _get(api, "finance", "summary", currency="INR", **WINDOW)
+    m = body["metrics"]
+    assert body["currency"] == "INR" and len(body["stores"]) == 4 and body["fx_rate_ids"]
+    assert m["status"] == "fresh" and "COGS_MISSING" not in m["flags"]
+    assert "AD_SPEND_ESTIMATE" in m["flags"] and "UNCLASSIFIED_FEE" in m["flags"]
+    for key in ("sales", "net_sales", "ad_cost", "cogs", "gross_profit", "net_profit"):
+        assert m[key]["currency"] == "INR" and len(m[key]["amount"].split(".")[1]) == 4
+    assert amount(m["sales"]) > amount(m["net_sales"]) > 0
+    assert m["orders"] > 0 and m["units"] >= m["orders"]
+    assert m["np_margin"] is not None and m["roas"] is not None
+
+
+def test_consolidated_equals_sum_of_stores(api):
+    total = _get(api, "finance", "summary", currency="INR", **WINDOW)
+    parts = [
+        _get(api, "finance", "summary", currency="INR", store=str(s["id"]), **WINDOW)
+        for s in total["stores"]
+    ]
+    for key in ("sales", "net_profit", "ad_cost"):
+        assert abs(
+            sum(amount(p["metrics"][key]) for p in parts) - amount(total["metrics"][key])
+        ) <= Decimal("0.0004")
+
+
+def test_compat_and_cm_net_profit_match_and_months_are_columns(api):
+    compat = _get(
+        api,
+        "finance",
+        "pnl",
+        currency="INR",
+        grain="month",
+        basis="compat",
+        period="custom",
+        **{"from": "2026-09-15", "to": "2026-10-20"},
+    )
+    cm = _get(
+        api,
+        "finance",
+        "pnl",
+        currency="INR",
+        grain="month",
+        basis="cm",
+        period="custom",
+        **{"from": "2026-09-15", "to": "2026-10-20"},
+    )
+    assert compat["columns"] == ["2026-09", "2026-10"] == cm["columns"]
+    net = lambda body: next(r for r in body["rows"] if r["line"] == "net_profit")  # noqa: E731
+    assert net(compat)["total"] == net(cm)["total"]
+    assert net(compat)["values"] == net(cm)["values"]
+    assert [r["line"] for r in compat["rows"]][:2] == ["sales", "advertising"]
+    assert "PL_MODE_MISMATCH" not in compat["metrics"]["flags"]
+
+
+def test_product_rows_reconcile_to_the_total(api):
+    total = _get(api, "finance", "summary", currency="INR", **WINDOW)
+    rows = _get(api, "finance", "products", currency="INR", group_by="sku", **WINDOW)["items"]
+    assert {r["sku"] for r in rows if r["sku"]} == {
+        "SKU-GF-17L",
+        "SKU-GF-22L",
+        "SKU-CARBON-4",
+        "SKU-CANDLE-2",
+    }
+    assert rows[-1]["key"] == "unallocated"  # account-level unclassified fees stay in totals
+    for key in ("sales", "net_profit", "ad_cost"):
+        summed = sum(amount(r["metrics"][key]) for r in rows if r["metrics"][key])
+        assert abs(summed - amount(total["metrics"][key])) <= Decimal("0.0001") * len(rows)
+
+
+def test_missing_cogs_is_null_and_incomplete_never_zero(api):
+    early = _get(
+        api,
+        "finance",
+        "summary",
+        currency="INR",
+        period="custom",
+        **{"from": "2026-07-01", "to": "2026-07-10"},
+    )["metrics"]
+    assert early["cogs"] is None and early["net_profit"] is None and early["roi"] is None
+    assert early["status"] == "incomplete" and "COGS_MISSING" in early["flags"]
+    assert early["sales"] is not None
+
+
+def test_missing_fx_rate_nulls_money(api):
+    m = _get(api, "finance", "summary", currency="JPY", **WINDOW)["metrics"]
+    assert "FX_MISSING" in m["flags"] and m["sales"] is None and m["status"] == "incomplete"
+
+
+def test_market_scope_limits_stores(api):
+    body = _get(api, "india", "summary", **WINDOW)
+    assert [s["market"] for s in body["stores"]] == ["IN"]
+    finance_stores = _get(api, "finance", "summary", **WINDOW)["stores"]
+    uk = next(s for s in finance_stores if s["market"] == "UK")
+    hidden = _get(api, "india", "summary", store=str(uk["id"]), **WINDOW)
+    assert hidden["stores"] == [] and hidden["metrics"]["orders"] == 0
+
+
+def test_tiles_shape_and_forecast_is_an_estimate(api):
+    body = _get(api, "finance", "tiles", currency="INR")
+    keys = [t["key"] for t in body["tiles"]]
+    assert keys == ["today", "yesterday", "mtd", "forecast", "last_month"]
+    forecast = next(t for t in body["tiles"] if t["key"] == "forecast")
+    assert "ESTIMATE" in forecast["metrics"]["flags"]
+    assert "sales_vs_prior" in body["tiles"][0]
+
+
+def test_errors_use_the_envelope(api):
+    client = _login(api, "finance")
+    bad = client.get(
+        "/api/v1/profit/summary",
+        params={"period": "forever"},
+        headers={"X-Workspace-Id": str(api["workspace"])},
+    )
+    assert bad.status_code == 422 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
+    client.cookies.clear()
+    anon = client.get("/api/v1/profit/summary", headers={"X-Workspace-Id": str(api["workspace"])})
+    assert anon.status_code == 401 and "trace_id" in anon.json()["error"]

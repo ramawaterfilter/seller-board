@@ -1,0 +1,210 @@
+"""Profit calculations (cookbook CALC-xxx). Pure Decimal, no framework imports. WP-07/WP-08.
+
+Rules (spec §3.1): exact Decimal arithmetic, no rounding here (quantize only at storage
+or presentation); a zero or missing denominator gives None, never 0 or an exception;
+aggregate ratios are ratios of sums; missing inputs propagate as None.
+"""
+
+from collections.abc import Iterable, Sequence
+from datetime import date
+from decimal import ROUND_HALF_EVEN, Decimal
+
+ZERO = Decimal("0")
+
+
+def total(values: Iterable[Decimal | None]) -> Decimal | None:
+    """Sum that stays None when any part is unknown (null propagation)."""
+    result = ZERO
+    for value in values:
+        if value is None:
+            return None
+        result += value
+    return result
+
+
+def ratio(numerator: Decimal | None, denominator: Decimal | None) -> Decimal | None:
+    """CALC-014 style ratio: None when either side is unknown or the base is <= 0."""
+    if numerator is None or denominator is None or denominator <= 0:
+        return None
+    return numerator / denominator
+
+
+def gross_sales(items: Iterable[tuple[Decimal, int]]) -> Decimal:
+    """CALC-001: sum(item_price * qty)."""
+    return sum((price * qty for price, qty in items), ZERO)
+
+
+def net_sales(gross: Decimal, promo: Decimal, refunded_principal: Decimal) -> Decimal:
+    """CALC-002: gross - promo - refunded principal (deducted here, never also in refund cost)."""
+    return gross - promo - refunded_principal
+
+
+def ex_tax(amount_incl: Decimal, rate: Decimal) -> Decimal:
+    """CALC-002 tax-inclusive price split: amount / (1 + rate)."""
+    return amount_incl / (1 + rate)
+
+
+def fees_by_taxonomy(fees: Iterable[tuple[str, Decimal]], known_codes: set[str]):
+    """CALC-003: (total, unclassified) — unknown codes stay in the total (GV-011)."""
+    fees = list(fees)
+    unclassified = sum((amount for code, amount in fees if code not in known_codes), ZERO)
+    return sum((amount for _, amount in fees), ZERO), unclassified
+
+
+def refund_cost(refunded: Decimal, fee_reversal: Decimal, admin_fee: Decimal) -> Decimal:
+    """CALC-004 (positive cost): refunded - fee reversal + admin fee."""
+    return refunded - fee_reversal + admin_fee
+
+
+def unit_cost_at(periods: Sequence[tuple[date, Decimal]], on: date) -> Decimal | None:
+    """CALC-005 period method: cost of the latest period starting on or before `on`."""
+    effective = [cost for start, cost in sorted(periods) if start <= on]
+    return effective[-1] if effective else None
+
+
+def cogs(unit_cost: Decimal | None, qty: int) -> Decimal | None:
+    """CALC-005: qty x unit cost; None (COGS_MISSING) when no cost applies (GV-018)."""
+    return None if unit_cost is None else unit_cost * qty
+
+
+def gross_profit(*signed_lines: Decimal | None) -> Decimal | None:
+    """CALC-010 / CALC-050: signed sum of P&L lines (costs negative)."""
+    return total(signed_lines)
+
+
+def net_profit_chain(
+    gross_profit_: Decimal | None,
+    variable_expenses: Decimal,
+    ad_spend: Decimal | None,
+    indirect: Decimal,
+) -> dict:
+    """CALC-013: GP -> contribution before ads -> after ads -> net profit (costs positive)."""
+    before = None if gross_profit_ is None else gross_profit_ - variable_expenses
+    after = None if before is None or ad_spend is None else before - ad_spend
+    return {
+        "contribution_before_ads": before,
+        "contribution_after_ads": after,
+        "net_profit": None if after is None else after - indirect,
+    }
+
+
+def margin_of_rows(rows: Iterable[tuple[Decimal, Decimal]]) -> Decimal | None:
+    """CALC-014: aggregate margin is the ratio of sums, never the mean of row margins."""
+    rows = list(rows)
+    return ratio(sum((p for p, _ in rows), ZERO), sum((s for _, s in rows), ZERO))
+
+
+def roi(net_profit: Decimal | None, cogs_: Decimal | None) -> Decimal | None:
+    """CALC-015: net profit / |COGS|; None when COGS is 0 or unknown."""
+    if net_profit is None or cogs_ is None or cogs_ == 0:
+        return None
+    return net_profit / abs(cogs_)
+
+
+def asp(revenue: Decimal, units_sold: int, units_refunded: int) -> Decimal | None:
+    """CALC-016: revenue / non-refunded units."""
+    return ratio(revenue, Decimal(units_sold - units_refunded))
+
+
+def aov(sales: Decimal, orders: int) -> Decimal | None:
+    """CALC-017: compat Sales / orders."""
+    return ratio(sales, Decimal(orders))
+
+
+def run_rate(mtd: Decimal | None, elapsed_days: int, days_in_month: int) -> Decimal | None:
+    """CALC-045: MTD / elapsed x days in month (a run rate, not a prediction)."""
+    if mtd is None or elapsed_days <= 0:
+        return None
+    return mtd / elapsed_days * days_in_month
+
+
+def change(current: Decimal | None, prior: Decimal | None) -> tuple[Decimal | None, Decimal | None]:
+    """CALC-108: (delta, delta / |prior|); pct is None when prior is 0 or unknown."""
+    if current is None or prior is None:
+        return None, None
+    delta = current - prior
+    return delta, None if prior == 0 else delta / abs(prior)
+
+
+def fx(amount: Decimal | None, rate: Decimal | None) -> Decimal | None:
+    """CALC-026: amount x rate chosen by policy (the caller picks the dated rate)."""
+    if amount is None or rate is None:
+        return None
+    return amount * rate
+
+
+def advertising_cost(
+    platform_spend: Iterable[Decimal],
+    flagged_expenses: Decimal,
+    local_tax_rate: Decimal,
+    tax_recoverable: bool,
+) -> Decimal:
+    """CALC-079 (positive cost): spend + flagged expenses + non-recoverable local tax on spend."""
+    spend = sum(platform_spend, ZERO)
+    tax = ZERO if tax_recoverable else spend * local_tax_rate
+    return spend + flagged_expenses + tax
+
+
+def split_ad_spend(
+    connector_spend: Decimal,
+    settlement: Iterable[tuple[str, Decimal]],
+    mapping: dict[str, str],
+    spend_source: str,
+) -> dict[str, Decimal]:
+    """CALC-079 / GV-155: each ad account's spend is counted once; the other source is memo."""
+    lines: dict[str, Decimal] = {}
+    settled_ads = ZERO
+    for code, amount in settlement:
+        line = mapping.get(code, "unclassified")
+        if line == "advertising":
+            settled_ads += amount
+        else:
+            lines[line] = lines.get(line, ZERO) + amount
+    counted, excluded = (
+        (connector_spend, settled_ads)
+        if spend_source == "connector"
+        else (settled_ads, connector_spend)
+    )
+    return {**lines, "advertising": counted, "excluded": excluded}
+
+
+def roas(sales: Decimal | None, ad_spend: Decimal | None) -> Decimal | None:
+    """CALC-059 blended ROAS (and MER on D2C sales): sales / ad spend."""
+    return ratio(sales, ad_spend)
+
+
+def poas(net_profit: Decimal | None, ad_spend: Decimal | None) -> Decimal | None:
+    """CALC-059 POAS: net profit / ad spend."""
+    return ratio(net_profit, ad_spend)
+
+
+def tacos(ad_cost: Decimal | None, sales: Decimal | None) -> Decimal | None:
+    """CALC-030: advertising cost / compat (tax-inclusive) Sales."""
+    return ratio(ad_cost, sales)
+
+
+def units_ratio(part: int, whole: int) -> Decimal | None:
+    """CALC-053 % refunds (returned / sold) and CALC-054 sellable returns %."""
+    return ratio(Decimal(part), Decimal(whole))
+
+
+def allocate(amount: Decimal, weights: Sequence[Decimal], quantum: Decimal) -> list[Decimal]:
+    """CALC-023: proportional split quantized to `quantum`; the rounding remainder goes to
+    the largest share so the parts always sum to the total (allocation conservation)."""
+    weight_sum = sum(weights, ZERO)
+    if not weights or weight_sum <= 0:
+        return []
+    parts = [(amount * w / weight_sum).quantize(quantum, rounding=ROUND_HALF_EVEN) for w in weights]
+    largest = max(range(len(parts)), key=lambda i: parts[i])
+    parts[largest] += amount - sum(parts, ZERO)
+    return parts
+
+
+def cogs_pct(net_sales_item: Decimal, pct: Decimal) -> Decimal:
+    """CALC-005 percentage variant: COGS as a fraction of the item's net sales."""
+    return net_sales_item * pct
+
+
+def freshness(age_hours: Decimal, max_age_hours: Decimal) -> str:
+    """CALC-013 / GV-046: a source older than its window is STALE; values are kept, never 0."""
+    return "STALE" if age_hours > max_age_hours else "FRESH"

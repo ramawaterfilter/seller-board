@@ -67,17 +67,13 @@ def normalize_grants(grants: list[dict]) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        normalized.append(
-            {"function_code": code, "product_scope": product, "market_scope": market}
-        )
+        normalized.append({"function_code": code, "product_scope": product, "market_scope": market})
     return normalized
 
 
 def _guards(actor_id: UUID, target_id: UUID, grants: list[dict]) -> None:
     if actor_id == target_id and any(g["function_code"].endswith(".approve") for g in grants):
-        raise AppError(
-            403, "MAKER_CHECKER_VIOLATION", "Approve functions cannot be self-granted."
-        )
+        raise AppError(403, "MAKER_CHECKER_VIOLATION", "Approve functions cannot be self-granted.")
 
 
 async def _admin_count(
@@ -113,8 +109,10 @@ async def _role_id(session: AsyncSession, workspace: UUID, name: str) -> UUID:
         return found
     created = uuid4()
     await session.execute(
-        text("INSERT INTO ws.role(id,workspace_id,name) VALUES (:id,:ws,:name) "
-             "ON CONFLICT DO NOTHING"),
+        text(
+            "INSERT INTO ws.role(id,workspace_id,name) VALUES (:id,:ws,:name) "
+            "ON CONFLICT DO NOTHING"
+        ),
         {"id": created, "ws": workspace, "name": name},
     )
     return (
@@ -253,9 +251,7 @@ async def create_invitation(
         )
     ).scalar_one_or_none()
     if existing:
-        raise AppError(
-            409, "ALREADY_A_MEMBER", "That person already has access to this workspace."
-        )
+        raise AppError(409, "ALREADY_A_MEMBER", "That person already has access to this workspace.")
     invitation_id, token = uuid4(), secrets.token_urlsafe(32)
     now = datetime.now(UTC)
     try:
@@ -343,11 +339,15 @@ async def accept_invitation(
             {"hash": token_hash(token)},
         )
         invitation = (
-            await session.execute(
-                text("SELECT * FROM ws.invitation WHERE token_hash=:hash FOR UPDATE"),
-                {"hash": token_hash(token)},
+            (
+                await session.execute(
+                    text("SELECT * FROM ws.invitation WHERE token_hash=:hash FOR UPDATE"),
+                    {"hash": token_hash(token)},
+                )
             )
-        ).mappings().one_or_none()
+            .mappings()
+            .one_or_none()
+        )
         if invitation is None:
             raise AppError(404, "NOT_FOUND", "Invitation was not found.")
         if invitation["status"] != "pending" or invitation["expires_at"] <= now:
@@ -358,11 +358,15 @@ async def accept_invitation(
         )
         workspace = invitation["workspace_id"]
         user = (
-            await session.execute(
-                text('SELECT id,password_hash,status FROM ws."user" WHERE email=:email'),
-                {"email": invitation["email"]},
+            (
+                await session.execute(
+                    text('SELECT id,password_hash,status FROM ws."user" WHERE email=:email'),
+                    {"email": invitation["email"]},
+                )
             )
-        ).mappings().one_or_none()
+            .mappings()
+            .one_or_none()
+        )
         hashed = await asyncio.to_thread(PASSWORDS.hash, password)
         if user is None:
             user_id = uuid4()
@@ -441,9 +445,7 @@ async def replace_grants(
     normalized = normalize_grants(grants)
     _guards(actor_id, user_id, normalized)
     target = (
-        await session.execute(
-            text('SELECT status FROM ws."user" WHERE id=:id'), {"id": user_id}
-        )
+        await session.execute(text('SELECT status FROM ws."user" WHERE id=:id'), {"id": user_id})
     ).scalar_one_or_none()
     if target is None:
         raise AppError(404, "NOT_FOUND", "User was not found.")
@@ -522,9 +524,7 @@ async def set_user_status(
         # Every caller of this route already holds users.manage, so they are themselves an
         # active administrator and the "at least one admin remains" rule cannot be broken here.
     before = (
-        await session.execute(
-            text('SELECT status FROM ws."user" WHERE id=:id'), {"id": user_id}
-        )
+        await session.execute(text('SELECT status FROM ws."user" WHERE id=:id'), {"id": user_id})
     ).scalar_one_or_none()
     if before is None:
         raise AppError(404, "NOT_FOUND", "User was not found.")

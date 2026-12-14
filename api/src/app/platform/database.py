@@ -11,9 +11,12 @@ class Database:
         # Local migration login owns the schema; runtime always assumes the restricted role.
         self.engine = create_async_engine(
             make_url(url).set(drivername="postgresql+asyncpg"),
-            pool_pre_ping=True, hide_parameters=True,
-            connect_args={"timeout": 2,
-                          "server_settings": {"role": "app_rw", "statement_timeout": "5000"}},
+            pool_pre_ping=True,
+            hide_parameters=True,
+            connect_args={
+                "timeout": 2,
+                "server_settings": {"role": "app_rw", "statement_timeout": "5000"},
+            },
         )
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
@@ -29,8 +32,9 @@ class Database:
     @asynccontextmanager
     async def identity_transaction(self, user_id: UUID):
         async with self.sessions.begin() as session:
-            await session.execute(text("SELECT set_config('app.actor_id', :actor, true)"),
-                                  {"actor": str(user_id)})
+            await session.execute(
+                text("SELECT set_config('app.actor_id', :actor, true)"), {"actor": str(user_id)}
+            )
             yield session
 
     async def ready(self) -> None:

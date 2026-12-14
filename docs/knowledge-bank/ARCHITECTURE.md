@@ -84,6 +84,10 @@ entrypoints. AWS Mumbai primary, Hyderabad DR; human production gates.
 | api/src/app/ledger/service/demo_seed.py / scripts/seed_demo_ledger.py | Deterministic synthetic IN/UK/US/EU demo dataset |
 | web/src/shell/ | Replica shell: nav/tabs/routing, URL report filter, Ctrl-K, screen-contract drawer |
 | scripts/generate_web_register.py | Generates web/src/screenContracts.generated.ts from the register |
+| api/src/app/profit/domain/calcs.py / pnl.py | Pure CALC functions; compat and CM stacks, metrics, null propagation |
+| api/src/app/profit/repo/read.py / service/report.py | Ledger aggregates per store-local day; FX with lineage; tiles, P&L, product rows |
+| api/src/app/profit/api/routes.py | GET /api/v1/profit/summary, tiles, pnl, products (market-scoped stores) |
+| api/tests/golden/test_vectors.py | 139 in-scope golden vectors through app code (strict xfail by owning WP) |
 
 Foundation persistence uses explicit migration DDL and parameterized SQLAlchemy
 service queries. Migrations use psycopg sync; runtime uses asyncpg (Windows async

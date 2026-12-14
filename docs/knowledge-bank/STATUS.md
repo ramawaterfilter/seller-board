@@ -102,6 +102,10 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   raw-first idempotent writer, deterministic 4-store synthetic demo seeder; backend 151
   tests, coverage 88.56 %. Seed locally: uv run python scripts/seed_demo_ledger.py.
 
+- Replica M3 profit engine (2026-12-14): profit domain calcs + compat/CM stacks, FX
+  consolidation with lineage, /api/v1/profit/summary|tiles|pnl|products; golden-vector
+  harness (38 pass, 101 strict xfail by WP); backend 216 passed, coverage 90.42 %.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -170,8 +174,8 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M3 profit engine/API (tiles, P&L compat/CM, products, series,
-FX consolidation) over the M2 ledger, then M4 profit screens.
+M4 profit screens (Business overview KPI strip, tiles, Chart, P&L,
+product table) wired to /api/v1/profit/*, then M5 costs.
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.

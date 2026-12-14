@@ -1,0 +1,339 @@
+"""Profit reporting service: ledger aggregates -> converted cells -> tiles / P&L / products.
+
+FX (CALC-026): every amount is converted at the rate dated on its store-local day (order /
+posted date policy) with workspace manual rates first (direct, inverse, or through one
+pivot currency). The rate ids used are returned as lineage. A missing rate flags
+FX_MISSING and the money is reported as null, never as zero.
+"""
+
+import calendar
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from app.profit.domain import calcs, pnl
+from app.profit.domain.pnl import Components
+from app.profit.repo import read
+
+ZERO = Decimal("0")
+ALLOCATION_QUANTUM = Decimal("0.0001")  # NUMERIC(18,4) storage precision
+
+
+class Fx:
+    def __init__(self, rows: list[dict]):
+        self.rates: dict[tuple[str, str], list[dict]] = defaultdict(list)
+        for row in rows:  # sorted by date; workspace rows win ties over shared rows
+            self.rates[(row["base"], row["quote"])].append(row)
+        for series in self.rates.values():
+            series.sort(key=lambda r: (r["rate_date"], r["own"]))
+
+    def _latest(self, base: str, quote: str, day: date):
+        candidates = [r for r in self.rates.get((base, quote), []) if r["rate_date"] <= day]
+        return candidates[-1] if candidates else None
+
+    def _hop(self, base: str, quote: str, day: date):
+        if base == quote:
+            return Decimal(1), []
+        if row := self._latest(base, quote, day):
+            return row["rate"], [row["id"]]
+        if row := self._latest(quote, base, day):
+            return Decimal(1) / row["rate"], [row["id"]]
+        return None
+
+    def rate(self, base: str, quote: str, day: date):
+        """(rate, [currency_rate ids]) or None."""
+        if direct := self._hop(base, quote, day):
+            return direct
+        pivots = {q for b, q in self.rates if b == base} | {b for b, q in self.rates if q == base}
+        for pivot in sorted(pivots):
+            first, second = self._hop(base, pivot, day), self._hop(pivot, quote, day)
+            if first and second:
+                return first[0] * second[0], first[1] + second[1]
+        return None
+
+
+@dataclass
+class Cell:
+    store: dict
+    day: date
+    variant: UUID | None
+    c: Components
+    product_orders: int = 0
+
+
+@dataclass
+class Book:
+    """All converted cells for a scope and date range."""
+
+    currency: str
+    cells: list[Cell]
+    lineage: set[int] = field(default_factory=set)
+    labels: dict = field(default_factory=dict)
+
+
+def scope_stores(stores: list[dict], entity: str, channel: str, store: str) -> list[dict]:
+    return [
+        s
+        for s in stores
+        if (entity in ("", "consolidated") or str(s["legal_entity_id"]) == entity)
+        and (not channel or s["channel"] == channel)
+        and (not store or str(s["id"]) == store)
+    ]
+
+
+def build_book(
+    conn, workspace: UUID, stores: list[dict], start: date, end: date, currency: str
+) -> Book:
+    fx = Fx(read.rates(conn, workspace))
+    book = Book(currency, [], labels=read.variant_labels(conn, workspace))
+    by_id = {s["id"]: s for s in stores}
+    ids = list(by_id)
+
+    def convert(amount, source: str, day: date, c: Components) -> Decimal:
+        if amount is None:
+            return None
+        found = fx.rate(source, currency, day)
+        if found is None:
+            c.flags.add("FX_MISSING")
+            return ZERO  # never shown: FX_MISSING nulls the money on the wire
+        book.lineage.update(found[1])
+        return calcs.fx(Decimal(amount), found[0])
+
+    def finish(cell: Cell):
+        if cell.store["channel_kind"] == "d2c":
+            cell.c.d2c_sales = pnl.sales(cell.c)
+        book.cells.append(cell)
+
+    for row in read.line_aggregates(conn, workspace, ids, start, end):
+        store, c = by_id[row["store_id"]], Components()
+        cv = lambda v, c=c, row=row: convert(v, row["currency"], row["day"], c)  # noqa: E731
+        c.gross, c.promo, c.shipping_charged = (
+            cv(row["gross"]),
+            cv(row["promo"]),
+            cv(row["shipping"]),
+        )
+        c.output_tax = cv(row["tax"])
+        if store["tax_basis"] == "exclusive":
+            c.tax_exclusive_sales = c.output_tax
+        c.units = int(row["units"])
+        c.cogs = (
+            None
+            if row["cogs_missing"] or row["cogs"] is None
+            else convert(row["cogs"], row["cogs_currency"], row["day"], c)
+        )
+        finish(Cell(store, row["day"], row["variant_id"], c, int(row["orders"])))
+    for row in read.refund_aggregates(conn, workspace, ids, start, end):
+        store, c = by_id[row["store_id"]], Components()
+        c.refunded = convert(row["refunded"], row["currency"], row["day"], c)
+        c.refunded_tax = convert(row["refunded_tax"], row["currency"], row["day"], c)
+        if store["tax_basis"] == "exclusive":
+            c.tax_exclusive_refunds = c.refunded_tax
+        c.returned_units, c.sellable_returns = int(row["qty"]), int(row["sellable"])
+        finish(Cell(store, row["day"], row["variant_id"], c))
+    for row in read.fee_aggregates(conn, workspace, ids, start, end):
+        store, c = by_id[row["store_id"]], Components()
+        amount = convert(row["amount"], row["currency"], row["day"], c)
+        target = {"payment_fee": "payment_fees", "unclassified": "unclassified_fees"}.get(
+            row["pnl_line"], "other_fees"
+        )
+        setattr(c, target, amount)
+        finish(Cell(store, row["day"], None, c))
+    for row in read.spend_aggregates(conn, workspace, ids, start, end):
+        store, c = by_id[row["store_id"]], Components()
+        c.ad_spend = convert(row["spend"], row["currency"], row["day"], c)
+        if row["estimate"]:
+            c.flags.add("AD_SPEND_ESTIMATE")  # CSV spend is labelled "est." (rule 15)
+        finish(Cell(store, row["day"], None, c))
+    for row in read.order_counts(conn, workspace, ids, start, end):
+        c = Components(orders=int(row["orders"]))
+        finish(Cell(by_id[row["store_id"]], row["day"], None, c))
+    return book
+
+
+def total(cells, start: date | None = None, end: date | None = None) -> Components:
+    result = Components()
+    for cell in cells:
+        if (start is None or cell.day >= start) and (end is None or cell.day <= end):
+            result = result + cell.c
+    return result
+
+
+# --- periods (store timezone drives Today / MTD; boundaries server-side) -----------------
+
+
+def today_in(tz: str) -> date:
+    return datetime.now(ZoneInfo(tz)).date()
+
+
+def month_start(day: date) -> date:
+    return day.replace(day=1)
+
+
+def shift_month(day: date, months: int) -> date:
+    month_index = day.year * 12 + day.month - 1 + months
+    year, month = divmod(month_index, 12)
+    last = calendar.monthrange(year, month + 1)[1]
+    return date(year, month + 1, min(day.day, last))
+
+
+def resolve_period(
+    key: str,
+    today: date,
+    first_day: date | None,
+    start: date | None = None,
+    end: date | None = None,
+) -> tuple[date, date]:
+    if key == "custom" and start and end and start <= end:
+        return start, end
+    if key == "today":
+        return today, today
+    if key == "yesterday":
+        return today - timedelta(days=1), today - timedelta(days=1)
+    if key == "last_month":
+        last = month_start(today) - timedelta(days=1)
+        return month_start(last), last
+    if key == "all":
+        return first_day or today, today
+    return month_start(today), today  # mtd (default)
+
+
+def tiles(book: Book, today: date) -> list[dict]:
+    """Today / Yesterday / MTD / forecast / Last month with CALC-108 comparisons."""
+    yesterday = today - timedelta(days=1)
+    mtd_from = month_start(today)
+    prior_mtd_from = shift_month(mtd_from, -1)
+    prior_mtd_to = shift_month(today, -1)
+    last_to = mtd_from - timedelta(days=1)
+    last_from = month_start(last_to)
+    elapsed, days = today.day, calendar.monthrange(today.year, today.month)[1]
+    cells = book.cells
+    spec = [
+        ("today", today, today, (yesterday, yesterday)),
+        ("yesterday", yesterday, yesterday, (yesterday - timedelta(days=1),) * 2),
+        ("mtd", mtd_from, today, (prior_mtd_from, prior_mtd_to)),
+        ("last_month", last_from, last_to, None),
+    ]
+    out = []
+    for key, start, end, prior in spec:
+        current = total(cells, start, end)
+        tile = {
+            "key": key,
+            "from": start,
+            "to": end,
+            "components": current,
+            "prior": None,
+            "prior_components": None,
+        }
+        if prior:
+            tile["prior"] = {"from": prior[0], "to": prior[1]}
+            tile["prior_components"] = total(cells, *prior)
+        out.append(tile)
+        if key == "mtd":
+            out.append(
+                {
+                    "key": "forecast",
+                    "from": mtd_from,
+                    "to": today,
+                    "components": current,
+                    "scale": (elapsed, days),
+                    "prior": None,
+                    "prior_components": None,
+                }
+            )
+    return out
+
+
+def period_key(day: date, grain: str) -> str:
+    return day.isoformat() if grain == "day" else day.strftime("%Y-%m")
+
+
+def by_period(book: Book, grain: str) -> dict[str, Components]:
+    grouped: dict[str, Components] = defaultdict(Components)
+    for cell in book.cells:
+        key = period_key(cell.day, grain)
+        grouped[key] = grouped[key] + cell.c
+    return dict(sorted(grouped.items()))
+
+
+def group_key(cell: Cell, group_by: str):
+    if group_by == "store":
+        return str(cell.store["id"]), cell.store["name"]
+    if group_by == "entity":
+        return str(cell.store["legal_entity_id"]), cell.store["entity_name"] or "Unassigned"
+    if group_by == "channel":
+        return cell.store["channel"], cell.store["channel"]
+    return (str(cell.variant) if cell.variant else "unmapped"), None
+
+
+def products(book: Book, group_by: str) -> list[dict]:
+    """Product (or store / entity / channel) rows. Store-level payment fees and ad spend are
+    allocated to the store's rows by compat Sales share (CALC-023, conservation exact); other
+    store-level amounts go to an explicit 'Unallocated' row so totals always reconcile."""
+    rows: dict[tuple, Components] = defaultdict(Components)
+    orders: dict[tuple, int] = defaultdict(int)
+    store_level: dict[UUID, Components] = defaultdict(Components)
+    for cell in book.cells:
+        if cell.variant is None and not cell.c.units and not cell.c.returned_units:
+            store_level[cell.store["id"]] = store_level[cell.store["id"]] + cell.c
+        else:
+            key = (group_key(cell, group_by), cell.store["id"])
+            rows[key] = rows[key] + cell.c
+            orders[key] += cell.product_orders
+    unallocated = Components()
+    for store_id, level in store_level.items():
+        keys = [k for k in rows if k[1] == store_id]
+        weights = [max(pnl.sales(rows[k]), ZERO) for k in keys]
+        for name in ("payment_fees", "ad_spend"):
+            amount = getattr(level, name)
+            if not amount:
+                continue
+            parts = calcs.allocate(amount, weights, ALLOCATION_QUANTUM)
+            if not parts:
+                setattr(unallocated, name, getattr(unallocated, name) + amount)
+                unallocated.flags |= level.flags
+            for k, part in zip(keys, parts, strict=False):
+                setattr(rows[k], name, getattr(rows[k], name) + part)
+                rows[k].flags |= level.flags
+        if level.unclassified_fees or level.other_fees:
+            unallocated.unclassified_fees += level.unclassified_fees
+            unallocated.other_fees += level.other_fees
+            unallocated.flags |= level.flags
+    merged: dict[tuple, Components] = defaultdict(Components)
+    merged_orders: dict[tuple, int] = defaultdict(int)
+    for (gkey, store_id), comp in rows.items():
+        merged[gkey] = merged[gkey] + comp
+        merged_orders[gkey] += orders[(gkey, store_id)]
+    out = []
+    for (key, label), comp in merged.items():
+        info = book.labels.get(UUID(key)) if group_by == "sku" and key != "unmapped" else None
+        out.append(
+            {
+                "key": key,
+                "label": label or (info["title"] if info else "Unmapped SKU"),
+                "sku": info["sku"] if info else None,
+                "components": comp,
+                "orders": merged_orders[(key, label)],
+            }
+        )
+    out.sort(key=lambda r: pnl.sales(r["components"]), reverse=True)
+    if any(
+        (
+            unallocated.payment_fees,
+            unallocated.ad_spend,
+            unallocated.unclassified_fees,
+            unallocated.other_fees,
+        )
+    ):
+        out.append(
+            {
+                "key": "unallocated",
+                "label": "Unallocated (account level)",
+                "sku": None,
+                "components": unallocated,
+                "orders": 0,
+            }
+        )
+    return out

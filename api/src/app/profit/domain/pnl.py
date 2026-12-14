@@ -1,0 +1,141 @@
+"""P&L components and the compat / contribution-margin stacks (CALC-050/051/052/013). Pure.
+
+A `Components` bucket holds signed-source amounts already converted to one currency.
+`compat_lines` is the Shopify stack (spec §3.10): Sales + Advertising + Payment fees +
+Unclassified fees + COGS + Tax (signed, costs negative). Shipping costs and pick & pack
+need WP-35 profiles and expenses need WP-10, so those lines are not shown yet (never 0).
+`cm_lines` regroups the same inputs; net profit must be identical (GV-074).
+"""
+
+from dataclasses import dataclass, field, fields
+from decimal import Decimal
+
+from app.profit.domain import calcs
+
+ZERO = Decimal("0")
+
+
+@dataclass
+class Components:
+    gross: Decimal = ZERO  # item_price sums as charged
+    promo: Decimal = ZERO
+    shipping_charged: Decimal = ZERO
+    output_tax: Decimal = ZERO  # item + shipping tax on sales
+    refunded: Decimal = ZERO  # product + shipping principal refunded (same basis as gross)
+    refunded_tax: Decimal = ZERO
+    payment_fees: Decimal = ZERO  # signed (negative)
+    unclassified_fees: Decimal = ZERO  # signed; Unclassified stays in totals (GV-011)
+    other_fees: Decimal = ZERO  # signed; mapped lines without a dedicated stack row yet
+    ad_spend: Decimal = ZERO  # positive spend
+    cogs: Decimal | None = ZERO  # positive cost; None = COGS_MISSING (GV-018)
+    orders: int = 0
+    units: int = 0
+    returned_units: int = 0
+    sellable_returns: int = 0
+    tax_exclusive_sales: Decimal = ZERO  # output tax charged on top (exclusive stores)
+    tax_exclusive_refunds: Decimal = ZERO
+    d2c_sales: Decimal = ZERO  # compat Sales from D2C channels (MER numerator)
+    flags: set[str] = field(default_factory=set)
+
+    def __add__(self, other: "Components") -> "Components":
+        merged = Components()
+        for f in fields(self):
+            a, b = getattr(self, f.name), getattr(other, f.name)
+            if f.name == "flags":
+                value = a | b
+            elif a is None or b is None:
+                value = None
+            else:
+                value = a + b
+            setattr(merged, f.name, value)
+        return merged
+
+
+def sales(c: Components) -> Decimal:
+    """Compat Sales (tax-inclusive as displayed): gross - discounts + shipping charged
+    + tax charged on top (exclusive stores) - refunded principal (counted once, here)."""
+    return (
+        c.gross
+        - c.promo
+        + c.shipping_charged
+        + c.tax_exclusive_sales
+        - c.refunded
+        - c.tax_exclusive_refunds
+    )
+
+
+def tax_line(c: Components) -> Decimal:
+    """CALC-052 signed Tax line: output tax net of refunded tax."""
+    return -(c.output_tax - c.refunded_tax)
+
+
+def compat_lines(c: Components) -> dict[str, Decimal | None]:
+    lines = {
+        "sales": sales(c),
+        "advertising": -c.ad_spend,
+        "payment_fees": c.payment_fees,
+        "unclassified_fees": c.unclassified_fees,
+        "other_fees": c.other_fees,
+        "cogs": None if c.cogs is None else -c.cogs,
+        "tax": tax_line(c),
+    }
+    lines["gross_profit"] = calcs.gross_profit(*lines.values())
+    lines["net_profit"] = lines["gross_profit"]  # + expenses (WP-10) once they exist
+    return lines
+
+
+def cm_lines(c: Components) -> dict[str, Decimal | None]:
+    net = sales(c) + tax_line(c)  # net sales ex output tax (CALC-002)
+    gp = calcs.gross_profit(
+        net, c.payment_fees, c.unclassified_fees, c.other_fees, None if c.cogs is None else -c.cogs
+    )
+    chain = calcs.net_profit_chain(gp, ZERO, c.ad_spend, ZERO)
+    return {
+        "net_sales": net,
+        "payment_fees": c.payment_fees,
+        "unclassified_fees": c.unclassified_fees,
+        "other_fees": c.other_fees,
+        "cogs": None if c.cogs is None else -c.cogs,
+        "gross_profit": gp,
+        "contribution_before_ads": chain["contribution_before_ads"],
+        "advertising": -c.ad_spend,
+        "contribution_after_ads": chain["contribution_after_ads"],
+        "net_profit": chain["net_profit"],
+    }
+
+
+def metrics(c: Components) -> dict:
+    """Dashboard metrics for one bucket; ratios exact (quantized at the wire)."""
+    compat, cm = compat_lines(c), cm_lines(c)
+    flags = set(c.flags)
+    if compat["net_profit"] != cm["net_profit"]:
+        flags.add("PL_MODE_MISMATCH")  # a defect, never a tolerance (§3.10)
+    if c.cogs is None:
+        flags.add("COGS_MISSING")
+    if c.unclassified_fees:
+        flags.add("UNCLASSIFIED_FEE")
+    np = compat["net_profit"]
+    return {
+        "sales": compat["sales"],
+        "net_sales": cm["net_sales"],
+        "orders": c.orders,
+        "units": c.units,
+        "returned_units": c.returned_units,
+        "ad_cost": c.ad_spend,
+        "cogs": c.cogs,
+        "gross_profit": compat["gross_profit"],
+        "net_profit": np,
+        "np_margin": calcs.ratio(np, cm["net_sales"]),  # CALC-014 net basis (GV-135)
+        "gp_margin": calcs.ratio(compat["gross_profit"], cm["net_sales"]),
+        "roi": calcs.roi(np, c.cogs),
+        "roas": calcs.roas(compat["sales"], c.ad_spend),
+        "poas": calcs.poas(np, c.ad_spend),
+        "mer": calcs.roas(c.d2c_sales, c.ad_spend),  # D2C only, B2B excluded
+        "tacos": calcs.tacos(c.ad_spend, compat["sales"]),
+        "aov": calcs.aov(compat["sales"], c.orders),
+        "pct_refunds": calcs.units_ratio(c.returned_units, c.units),
+        "flags": sorted(flags),
+        "status": "incomplete"
+        if flags & {"COGS_MISSING", "FX_MISSING", "PL_MODE_MISMATCH"}
+        else "fresh",
+    }

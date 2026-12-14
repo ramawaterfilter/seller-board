@@ -8,6 +8,7 @@ from app.errors import ErrorEnvelope, install_error_handlers
 from app.ingestion.api.shopify import router as shopify_router
 from app.platform.database import Database
 from app.platform.health import router
+from app.profit.api.routes import router as profit_router
 from app.settings import Settings, get_settings
 from app.workspace.api.auth import router as auth_router
 from app.workspace.api.settings import router as settings_router
@@ -69,6 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(shopify_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
+    app.include_router(profit_router, prefix="/api/v1")
     return app
 
 
