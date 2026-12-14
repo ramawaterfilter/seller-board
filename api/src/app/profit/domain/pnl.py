@@ -1,12 +1,13 @@
 """P&L components and the compat / contribution-margin stacks (CALC-050/051/052/013). Pure.
 
 A `Components` bucket holds signed-source amounts already converted to one currency.
-`compat_lines` is the Shopify stack (spec §3.10): Sales + Advertising + Payment fees +
-Unclassified fees + COGS + Tax (signed, costs negative); net profit = gross profit +
-Expenses (indirect + variable, CALC-051). Variable rules flagged "show under advertising"
-are part of the Advertising line (CALC-079). Shipping costs and pick & pack need WP-35
-profiles, so those lines are not shown yet (never 0). `cm_lines` regroups the same inputs
-(variable before ads, indirect after, CALC-011/013); net profit must be identical (GV-074).
+`compat_lines` is the Shopify stack (spec §3.10): Sales + Advertising + Shipping costs +
+Pick & pack + Payment fees + Unclassified fees + COGS + Tax (signed, costs negative); net
+profit = gross profit + Expenses (indirect + variable, CALC-051). Variable rules flagged
+"show under advertising" are part of the Advertising line (CALC-079). Shipping costs and
+Pick & pack come from profiles (CALC-020/021, estimates); None means a profile did not
+cover the order. `cm_lines` regroups the same inputs (variable before ads, indirect after,
+CALC-011/013); net profit must be identical (GV-074).
 """
 
 from dataclasses import dataclass, field, fields
@@ -29,6 +30,8 @@ class Components:
     unclassified_fees: Decimal = ZERO  # signed; Unclassified stays in totals (GV-011)
     other_fees: Decimal = ZERO  # signed; mapped lines without a dedicated stack row yet
     ad_spend: Decimal = ZERO  # positive spend
+    shipping_costs: Decimal | None = ZERO  # positive; CALC-020 profile estimate
+    pick_pack: Decimal | None = ZERO  # positive; CALC-021
     ad_expenses: Decimal = ZERO  # positive; variable rules shown under advertising (CALC-079)
     variable_expenses: Decimal = ZERO  # positive; CALC-011 / CALC-091
     indirect_expenses: Decimal = ZERO  # positive; CALC-024 recognized amounts
@@ -69,6 +72,10 @@ def sales(c: Components) -> Decimal:
     )
 
 
+def neg(value: Decimal | None) -> Decimal | None:
+    return None if value is None else -value
+
+
 def tax_line(c: Components) -> Decimal:
     """CALC-052 signed Tax line: output tax net of refunded tax."""
     return -(c.output_tax - c.refunded_tax)
@@ -83,10 +90,12 @@ def compat_lines(c: Components) -> dict[str, Decimal | None]:
     lines = {
         "sales": sales(c),
         "advertising": -advertising(c),
+        "shipping_costs": neg(c.shipping_costs),
+        "pick_pack": neg(c.pick_pack),
         "payment_fees": c.payment_fees,
         "unclassified_fees": c.unclassified_fees,
         "other_fees": c.other_fees,
-        "cogs": None if c.cogs is None else -c.cogs,
+        "cogs": neg(c.cogs),
         "tax": tax_line(c),
     }
     lines["gross_profit"] = calcs.gross_profit(*lines.values())
@@ -98,15 +107,23 @@ def compat_lines(c: Components) -> dict[str, Decimal | None]:
 def cm_lines(c: Components) -> dict[str, Decimal | None]:
     net = sales(c) + tax_line(c)  # net sales ex output tax (CALC-002)
     gp = calcs.gross_profit(
-        net, c.payment_fees, c.unclassified_fees, c.other_fees, None if c.cogs is None else -c.cogs
+        net,
+        neg(c.shipping_costs),
+        neg(c.pick_pack),
+        c.payment_fees,
+        c.unclassified_fees,
+        c.other_fees,
+        neg(c.cogs),
     )
     chain = calcs.net_profit_chain(gp, c.variable_expenses, advertising(c), c.indirect_expenses)
     return {
         "net_sales": net,
+        "shipping_costs": neg(c.shipping_costs),
+        "pick_pack": neg(c.pick_pack),
         "payment_fees": c.payment_fees,
         "unclassified_fees": c.unclassified_fees,
         "other_fees": c.other_fees,
-        "cogs": None if c.cogs is None else -c.cogs,
+        "cogs": neg(c.cogs),
         "gross_profit": gp,
         "variable_expenses": -c.variable_expenses,
         "contribution_before_ads": chain["contribution_before_ads"],
@@ -137,6 +154,10 @@ def metrics(c: Components) -> dict:
         flags.add("PL_MODE_MISMATCH")  # a defect, never a tolerance (§3.10)
     if c.cogs is None:
         flags.add("COGS_MISSING")
+    if c.shipping_costs is None:
+        flags.add("SHIPPING_COST_MISSING")
+    if c.pick_pack is None:
+        flags.add("PICK_PACK_MISSING")
     if c.unclassified_fees:
         flags.add("UNCLASSIFIED_FEE")
     np = compat["net_profit"]
@@ -162,6 +183,13 @@ def metrics(c: Components) -> dict:
         "pct_refunds": calcs.units_ratio(c.returned_units, c.units),
         "flags": sorted(flags),
         "status": "incomplete"
-        if flags & {"COGS_MISSING", "FX_MISSING", "PL_MODE_MISMATCH"}
+        if flags
+        & {
+            "COGS_MISSING",
+            "FX_MISSING",
+            "PL_MODE_MISMATCH",
+            "SHIPPING_COST_MISSING",
+            "PICK_PACK_MISSING",
+        }
         else "fresh",
     }

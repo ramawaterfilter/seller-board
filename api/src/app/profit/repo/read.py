@@ -23,6 +23,7 @@ def visible_stores(conn, workspace: UUID, user: UUID) -> list[dict]:
         conn.execute(
             text("""
         SELECT s.id, s.name, s.market, s.currency, s.timezone, s.tax_basis, s.channel,
+               s.shipping_policy,
                s.legal_entity_id, le.name AS entity_name, c.kind AS channel_kind
         FROM ws.store s
         LEFT JOIN ws.legal_entity le ON le.id = s.legal_entity_id
@@ -261,4 +262,57 @@ def active_store_ids(conn, workspace: UUID) -> list[UUID]:
             text("SELECT id FROM ws.store WHERE workspace_id = :ws AND active ORDER BY id"),
             {"ws": workspace},
         ).scalars()
+    )
+
+
+def fulfilment_profiles(conn, workspace: UUID) -> list[dict]:
+    return [
+        dict(r)
+        for r in conn.execute(
+            text("""
+        SELECT id, store_id, variant_id, kind, currency, cost_per_unit, per_order, per_item,
+               first_x, first_x_rate, starts_on, ends_on
+        FROM cost.fulfilment_profile WHERE workspace_id = :ws AND deleted_at IS NULL"""),
+            {"ws": workspace},
+        )
+        .mappings()
+        .all()
+    ]
+
+
+def payment_fee_rules(conn, workspace: UUID) -> list[dict]:
+    return [
+        dict(r)
+        for r in conn.execute(
+            text("""
+        SELECT id, store_id, payment_method, mode, platform_pct, gateway_pct, fixed_fee, currency,
+               starts_on, ends_on
+        FROM cost.payment_fee_rule WHERE workspace_id = :ws AND deleted_at IS NULL"""),
+            {"ws": workspace},
+        )
+        .mappings()
+        .all()
+    ]
+
+
+def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
+    """Order lines with what per-order cost estimates need (CALC-020/021/022)."""
+    day = LOCAL_DAY.format(ts="h.order_ts")
+    return _rows(
+        conn,
+        f"""
+        SELECT h.id AS order_id, h.store_id, {day} AS day, h.payment_method, h.order_total,
+               h.currency, l.variant_id, l.qty_ordered AS qty,
+               EXISTS (SELECT 1 FROM ledger.fee_event f
+                       JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
+                       WHERE f.workspace_id = h.workspace_id AND f.order_id = h.id
+                         AND t.pnl_line = 'payment_fee') AS has_actual_payment_fee
+        FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
+        JOIN ws.store s ON s.id = h.store_id
+        WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+        ORDER BY h.id""",
+        workspace,
+        stores,
+        start,
+        end,
     )

@@ -256,3 +256,52 @@ def variable_expense(
     if basis == "per_unit":
         return amount * units
     raise ValueError(f"unknown basis {basis}")
+
+
+def mixed_order_shipping(item_costs: Sequence[Decimal], policy: str) -> Decimal:
+    """CALC-020 (GV-022/023): a multi-product order costs the sum or the highest item."""
+    if not item_costs:
+        return ZERO
+    return max(item_costs) if policy == "highest" else sum(item_costs, ZERO)
+
+
+def pick_pack(
+    per_order: Decimal,
+    per_item: Decimal,
+    items: int,
+    first_x: int | None = None,
+    first_x_rate: Decimal | None = None,
+) -> Decimal:
+    """CALC-021 (GV-024): per order + per item, with a different rate for the first X items."""
+    if first_x is None or first_x_rate is None:
+        return per_order + per_item * items
+    first = min(items, first_x)
+    return per_order + first_x_rate * first + per_item * (items - first)
+
+
+def payment_fee_estimate(
+    amount: Decimal, platform_pct: Decimal, gateway_pct: Decimal, fixed: Decimal
+) -> Decimal:
+    """CALC-022 (GV-020/021/136): (platform % + gateway %) x captured amount + fixed fee."""
+    return (platform_pct + gateway_pct) * amount + fixed
+
+
+def actual_or_estimate(actual: Decimal | None, estimate: Decimal | None):
+    """CALC-022 / CALC-105: an actual replaces its estimate, never both (rule 15)."""
+    return (actual, "actual") if actual is not None else (estimate, "estimate")
+
+
+def effective_profile(profiles: Sequence[dict], day: date, variant=None) -> dict | None:
+    """CALC-020 precedence (GV-137): a product-specific profile beats any general one; within
+    the same specificity the latest start on or before `day` wins."""
+    live = [
+        p
+        for p in profiles
+        if p["starts_on"] <= day and (p.get("ends_on") is None or p["ends_on"] >= day)
+    ]
+    specific = [p for p in live if variant is not None and p.get("variant_id") == variant]
+    general = [p for p in live if p.get("variant_id") is None]
+    for group in (specific, general):
+        if group:
+            return max(group, key=lambda p: p["starts_on"])
+    return None

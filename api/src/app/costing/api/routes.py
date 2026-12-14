@@ -806,3 +806,555 @@ async def delete_expense(
             entity_id=str(expense_id),
             before={"name": row["name"], "kind": row["kind"]},
         )
+
+
+# --- fulfilment profiles, payment-fee rules, shipping policy (WP-13 / WP-35) ---------------
+PROFILE_COLUMNS = (
+    "id, store_id, variant_id, kind, name, currency, cost_per_unit, per_order, per_item, "
+    "first_x, first_x_rate, starts_on, ends_on, revision, updated_at"
+)
+PROFILE_FIELDS = (
+    "store_id",
+    "variant_id",
+    "name",
+    "currency",
+    "cost_per_unit",
+    "per_order",
+    "per_item",
+    "first_x",
+    "first_x_rate",
+    "starts_on",
+    "ends_on",
+)
+PROFILE_MONEY = ("cost_per_unit", "per_order", "per_item", "first_x_rate")
+RULE_COLUMNS = (
+    "id, store_id, payment_method, name, mode, platform_pct, gateway_pct, fixed_fee, "
+    "currency, starts_on, ends_on, revision, updated_at"
+)
+RULE_FIELDS = (
+    "store_id",
+    "payment_method",
+    "name",
+    "mode",
+    "platform_pct",
+    "gateway_pct",
+    "fixed_fee",
+    "currency",
+    "starts_on",
+    "ends_on",
+)
+
+
+class ProfileBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: str
+    name: str = Field(min_length=1, max_length=120)
+    store_id: UUID | None = None
+    variant_id: UUID | None = None
+    currency: str = Field(pattern=CURRENCY)
+    cost_per_unit: str | None = Field(default=None, pattern=AMOUNT)
+    per_order: str | None = Field(default=None, pattern=AMOUNT)
+    per_item: str | None = Field(default=None, pattern=AMOUNT)
+    first_x: int | None = Field(default=None, ge=1, le=10000)
+    first_x_rate: str | None = Field(default=None, pattern=AMOUNT)
+    starts_on: date
+    ends_on: date | None = None
+
+
+class ProfilePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    currency: str | None = Field(default=None, pattern=CURRENCY)
+    cost_per_unit: str | None = Field(default=None, pattern=AMOUNT)
+    per_order: str | None = Field(default=None, pattern=AMOUNT)
+    per_item: str | None = Field(default=None, pattern=AMOUNT)
+    first_x: int | None = Field(default=None, ge=1, le=10000)
+    first_x_rate: str | None = Field(default=None, pattern=AMOUNT)
+    starts_on: date | None = None
+    ends_on: date | None = None
+
+
+def _check_profile(p: dict) -> None:
+    def bad(message):
+        raise AppError(422, "VALIDATION_ERROR", message)
+
+    if p["kind"] not in ("shipping", "pick_pack"):
+        bad("Kind must be shipping or pick_pack.")
+    if p.get("ends_on") and p["ends_on"] < p["starts_on"]:
+        bad("End date is before the start date.")
+    if p["kind"] == "shipping":
+        if p.get("cost_per_unit") is None or any(
+            p.get(k) is not None for k in ("per_order", "per_item", "first_x", "first_x_rate")
+        ):
+            bad("Shipping profiles need a cost per unit only.")
+    else:
+        if (
+            p.get("per_order") is None
+            or p.get("per_item") is None
+            or p.get("cost_per_unit") is not None
+        ):
+            bad("Pick & pack profiles need per-order and per-item costs.")
+        if p.get("variant_id") is not None:
+            bad("Pick & pack profiles apply to whole orders, not one product.")
+        if (p.get("first_x") is None) != (p.get("first_x_rate") is None):
+            bad("First-X items and their rate go together.")
+
+
+def profile_out(row) -> dict:
+    out = {
+        k: row[k]
+        for k in (
+            "id",
+            "store_id",
+            "variant_id",
+            "kind",
+            "name",
+            "first_x",
+            "starts_on",
+            "ends_on",
+            "revision",
+            "updated_at",
+        )
+    }
+    out.update({k: money(row[k], row["currency"]) for k in PROFILE_MONEY})
+    return out
+
+
+def _decimals(data: dict, keys) -> dict:
+    return {k: (Decimal(v) if k in keys and v is not None else v) for k, v in data.items()}
+
+
+async def _owned(session, workspace, table: str, row_id):
+    if row_id is None:
+        return
+    owned = (
+        await session.execute(
+            text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE id=:id AND workspace_id=:ws)"),
+            {"id": row_id, "ws": workspace},
+        )
+    ).scalar_one()
+    if not owned:
+        raise AppError(404, "NOT_FOUND", "Referenced record was not found.")
+
+
+@router.get("/fulfilment-profiles")
+async def list_profiles(
+    request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
+):
+    async with database(request).transaction(workspace) as session:
+        rows = (
+            (
+                await session.execute(
+                    text(f"""
+            SELECT {PROFILE_COLUMNS} FROM cost.fulfilment_profile
+            WHERE workspace_id = :ws AND deleted_at IS NULL ORDER BY kind, starts_on DESC, name"""),
+                    {"ws": workspace},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        policies = (
+            (
+                await session.execute(
+                    text("""
+            SELECT id, name, shipping_policy, revision FROM ws.store
+            WHERE workspace_id = :ws AND active ORDER BY name"""),
+                    {"ws": workspace},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return {"items": [profile_out(r) for r in rows], "stores": [dict(p) for p in policies]}
+
+
+@router.post("/fulfilment-profiles", status_code=201)
+async def create_profile(
+    body: ProfileBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
+):
+    data = body.model_dump()
+    _check_profile(data)
+    async with database(request).transaction(workspace) as session:
+        await _owned(session, workspace, "ws.store", body.store_id)
+        await _owned(session, workspace, "cost.product_variant", body.variant_id)
+        row = (
+            (
+                await session.execute(
+                    text(f"""
+            INSERT INTO cost.fulfilment_profile
+              (workspace_id, kind, created_by, {", ".join(PROFILE_FIELDS)})
+            VALUES (:ws, :kind, :user, {", ".join(":" + f for f in PROFILE_FIELDS)})
+            RETURNING {PROFILE_COLUMNS}"""),
+                    {**_decimals(data, PROFILE_MONEY), "ws": workspace, "user": user["id"]},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="fulfilment_profile.created",
+            trace_id=request.state.trace_id,
+            entity_type="fulfilment_profile",
+            entity_id=str(row["id"]),
+            after={k: None if v is None else str(v) for k, v in data.items()},
+        )
+    return profile_out(row)
+
+
+async def _locked(session, workspace, table: str, columns: str, row_id, revision) -> dict:
+    row = (
+        (
+            await session.execute(
+                text(f"""
+        SELECT {columns} FROM {table} WHERE id = :id AND workspace_id = :ws AND deleted_at IS NULL
+        FOR UPDATE"""),
+                {"id": row_id, "ws": workspace},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        raise AppError(404, "NOT_FOUND", "Record was not found.")
+    if row["revision"] != revision:
+        raise AppError(409, "REVISION_CONFLICT", "Record changed. Refresh before trying again.")
+    return dict(row)
+
+
+async def _patch(
+    session, request, workspace, user, table, columns, row_id, changes, before, action
+):
+    assignments = ", ".join(f"{col}=:{col}" for col in changes)
+    updated = (
+        (
+            await session.execute(
+                text(f"""
+        UPDATE {table} SET {assignments}, revision = revision + 1, updated_at = now()
+        WHERE id = :id AND workspace_id = :ws RETURNING {columns}"""),
+                {**changes, "id": row_id, "ws": workspace},
+            )
+        )
+        .mappings()
+        .one()
+    )
+    await append_audit(
+        session,
+        workspace_id=workspace,
+        actor_user_id=user["id"],
+        action=action,
+        trace_id=request.state.trace_id,
+        entity_type=table.split(".")[1],
+        entity_id=str(row_id),
+        before={k: None if before[k] is None else str(before[k]) for k in changes},
+        after={k: None if v is None else str(v) for k, v in changes.items()},
+    )
+    return updated
+
+
+async def _soft_delete(session, request, workspace, user, table, row_id, action):
+    await session.execute(
+        text(f"""
+        UPDATE {table} SET deleted_at = now(), revision = revision + 1, updated_at = now()
+        WHERE id = :id AND workspace_id = :ws"""),
+        {"id": row_id, "ws": workspace},
+    )
+    await append_audit(
+        session,
+        workspace_id=workspace,
+        actor_user_id=user["id"],
+        action=action,
+        trace_id=request.state.trace_id,
+        entity_type=table.split(".")[1],
+        entity_id=str(row_id),
+    )
+
+
+@router.patch("/fulfilment-profiles/{profile_id}")
+async def update_profile(
+    profile_id: UUID,
+    body: ProfilePatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k != "revision"}
+    if not changes:
+        raise AppError(400, "NO_CHANGES", "Supply at least one field to change.")
+    async with database(request).transaction(workspace) as session:
+        row = await _locked(
+            session,
+            workspace,
+            "cost.fulfilment_profile",
+            PROFILE_COLUMNS,
+            profile_id,
+            body.revision,
+        )
+        _check_profile({**row, **changes})
+        updated = await _patch(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.fulfilment_profile",
+            PROFILE_COLUMNS,
+            profile_id,
+            _decimals(changes, PROFILE_MONEY),
+            row,
+            "fulfilment_profile.updated",
+        )
+    return profile_out(updated)
+
+
+@router.delete("/fulfilment-profiles/{profile_id}", status_code=204)
+async def delete_profile(
+    profile_id: UUID,
+    request: Request,
+    revision: int = Query(...),
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    async with database(request).transaction(workspace) as session:
+        await _locked(
+            session, workspace, "cost.fulfilment_profile", PROFILE_COLUMNS, profile_id, revision
+        )
+        await _soft_delete(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.fulfilment_profile",
+            profile_id,
+            "fulfilment_profile.deleted",
+        )
+
+
+class PolicyPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    shipping_policy: str
+
+
+@router.patch("/stores/{store_id}/shipping-policy")
+async def shipping_policy(
+    store_id: UUID,
+    body: PolicyPatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    if body.shipping_policy not in ("sum", "highest"):
+        raise AppError(422, "VALIDATION_ERROR", "Shipping policy must be sum or highest.")
+    async with database(request).transaction(workspace) as session:
+        row = (
+            (
+                await session.execute(
+                    text("""
+            SELECT id, shipping_policy, revision FROM ws.store WHERE id = :id AND workspace_id = :ws
+            FOR UPDATE"""),
+                    {"id": store_id, "ws": workspace},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            raise AppError(404, "NOT_FOUND", "Store was not found.")
+        if row["revision"] != body.revision:
+            raise AppError(409, "REVISION_CONFLICT", "Store changed. Refresh before trying again.")
+        updated = (
+            (
+                await session.execute(
+                    text("""
+            UPDATE ws.store
+            SET shipping_policy = :policy, revision = revision + 1, updated_at = now()
+            WHERE id = :id AND workspace_id = :ws RETURNING id, name, shipping_policy, revision"""),
+                    {"policy": body.shipping_policy, "id": store_id, "ws": workspace},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="store.shipping_policy_updated",
+            trace_id=request.state.trace_id,
+            entity_type="store",
+            entity_id=str(store_id),
+            before={"shipping_policy": row["shipping_policy"]},
+            after={"shipping_policy": body.shipping_policy},
+        )
+    return dict(updated)
+
+
+class RuleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=120)
+    store_id: UUID | None = None
+    payment_method: str = "any"
+    mode: str = "rule"
+    platform_pct: str = Field(default="0", pattern=RATE)
+    gateway_pct: str = Field(default="0", pattern=RATE)
+    fixed_fee: str = Field(default="0", pattern=AMOUNT)
+    currency: str = Field(pattern=CURRENCY)
+    starts_on: date
+    ends_on: date | None = None
+
+
+class RulePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    payment_method: str | None = None
+    mode: str | None = None
+    platform_pct: str | None = Field(default=None, pattern=RATE)
+    gateway_pct: str | None = Field(default=None, pattern=RATE)
+    fixed_fee: str | None = Field(default=None, pattern=AMOUNT)
+    currency: str | None = Field(default=None, pattern=CURRENCY)
+    starts_on: date | None = None
+    ends_on: date | None = None
+
+
+def _check_rule(r: dict) -> None:
+    if r["payment_method"] not in ("any", "prepaid", "cod") or r["mode"] not in ("rule", "auto"):
+        raise AppError(422, "VALIDATION_ERROR", "Unknown payment method or mode.")
+    if r.get("ends_on") and r["ends_on"] < r["starts_on"]:
+        raise AppError(422, "VALIDATION_ERROR", "End date is before the start date.")
+
+
+def rule_out(row) -> dict:
+    out = {
+        k: row[k]
+        for k in (
+            "id",
+            "store_id",
+            "payment_method",
+            "name",
+            "mode",
+            "starts_on",
+            "ends_on",
+            "revision",
+            "updated_at",
+        )
+    }
+    out.update(
+        {
+            k: format(Decimal(row[k]).quantize(Decimal("0.000001")), "f")
+            for k in ("platform_pct", "gateway_pct")
+        }
+    )
+    out["fixed_fee"] = money(row["fixed_fee"], row["currency"])
+    return out
+
+
+RULE_DECIMALS = ("platform_pct", "gateway_pct", "fixed_fee")
+
+
+@router.get("/payment-fee-rules")
+async def list_rules(request: Request, workspace=Depends(selected_workspace), user=Depends(READ)):
+    async with database(request).transaction(workspace) as session:
+        rows = (
+            (
+                await session.execute(
+                    text(f"""
+            SELECT {RULE_COLUMNS} FROM cost.payment_fee_rule
+            WHERE workspace_id = :ws AND deleted_at IS NULL ORDER BY starts_on DESC, name"""),
+                    {"ws": workspace},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return {"items": [rule_out(r) for r in rows]}
+
+
+@router.post("/payment-fee-rules", status_code=201)
+async def create_rule(
+    body: RuleBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
+):
+    data = body.model_dump()
+    _check_rule(data)
+    async with database(request).transaction(workspace) as session:
+        await _owned(session, workspace, "ws.store", body.store_id)
+        row = (
+            (
+                await session.execute(
+                    text(f"""
+            INSERT INTO cost.payment_fee_rule(workspace_id, created_by, {", ".join(RULE_FIELDS)})
+            VALUES (:ws, :user, {", ".join(":" + f for f in RULE_FIELDS)})
+            RETURNING {RULE_COLUMNS}"""),
+                    {**_decimals(data, RULE_DECIMALS), "ws": workspace, "user": user["id"]},
+                )
+            )
+            .mappings()
+            .one()
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="payment_fee_rule.created",
+            trace_id=request.state.trace_id,
+            entity_type="payment_fee_rule",
+            entity_id=str(row["id"]),
+            after={k: None if v is None else str(v) for k, v in data.items()},
+        )
+    return rule_out(row)
+
+
+@router.patch("/payment-fee-rules/{rule_id}")
+async def update_rule(
+    rule_id: UUID,
+    body: RulePatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    changes = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k != "revision"}
+    if not changes:
+        raise AppError(400, "NO_CHANGES", "Supply at least one field to change.")
+    async with database(request).transaction(workspace) as session:
+        row = await _locked(
+            session, workspace, "cost.payment_fee_rule", RULE_COLUMNS, rule_id, body.revision
+        )
+        _check_rule({**row, **changes})
+        updated = await _patch(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.payment_fee_rule",
+            RULE_COLUMNS,
+            rule_id,
+            _decimals(changes, RULE_DECIMALS),
+            row,
+            "payment_fee_rule.updated",
+        )
+    return rule_out(updated)
+
+
+@router.delete("/payment-fee-rules/{rule_id}", status_code=204)
+async def delete_rule(
+    rule_id: UUID,
+    request: Request,
+    revision: int = Query(...),
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    async with database(request).transaction(workspace) as session:
+        await _locked(session, workspace, "cost.payment_fee_rule", RULE_COLUMNS, rule_id, revision)
+        await _soft_delete(
+            session,
+            request,
+            workspace,
+            user,
+            "cost.payment_fee_rule",
+            rule_id,
+            "payment_fee_rule.deleted",
+        )

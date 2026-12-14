@@ -568,3 +568,34 @@ four store shares summing to 14,000.0000; UI 2 % rule -> expenses = 14,000 + 2 %
 exactly; P&L compat shows the Expenses line.
 Next (M5c): shipping / pick-pack profiles, payment-fee rules (CALC-020/021/022), order
 inclusion rules (CALC-090); then expense conditions (SKU/tag) and closed periods.
+
+## 2026-12-14 — replica M5c: shipping, pick & pack and payment-fee profiles (WP-13 / WP-35; REQ-033 / REQ-034 / REQ-035)
+
+- Migration 0011_fulfilment_fee_profiles: ws.store.shipping_policy (sum | highest);
+  cost.fulfilment_profile (shipping per unit, store and optional product; pick & pack per
+  order + per item + optional first-X rate; dates, revision, soft delete, CHECKs, RLS);
+  cost.payment_fee_rule (store, payment any | prepaid | cod, mode rule | auto, platform and
+  gateway fractions, fixed fee + currency, dates, revision, soft delete, RLS).
+- Domain: calcs.mixed_order_shipping, pick_pack, payment_fee_estimate, actual_or_estimate,
+  effective_profile (product profile beats general, latest start wins); compat lines
+  Shipping costs and Pick & pack after Advertising; CM includes them; flags
+  SHIPPING_COST_MISSING / PICK_PACK_MISSING (null, never zero, status incomplete),
+  FULFILMENT_ESTIMATE, PAYMENT_FEE_ESTIMATE, PAYMENT_FEE_PENDING. Golden adapters GV-020,
+  021, 022, 023, 024, 117, 136, 137.
+- Engine: per-order estimate cells (report.add_fulfilment); a payment rule applies only to
+  orders without an actual payment fee (CALC-105); product rows allocate the new lines.
+  The P&L omits the Shipping / Pick & pack rows until a profile of that kind exists.
+- API: GET/POST /fulfilment-profiles, PATCH/DELETE /fulfilment-profiles/{id}, GET/POST
+  /payment-fee-rules, PATCH/DELETE /payment-fee-rules/{id}, PATCH
+  /stores/{id}/shipping-policy (revision 409, 422 validation, 404 foreign refs, audit).
+- Web: pages/costs/Fulfilment.tsx (SCR-033 profiles + mixed-order policy, SCR-135 payment
+  fees, % sent as fractions); P&L and flag labels.
+- Tests: 6 PostgreSQL API tests; 3 web tests incl. axe.
+Checks: backend 266 passed + 91 xfailed, coverage 91 % (costing api 94 %, profit 93-100 %);
+head 0011_fulfilment_fee_profiles, upgrade/downgrade/upgrade exit 0; ruff clean;
+check_register ok; reference_calcs 155/155; web 56 passed, build ok. Browser check (seeded
+non-demo stack, removed): UI ₹50/unit profile -> MTD Shipping costs -7,100.0000 and net
+profit down exactly 7,100; all stores switched to Highest -> -5,750.0000; UI payment rule
+left payment fees unchanged (actuals present); compat NP == CM NP (213,050.9410).
+Not covered: the payment-estimate path end to end (demo orders all carry actual fees; the
+calc is covered by golden vectors); profile editing in the UI (dated profiles replace it).

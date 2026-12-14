@@ -166,3 +166,79 @@ describe('Expenses (SCR-030 / SCR-031)', () => {
     expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
   });
 });
+
+describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, REQ-035)', () => {
+  const PROFILES = {
+    stores: [{ id: 's1', name: 'Shopify India (SYNTH)', shipping_policy: 'sum', revision: 4 }],
+    items: [
+      { id: 'pf1', store_id: 's1', variant_id: null, kind: 'shipping', name: 'SYNTH courier', cost_per_unit: inr('60.0000'),
+        per_order: null, per_item: null, first_x: null, first_x_rate: null, starts_on: '2026-01-01', ends_on: null, revision: 1 },
+      { id: 'pf2', store_id: null, variant_id: null, kind: 'pick_pack', name: 'SYNTH 3PL', cost_per_unit: null,
+        per_order: inr('20.0000'), per_item: inr('5.0000'), first_x: 2, first_x_rate: inr('3.0000'),
+        starts_on: '2026-01-01', ends_on: null, revision: 2 },
+    ] };
+  const RULES = { items: [
+    { id: 'r1', store_id: null, payment_method: 'cod', name: 'SYNTH COD remittance', mode: 'rule', platform_pct: '0.000000',
+      gateway_pct: '0.025000', fixed_fee: inr('10.0000'), starts_on: '2026-01-01', ends_on: null, revision: 3 },
+  ] };
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      if (init?.method && init.method !== 'GET') return new Response(JSON.stringify({}), { status: 200 });
+      const body = path.includes('/fulfilment-profiles') ? PROFILES : path.includes('/payment-fee-rules') ? RULES
+        : path.includes('/stores') ? { stores: [{ id: 's1', name: 'Shopify India (SYNTH)', active: true }] } : PRODUCTS;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+  });
+
+  it('lists profiles, adds a pick & pack profile and changes the mixed-order policy', async () => {
+    const { ShippingProfiles } = await import('./Fulfilment');
+    const { container } = render(<ShippingProfiles {...base} readOnly={false} />);
+    await screen.findByRole('rowheader', { name: 'SYNTH courier' });
+    expect(screen.getByRole('rowheader', { name: 'SYNTH 3PL' })).toBeDefined();
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'pick_pack' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'SYNTH warehouse' } });
+    fireEvent.change(screen.getByLabelText('Per order'), { target: { value: '15' } });
+    fireEvent.change(screen.getByLabelText('Per item'), { target: { value: '2.5' } });
+    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2026-11-01' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Add profile' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ kind: 'pick_pack', name: 'SYNTH warehouse', currency: 'INR',
+      store_id: null, starts_on: '2026-11-01', ends_on: null, per_order: '15', per_item: '2.5' });
+    fireEvent.change(screen.getByLabelText('Mixed-order shipping for Shopify India (SYNTH)'), { target: { value: 'highest' } });
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1][0]).toContain('/stores/s1/shipping-policy');
+    expect(JSON.parse(String(writes()[1][1]?.body))).toEqual({ revision: 4, shipping_policy: 'highest' });
+    const results = await axe.run(container);
+    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+
+  it('posts payment-fee percentages as fractions and deletes with the revision', async () => {
+    const { PaymentFees } = await import('./Fulfilment');
+    const { container } = render(<PaymentFees {...base} readOnly={false} />);
+    await screen.findByRole('rowheader', { name: 'SYNTH COD remittance' });
+    expect(screen.getByText('2.50%')).toBeDefined();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'SYNTH gateway' } });
+    fireEvent.change(screen.getByLabelText('Gateway fee (%)'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Fixed fee per order'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2026-01-01' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Add payment-fee rule' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ payment_method: 'any', mode: 'rule',
+      platform_pct: '0', gateway_pct: '0.02', fixed_fee: '3', currency: 'INR', store_id: null });
+    fireEvent.click(screen.getAllByRole('button').find(b => b.textContent === 'Delete SYNTH COD remittance')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1][0]).toContain('/payment-fee-rules/r1?revision=3');
+    const results = await axe.run(container);
+    expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+
+  it('is read only in a demo workspace', async () => {
+    const { ShippingProfiles } = await import('./Fulfilment');
+    render(<ShippingProfiles {...base} readOnly />);
+    await screen.findByRole('rowheader', { name: 'SYNTH courier' });
+    expect(screen.queryByRole('form', { name: 'Add profile' })).toBeNull();
+    expect((screen.getByLabelText('Mixed-order shipping for Shopify India (SYNTH)') as HTMLSelectElement).disabled).toBe(true);
+  });
+});

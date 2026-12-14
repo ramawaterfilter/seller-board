@@ -194,7 +194,13 @@ async def pnl_table(
         columns = report.by_period(book, grain) if book else {}
         lines_of = pnl.compat_lines if basis == "compat" else pnl.cm_lines
         grand = report.total(book.cells) if book else pnl.Components()
-        line_names = list(lines_of(pnl.Components()))
+        configured = book.configured if book else set()
+        optional = {"shipping_costs": "shipping", "pick_pack": "pick_pack"}
+        line_names = [
+            name
+            for name in lines_of(pnl.Components())
+            if name not in optional or optional[name] in configured
+        ]
         per_column = {k: (lines_of(c), sorted(c.flags)) for k, c in columns.items()}
         body = _envelope(conn, workspace, stores, currency, start, end, book)
         body.update(

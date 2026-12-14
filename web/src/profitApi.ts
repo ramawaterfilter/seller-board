@@ -70,4 +70,6 @@ export function useApiGet<T>(path: string | null, workspace: string, onSessionEx
 export const FLAG_LABELS: Record<string, string> = {
   COGS_MISSING: 'COGS missing', FX_MISSING: 'FX rate missing', AD_SPEND_ESTIMATE: 'Ad spend est.',
   UNCLASSIFIED_FEE: 'Unclassified fees', PL_MODE_MISMATCH: 'P&L mode mismatch', ESTIMATE: 'Estimate',
+  SHIPPING_COST_MISSING: 'Shipping profile missing', PICK_PACK_MISSING: 'Pick & pack profile missing',
+  FULFILMENT_ESTIMATE: 'Fulfilment est.', PAYMENT_FEE_ESTIMATE: 'Payment fee est.', PAYMENT_FEE_PENDING: 'Payment fee pending',
 };

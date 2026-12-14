@@ -42,7 +42,8 @@ export function heatLevel(value: MoneyValue | null, max: Decimal): 0 | 1 | 2 | 3
 }
 
 export const LINE_LABELS: Record<string, string> = {
-  sales: 'Sales', advertising: 'Advertising', payment_fees: 'Payment fees',
+  sales: 'Sales', advertising: 'Advertising', shipping_costs: 'Shipping costs', pick_pack: 'Pick & pack',
+  payment_fees: 'Payment fees',
   unclassified_fees: 'Unclassified fees', other_fees: 'Other fees', cogs: 'Cost of goods',
   tax: 'Tax (output, net of refunds)', gross_profit: 'Gross profit', net_profit: 'Net profit',
   net_sales: 'Net sales (ex tax)', contribution_before_ads: 'Contribution before ads',

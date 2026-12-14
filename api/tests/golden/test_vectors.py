@@ -203,6 +203,35 @@ def _variable_bases(i):
     return {"total": total, "under_advertising": under}
 
 
+def _gateway_fee(i):
+    estimate = calcs.payment_fee_estimate(D(i["amount"]), D(0), D(i["rate"]), D(i["fixed"]))
+    applied, source = calcs.actual_or_estimate(
+        None if i["actual"] is None else D(i["actual"]), estimate
+    )
+    return {"estimate": estimate, "applied": applied, "source": source}
+
+
+def _courier_actuals(i):
+    pairs = [
+        calcs.actual_or_estimate(None if o["actual"] is None else D(o["actual"]), D(o["estimate"]))
+        for o in i["orders"]
+    ]
+    return {"applied": [a for a, _ in pairs], "source": [s.upper() for _, s in pairs]}
+
+
+def _profile_precedence(i):
+    profiles = [
+        {
+            "starts_on": date.fromisoformat(p["start"]),
+            "cost": D(p["cost"]),
+            "variant_id": "SKU" if p["scope"] == "product" else None,
+        }
+        for p in i["profiles"]
+    ]
+    chosen = calcs.effective_profile(profiles, date.fromisoformat(i["order_date"]), "SKU")
+    return {"cost": chosen["cost"]}
+
+
 ADAPTERS = {
     "GV-001": lambda i: {
         "gross_sales": calcs.gross_sales((D(x["price"]), x["qty"]) for x in i["items"])
@@ -295,6 +324,27 @@ ADAPTERS = {
             for c, p in i["cases"]
         ]
     },
+    "GV-020": _gateway_fee,
+    "GV-021": _gateway_fee,
+    "GV-022": lambda i: {
+        "shipping": calcs.mixed_order_shipping([D(c) for c in i["item_costs"]], i["policy"])
+    },
+    "GV-023": lambda i: {
+        "shipping": calcs.mixed_order_shipping([D(c) for c in i["item_costs"]], i["policy"])
+    },
+    "GV-024": lambda i: {
+        "pick_pack": calcs.pick_pack(
+            D(i["per_order"]), D(i["per_item"]), i["items"], i["first_x"], D(i["first_x_rate"])
+        )
+    },
+    "GV-117": _courier_actuals,
+    "GV-136": lambda i: {
+        "rule_fee": calcs.payment_fee_estimate(
+            D(i["amount"]), D(i["platform_pct"]), D(i["gateway_pct"]), D(i["fixed"])
+        ),
+        "auto_fee": calcs.actual_or_estimate(D(i["auto_actual"]), None)[0],
+    },
+    "GV-137": _profile_precedence,
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])
     },

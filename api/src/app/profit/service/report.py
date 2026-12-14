@@ -72,6 +72,7 @@ class Book:
     cells: list[Cell]
     lineage: set[int] = field(default_factory=set)
     labels: dict = field(default_factory=dict)
+    configured: set[str] = field(default_factory=set)  # profile kinds that exist (lines shown)
 
 
 def scope_stores(stores: list[dict], entity: str, channel: str, store: str) -> list[dict]:
@@ -150,8 +151,99 @@ def build_book(
     for row in read.order_counts(conn, workspace, ids, start, end):
         c = Components(orders=int(row["orders"]))
         finish(Cell(by_id[row["store_id"]], row["day"], None, c))
+    add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert)
     add_expenses(conn, workspace, book, by_id, start, end, convert)
     return book
+
+
+def add_fulfilment(conn, workspace, book: Book, by_id: dict, ids, start: date, end: date, convert):
+    """WP-13 / WP-35 per-order estimates: shipping (CALC-020, product-specific profile beats
+    the latest general one, mixed orders by the store's sum | highest policy), pick & pack
+    (CALC-021) and a payment-fee estimate (CALC-022) only where no actual fee exists. A kind
+    with profiles but no profile for an order is unknown (None + flag), never zero."""
+    profiles = read.fulfilment_profiles(conn, workspace)
+    rules = read.payment_fee_rules(conn, workspace)
+    shipping = [p for p in profiles if p["kind"] == "shipping"]
+    picking = [p for p in profiles if p["kind"] == "pick_pack"]
+    book.configured |= {
+        kind for kind, items in (("shipping", shipping), ("pick_pack", picking)) if items
+    }
+    if not (shipping or picking or rules):
+        return
+    orders: dict = defaultdict(list)
+    for row in read.order_cost_lines(conn, workspace, ids, start, end):
+        orders[row["order_id"]].append(row)
+    for lines in orders.values():
+        head = lines[0]
+        store, day = by_id[head["store_id"]], head["day"]
+        c = Components(shipping_costs=ZERO, pick_pack=ZERO)
+        mine = lambda items: [p for p in items if p["store_id"] in (None, store["id"])]  # noqa: E731
+        if shipping:
+            costs = []
+            for line in lines:
+                profile = calcs.effective_profile(mine(shipping), day, line["variant_id"])
+                if profile is None:
+                    costs = None
+                    break
+                costs.append(
+                    convert(profile["cost_per_unit"] * line["qty"], profile["currency"], day, c)
+                )
+            c.shipping_costs = (
+                None
+                if costs is None
+                else calcs.mixed_order_shipping(costs, store["shipping_policy"])
+            )
+        if picking:
+            profile = calcs.effective_profile(mine(picking), day)
+            items = sum(line["qty"] for line in lines)
+            c.pick_pack = (
+                None
+                if profile is None
+                else convert(
+                    calcs.pick_pack(
+                        profile["per_order"],
+                        profile["per_item"],
+                        items,
+                        profile["first_x"],
+                        profile["first_x_rate"],
+                    ),
+                    profile["currency"],
+                    day,
+                    c,
+                )
+            )
+        if rules and not head["has_actual_payment_fee"]:
+            candidates = [
+                r
+                for r in rules
+                if r["store_id"] in (None, store["id"])
+                and r["payment_method"] in ("any", head["payment_method"])
+                and r["starts_on"] <= day
+                and (r["ends_on"] is None or r["ends_on"] >= day)
+            ]
+            if candidates:
+                rule = max(
+                    candidates,
+                    key=lambda r: (
+                        r["store_id"] is not None,
+                        r["payment_method"] != "any",
+                        r["starts_on"],
+                    ),
+                )
+                if rule["mode"] == "rule":
+                    estimate = calcs.payment_fee_estimate(
+                        convert(head["order_total"], head["currency"], day, c),
+                        rule["platform_pct"],
+                        rule["gateway_pct"],
+                        convert(rule["fixed_fee"], rule["currency"], day, c),
+                    )
+                    c.payment_fees = -estimate
+                    c.flags.add("PAYMENT_FEE_ESTIMATE")
+                else:
+                    c.flags.add("PAYMENT_FEE_PENDING")  # 'Auto' waits for the actual fee
+        if shipping or picking:
+            c.flags.add("FULFILMENT_ESTIMATE")  # profiles until courier actuals (CALC-105)
+        book.cells.append(Cell(store, day, None, c))
 
 
 def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: date, convert):
@@ -375,8 +467,14 @@ def products(book: Book, group_by: str) -> list[dict]:
             "ad_expenses",
             "variable_expenses",
             "indirect_expenses",
+            "shipping_costs",
+            "pick_pack",
         ):
             amount = getattr(level, name)
+            if amount is None:  # unknown store-level cost stays unknown on every row
+                for k in keys:
+                    setattr(rows[k], name, None)
+                continue
             if not amount:
                 continue
             parts = calcs.allocate(amount, weights, ALLOCATION_QUANTUM)
