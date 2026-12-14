@@ -421,3 +421,34 @@ check_register exit 0; reference_calcs 155/155; ruff clean. Visual check in the
 built-in browser (preview mode, API not running) at 1440x900 and 390x844 against
 docs/ux/mockup: shell layout matches; mobile tab/sidebar/quality-bar overlaps fixed.
 NOT RUN: Playwright e2e (not installed), signed-in run against the API.
+
+## 2026-12-14 — replica M2: ledger core and synthetic 4-store demo (WP-06/WP-07/WP-37 slice)
+
+- Migration 0007_ledger_core (spec §3.2/§3.13): ws.channel (7 seeded), ws.currency_rate
+  (+ optional workspace_id for manual rates; shared rows readable, workspace rows
+  writable), cost.product / product_variant / sku_map / cost_batch, ledger.revision,
+  order_header, order_line, refund_event, fee_taxonomy, fee_event (partitioned),
+  ads.ad_account, ads.ad_spend_day (partitioned). RLS on every business table; no
+  DELETE grants; append-only triggers on revision, fee_event, refund_event.
+- app/ledger/domain/facts.py: Order/OrderLine/Refund/Fee/SpendDay with Decimal-only,
+  <=4 dp, ISO currency, aware-time validation; lossless canonical body (money as
+  strings) doubling as the synthetic normalizer.
+- app/ledger/service/writer.py: raw-first idempotent append (ing.raw_receipt), order
+  upsert with revision/supersedes on change, append-only refunds and fees, unknown fee
+  codes registered 'unclassified' and kept in totals, SKU resolution via sku_map (never
+  guessed), API spend supersedes CSV spend per account x day.
+- app/ledger/service/demo_seed.py + scripts/seed_demo_ledger.py: deterministic per
+  store-day generator for IN (INR) / UK (GBP) / US (USD) / EU (EUR) Shopify stores under
+  four SYNTH legal entities, disconnected synthetic connectors, products, INR COGS
+  batches (candle COGS starts late -> cogs_missing), repeat customers, refunds, gateway
+  fees, monthly unknown fee, Meta spend CSV estimates, monthly manual FX to INR.
+- Tests: test_ledger_facts.py (17) and test_ledger_writer_db.py (9): seed, invariant
+  ingest idempotent, raw+revision lineage (REQ-175), unclassified fees in totals
+  (REQ-164), cogs coverage, restatement revision, API-over-CSV spend (REQ-117),
+  append-only, RLS isolation.
+Checks (throwaway PG16/Redis7 on 55432/56379, removed): alembic upgrade/downgrade/upgrade
+ok, single head 0007_ledger_core; pytest 151 passed, coverage 88.56 % (ledger 95-100 %);
+pre-commit all hooks passed incl. ruff, check_register, reference_calcs 155/155, web
+typecheck; pre-push pytest + vitest passed.
+NOT RUN: scripts/seed_demo_ledger.py against the local rci_local DB (local Postgres
+container not running; port 5432 is used by another project).

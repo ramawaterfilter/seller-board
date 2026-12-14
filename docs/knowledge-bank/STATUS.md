@@ -98,6 +98,10 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   URL report filters, Ctrl-K, screen-contract drawer, generated screen contracts; web
   tests 38 passed. Next: M2 ledger core + synthetic demo dataset (migration 0007).
 
+- Replica M2 ledger core (2026-12-14): migration 0007 (ledger, costing, FX, ad spend),
+  raw-first idempotent writer, deterministic 4-store synthetic demo seeder; backend 151
+  tests, coverage 88.56 %. Seed locally: uv run python scripts/seed_demo_ledger.py.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -166,8 +170,8 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M2 ledger core
-+ synthetic demo dataset for 4 stores (migration 0007), then M3 profit engine/API.
+M3 profit engine/API (tiles, P&L compat/CM, products, series,
+FX consolidation) over the M2 ledger, then M4 profit screens.
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.
