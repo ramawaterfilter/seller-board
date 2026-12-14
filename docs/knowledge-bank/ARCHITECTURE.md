@@ -78,6 +78,12 @@ entrypoints. AWS Mumbai primary, Hyderabad DR; human production gates.
 | scripts/setup_shopify_credentials.py | Human-only hidden credential prompts; no agent use with real credentials |
 | web/src/pages/Channels.tsx / components/When.tsx | Multi-store connection cards, actions/jobs polling and timezone rendering |
 | docs/runbooks/local-shopify.md | Five-store installation/auth/setup walkthrough and current limits |
+| api/alembic/versions/0007_ledger_core.py / .sql | Channel, FX rates, product/COGS master, normalized ledger, ad spend; RLS, append-only |
+| api/src/app/ledger/domain/facts.py | Pure ledger facts, validation, canonical raw body / synthetic normalizer |
+| api/src/app/ledger/service/writer.py | Raw-first idempotent writer, revisions, fee taxonomy, spend supersede (sync; run_sync from async) |
+| api/src/app/ledger/service/demo_seed.py / scripts/seed_demo_ledger.py | Deterministic synthetic IN/UK/US/EU demo dataset |
+| web/src/shell/ | Replica shell: nav/tabs/routing, URL report filter, Ctrl-K, screen-contract drawer |
+| scripts/generate_web_register.py | Generates web/src/screenContracts.generated.ts from the register |
 
 Foundation persistence uses explicit migration DDL and parameterized SQLAlchemy
 service queries. Migrations use psycopg sync; runtime uses asyncpg (Windows async
