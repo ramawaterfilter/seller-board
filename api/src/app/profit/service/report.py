@@ -151,25 +151,62 @@ def build_book(
     for row in read.order_counts(conn, workspace, ids, start, end):
         c = Components(orders=int(row["orders"]))
         finish(Cell(by_id[row["store_id"]], row["day"], None, c))
-    add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert)
-    add_returns(conn, workspace, book, by_id, ids, start, end, convert)
+    actuals = courier_actuals(read.courier_actuals(conn, workspace, ids))
+    add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert, actuals)
+    add_returns(conn, workspace, book, by_id, ids, start, end, convert, actuals)
+    add_courier_unallocated(conn, workspace, book, by_id, ids, start, end, convert)
     add_expenses(conn, workspace, book, by_id, start, end, convert)
     return book
 
 
-def add_fulfilment(conn, workspace, book: Book, by_id: dict, ids, start: date, end: date, convert):
+def courier_actuals(rows: list[dict]) -> dict:
+    """order_id -> {store_id, day, shipping: [(amount, currency)], returns: [...]} with only
+    the components the courier actually charged (CALC-105: per component)."""
+    out: dict = {}
+    for r in rows:
+        a = out.setdefault(
+            r["order_id"],
+            {"store_id": r["store_id"], "day": r["day"], "shipping": [], "returns": []},
+        )
+        for key in ("shipping", "returns"):
+            if r[key]:
+                a[key].append((r[key], r["currency"]))
+    return out
+
+
+def add_courier_unallocated(conn, workspace, book: Book, by_id: dict, ids, start, end, convert):
+    """Spec §3.8: unmatched courier cost stays in totals as store-level shipping cost on the
+    invoice day (COURIER_UNMATCHED); held invoices only raise COURIER_INVOICE_UNBALANCED."""
+    for row in read.courier_unallocated(conn, workspace, ids, start, end):
+        c = Components(shipping_costs=ZERO)
+        c.shipping_costs = convert(row["amount"], row["currency"], row["day"], c)
+        c.flags.add("COURIER_UNMATCHED")
+        book.configured.add("shipping")
+        book.cells.append(Cell(by_id[row["store_id"]], row["day"], None, c))
+    for row in read.courier_held(conn, workspace, ids, start, end):
+        c = Components()
+        c.flags.add("COURIER_INVOICE_UNBALANCED")
+        book.cells.append(Cell(by_id[row["store_id"]], row["day"], None, c))
+
+
+def add_fulfilment(
+    conn, workspace, book: Book, by_id: dict, ids, start: date, end: date, convert, actuals=None
+):
     """WP-13 / WP-35 per-order estimates: shipping (CALC-020, product-specific profile beats
     the latest general one, mixed orders by the store's sum | highest policy), pick & pack
     (CALC-021) and a payment-fee estimate (CALC-022) only where no actual fee exists. A kind
-    with profiles but no profile for an order is unknown (None + flag), never zero."""
+    with profiles but no profile for an order is unknown (None + flag), never zero. A matched
+    courier charge replaces the shipping estimate of its order (CALC-105, GV-117)."""
+    actuals = actuals or {}
+    shipped = {k for k, a in actuals.items() if a["shipping"]}
     profiles = read.fulfilment_profiles(conn, workspace)
     rules = read.payment_fee_rules(conn, workspace)
     shipping = [p for p in profiles if p["kind"] == "shipping"]
     picking = [p for p in profiles if p["kind"] == "pick_pack"]
     book.configured |= {
-        kind for kind, items in (("shipping", shipping), ("pick_pack", picking)) if items
+        kind for kind, items in (("shipping", shipping or shipped), ("pick_pack", picking)) if items
     }
-    if not (shipping or picking or rules):
+    if not (shipping or picking or rules or shipped):
         return
     orders: dict = defaultdict(list)
     for row in read.order_cost_lines(conn, workspace, ids, start, end):
@@ -179,7 +216,15 @@ def add_fulfilment(conn, workspace, book: Book, by_id: dict, ids, start: date, e
         store, day = by_id[head["store_id"]], head["day"]
         c = Components(shipping_costs=ZERO, pick_pack=ZERO)
         mine = lambda items: [p for p in items if p["store_id"] in (None, store["id"])]  # noqa: E731
-        if shipping:
+        estimated = bool(picking)
+        if head["order_id"] in shipped:  # actual replaces estimate, never both
+            c.shipping_costs = sum(
+                (convert(a, cur, day, c) for a, cur in actuals[head["order_id"]]["shipping"]), ZERO
+            )
+        elif not shipping:  # actuals only, no profile: not modelled, but say it is partial
+            c.flags.add("COURIER_PARTIAL")
+        else:
+            estimated = True
             costs = []
             for line in lines:
                 profile = calcs.effective_profile(mine(shipping), day, line["variant_id"])
@@ -242,23 +287,37 @@ def add_fulfilment(conn, workspace, book: Book, by_id: dict, ids, start: date, e
                     c.flags.add("PAYMENT_FEE_ESTIMATE")
                 else:
                     c.flags.add("PAYMENT_FEE_PENDING")  # 'Auto' waits for the actual fee
-        if shipping or picking:
+        if estimated:
             c.flags.add("FULFILMENT_ESTIMATE")  # profiles until courier actuals (CALC-105)
         book.cells.append(Cell(store, day, None, c))
 
 
-def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, convert):
+def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, actuals=None):
     """CALC-077 return costs per returned order and posted day (return shipping per item,
     processing per package and item, destination-country surcharge) and the CALC-104 RTO
     return leg (return shipping per item on the order day; the forward leg and COD fee stay
-    in their own lines). A covered kind with no profile for an order is unknown, never 0."""
+    in their own lines). A covered kind with no profile for an order is unknown, never 0.
+    Actual courier return / RTO charges replace the estimate for their order (CALC-105) and
+    are booked on the order day."""
+    actuals = actuals or {}
+    returned = {k for k, a in actuals.items() if a["returns"]}
     profiles = read.return_cost_profiles(conn, workspace)
-    if not profiles:
+    if not (profiles or returned):
         return
     book.configured.add("returns")
+    for order_id in returned:
+        a = actuals[order_id]
+        if a["store_id"] in by_id and start <= a["day"] <= end:
+            c = Components(return_costs=ZERO)
+            c.return_costs = sum((convert(x, cur, a["day"], c) for x, cur in a["returns"]), ZERO)
+            book.cells.append(Cell(by_id[a["store_id"]], a["day"], None, c))
 
     def cell(store, day, items, packages, country, rto):
         c = Components(return_costs=ZERO)
+        if not profiles:  # courier actuals only: other returns are not modelled (partial)
+            c.flags.add("COURIER_PARTIAL")
+            book.cells.append(Cell(store, day, None, c))
+            return
         mine = [p for p in profiles if p["store_id"] in (None, store["id"])]
         profile = calcs.effective_profile(mine, day)
         if profile is None:
@@ -277,12 +336,14 @@ def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, conve
         book.cells.append(Cell(store, day, None, c))
 
     for row in read.return_lines(conn, workspace, ids, start, end):
+        if row["order_id"] in returned:
+            continue
         store = by_id[row["store_id"]]
         cell(store, row["day"], int(row["items"]), int(row["packages"]), row["ship_country"], False)
     rto: dict = {}
     # ponytail: re-reads order lines; share one read with add_fulfilment if volume grows.
     for row in read.order_cost_lines(conn, workspace, ids, start, end):
-        if row["rto"]:
+        if row["rto"] and row["order_id"] not in returned:
             head = rto.setdefault(row["order_id"], [row, 0])
             head[1] += row["qty"]
     for head, items in rto.values():

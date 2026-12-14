@@ -72,5 +72,7 @@ export const FLAG_LABELS: Record<string, string> = {
   UNCLASSIFIED_FEE: 'Unclassified fees', PL_MODE_MISMATCH: 'P&L mode mismatch', ESTIMATE: 'Estimate',
   SHIPPING_COST_MISSING: 'Shipping profile missing', PICK_PACK_MISSING: 'Pick & pack profile missing',
   RETURN_COST_MISSING: 'Return cost profile missing',
+  COURIER_UNMATCHED: 'Courier charges unmatched', COURIER_INVOICE_UNBALANCED: 'Courier invoice held',
+  COURIER_PARTIAL: 'Some orders without courier charges',
   FULFILMENT_ESTIMATE: 'Fulfilment est.', PAYMENT_FEE_ESTIMATE: 'Payment fee est.', PAYMENT_FEE_PENDING: 'Payment fee pending',
 };

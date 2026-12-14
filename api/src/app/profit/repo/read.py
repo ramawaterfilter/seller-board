@@ -27,10 +27,20 @@ def _rule(h: str, extra: str = "") -> str:
             OR (x.rule_type = 'tag' AND x.value = ANY({h}.tags))))"""
 
 
-EXCLUDED = _rule("h")  # sale, tax, COGS, refunds and the order count leave the P&L
-# Costs of an excluded order are dropped only when no matching rule retains them.
-COSTS_DROPPED = f"({EXCLUDED} AND NOT {_rule('h', 'AND x.retain_costs')})"
-RTO = _rule("h", "AND x.treat_as_rto")  # CALC-104: sale excluded, costs + return leg kept
+# Applied courier rows: matched to an order and not on an invoice held for footing.
+APPLIED = """c.workspace_id = {h}.workspace_id AND c.matched_order_id = {h}.id
+          AND c.match_status IN ('matched', 'manual', 'disputed')
+          AND NOT EXISTS (SELECT 1 FROM ing.courier_invoice i
+                          WHERE i.id = c.courier_invoice_id AND i.footing_status = 'unbalanced')"""
+# CALC-104: the courier reports the shipment returned to origin (status or RTO charge).
+COURIER_RTO = f"""EXISTS (SELECT 1 FROM ing.courier_charge c
+        WHERE {APPLIED.format(h="h")} AND (c.shipment_status = 'rto' OR c.rto_charge > 0))"""
+RULE = _rule("h")
+EXCLUDED = f"({RULE} OR {COURIER_RTO})"  # sale, tax, COGS, refunds and order count leave
+# Costs of an excluded order are dropped only when no matching rule retains them; RTO
+# orders always keep theirs.
+COSTS_DROPPED = f"({RULE} AND NOT {_rule('h', 'AND x.retain_costs')} AND NOT {COURIER_RTO})"
+RTO = f"({_rule('h', 'AND x.treat_as_rto')} OR {COURIER_RTO})"  # sale out, return leg kept
 
 
 def visible_stores(conn, workspace: UUID, user: UUID) -> list[dict]:
@@ -380,6 +390,69 @@ def return_lines(conn, workspace, stores, start, end) -> list[dict]:
           AND r.qty > 0 AND r.return_condition IN ('SELLABLE', 'UNSELLABLE', 'PENDING')
           AND NOT {COSTS_DROPPED} AND NOT {RTO}
         GROUP BY r.order_id, r.store_id, {day}, h.ship_country""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def courier_actuals(conn, workspace, stores) -> list[dict]:
+    """CALC-105 actual courier components per matched order and currency (positive costs).
+    Shipping = forward + COD + other; returns = return + RTO. GST on charges is input tax,
+    treated as recoverable until the entity setting exists (F2)."""
+    day = LOCAL_DAY.format(ts="h.order_ts")
+    return [
+        dict(r)
+        for r in conn.execute(
+            text(f"""
+        SELECT h.id AS order_id, h.store_id, {day} AS day, c.currency,
+               sum(c.forward_charge + c.cod_charge + c.other_charge) AS shipping,
+               sum(c.return_charge + c.rto_charge) AS returns
+        FROM ing.courier_charge c
+        JOIN ledger.order_header h ON h.id = c.matched_order_id
+        JOIN ws.store s ON s.id = h.store_id
+        WHERE {APPLIED.format(h="h")} AND h.workspace_id = :ws AND h.store_id = ANY(:stores)
+          AND NOT {COSTS_DROPPED}
+        GROUP BY h.id, h.store_id, {day}, c.currency"""),
+            {"ws": workspace, "stores": stores},
+        )
+        .mappings()
+        .all()
+    ]
+
+
+def courier_unallocated(conn, workspace, stores, start, end) -> list[dict]:
+    """Unmatched / ambiguous courier cost (and disputed rows without an order) on the upload
+    store's invoice-date day: never dropped (spec §3.8 step 4, like GV-011)."""
+    return _rows(
+        conn,
+        """
+        SELECT c.store_id, c.invoice_date AS day, c.currency,
+               sum(c.forward_charge + c.return_charge + c.cod_charge + c.rto_charge
+                   + c.other_charge) AS amount
+        FROM ing.courier_charge c
+        WHERE c.workspace_id = :ws AND c.store_id = ANY(:stores)
+          AND c.invoice_date BETWEEN :from AND :to AND c.matched_order_id IS NULL
+          AND c.match_status IN ('unmatched', 'ambiguous', 'disputed')
+          AND NOT EXISTS (SELECT 1 FROM ing.courier_invoice i
+                          WHERE i.id = c.courier_invoice_id AND i.footing_status = 'unbalanced')
+        GROUP BY c.store_id, c.invoice_date, c.currency""",
+        workspace,
+        stores,
+        start,
+        end,
+    )
+
+
+def courier_held(conn, workspace, stores, start, end) -> list[dict]:
+    """Invoices held for footing (COURIER_INVOICE_UNBALANCED): their rows are not applied."""
+    return _rows(
+        conn,
+        """
+        SELECT store_id, invoice_date AS day FROM ing.courier_invoice
+        WHERE workspace_id = :ws AND store_id = ANY(:stores) AND footing_status = 'unbalanced'
+          AND invoice_date BETWEEN :from AND :to""",
         workspace,
         stores,
         start,

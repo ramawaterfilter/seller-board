@@ -44,6 +44,7 @@ FUNCTION_CODES = (
     "ingestion.raw.read",
     "pii.read",
     "explain.read",
+    "logistics.write",  # v0.2: courier matching / disputes (CON-32)
 )
 
 EMAIL_PATTERN = r"^[^\s@]+@[^\s@]+\.[^\s@]+$"

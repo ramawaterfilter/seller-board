@@ -6,6 +6,7 @@ import { EmptyState, ErrorState } from '../../components/ui';
 import { AMOUNT_PATTERN, send } from '../../costsApi';
 import { useApiGet, type MoneyValue } from '../../profitApi';
 import { MoneyText, percent } from '../profit/format';
+import { CourierActuals } from './Courier';
 
 /* SCR-033 shipping + pick & pack profiles with the per-store mixed-order policy (CALC-020 /
    CALC-021) and return costs with country surcharges (CALC-077), and SCR-135 payment-fee rules per gateway (CALC-022). Profiles are effective-dated:
@@ -165,6 +166,7 @@ export function ShippingProfiles(props: Props) {
     {table('shipping')}
     {table('pick_pack')}
     <ReturnProfiles {...props} stores={stores} />
+    <CourierActuals {...props} stores={stores} />
   </Gate>;
 }
 

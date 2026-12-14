@@ -636,3 +636,43 @@ rule -> 185 orders; UI ₹70/item return profile -> Return costs -1,120.0000 = 7
 returned items + 6 RTO units, both counted in the ledger); compat NP == CM NP; consolidated
 view flags RETURN_COST_MISSING for stores without a profile.
 Not built: rechannel_b2b draft-order action (needs WP-31 B2B), courier actuals (M5e).
+
+## 2026-12-14 — replica M5e: courier / 3PL actual charges (WP-35; F-D16 CONDITIONAL, REQ-092 / REQ-183)
+
+- Migration 0013_courier_actuals: ing.courier_file (raw record of each upload, allow-listed
+  columns only, sha256-unique), ing.courier_invoice (footing: balanced | unbalanced |
+  no_header_total), ing.courier_charge (spec §3.8 columns, line-hash dedup, match status /
+  method / order, revision), ledger.fulfilment_tracking (AWB per order). RLS; no DELETE.
+  Deviation: no connector_id (ing.connector CHECK admits only CON-05; see BLOCKERS).
+- Settings flag RCI_COURIER_ACTUALS (default false): routes answer 404 while off; the UI
+  shows a short note instead of the import form. Function code logistics.write added (spec
+  §RBAC v0.2) for imports and manual matches.
+- Parser (ingestion/connectors/courier/parse.py): canonical CON-32 columns only, consignee
+  and any other columns dropped at parse, Decimal amounts, row errors name the line,
+  10 MB / 50k-row limits, footing ± 1.00, match rules (AWB, reference, both, ambiguous).
+- Service: one upload per store; invoices upserted, lines deduplicated, footing recomputed;
+  matching retries every open row of the store on each import; rows matched by reference
+  teach their AWB to fulfilment_tracking so AWB-only re-bills match later.
+- Engine: matched charges on balanced (or header-less) invoices replace the shipping
+  estimate of their order (forward + COD + other) and its return estimate (return + RTO),
+  booked on the order day (CALC-105, GV-117); a courier RTO status or charge excludes the
+  sale and keeps the costs (CALC-104); unmatched cost stays in totals on the upload store's
+  invoice day (COURIER_UNMATCHED); held invoices raise COURIER_INVOICE_UNBALANCED. With no
+  profile of a kind, orders without a charge are not modelled and COURIER_PARTIAL says so
+  (found in the browser check: the stricter rule nulled net profit for any partial file).
+- API: POST /courier/imports (JSON text upload), GET /courier/charges (?match_status, open
+  queue, held invoices), PATCH /courier/charges/{id} (match by order reference, dispute,
+  ignore, reopen; revision 409), GET /courier/status. All audited.
+- Web: pages/costs/Courier.tsx on SCR-033 (import form, result summary, held invoices,
+  unmatched queue with match / ignore); flag labels.
+- Tests: 4 parser tests; 4 PostgreSQL API tests (GV-117 delta on seeded orders, courier
+  RTO, AWB learning, manual match, footing hold, duplicate file 409, PII not stored, flag
+  off 404, partial without profiles); 2 web tests incl. axe.
+Checks: backend 281 passed + 88 xfailed, coverage 91 %; head 0013_courier_actuals,
+upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok; reference_calcs 155/155;
+web 60 passed, build ok; scan_cassettes.py NOT RUN (script does not exist yet). Browser
+check (seeded non-demo stack, flag on, removed; India 1-14 Dec, ₹80/unit profile):
+UI CSV import -> 2 matched + 1 unmatched, consignee column dropped; shipping -3,440 ->
+-3,460.0000 exactly as computed (actual 300 vs 4 x 80, RTO 65 vs 80, unmatched 55);
+orders 21 -> 20 (courier RTO); return costs -65.0000; UI manual match cleared the queue and
+COURIER_UNMATCHED with shipping unchanged.

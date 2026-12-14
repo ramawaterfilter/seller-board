@@ -6,6 +6,7 @@ from redis.asyncio import Redis
 
 from app.costing.api.routes import router as costing_router
 from app.errors import ErrorEnvelope, install_error_handlers
+from app.ingestion.api.courier import router as courier_router
 from app.ingestion.api.shopify import router as shopify_router
 from app.platform.database import Database
 from app.platform.health import router
@@ -73,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(profit_router, prefix="/api/v1")
     app.include_router(costing_router, prefix="/api/v1")
+    app.include_router(courier_router, prefix="/api/v1")
     return app
 
 

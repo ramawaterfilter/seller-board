@@ -128,6 +128,12 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   and return leg kept), return cost profiles with country surcharges; backend 273 passed,
   coverage 91 %; verified in the browser on a seeded stack.
 
+- Replica M5e courier actuals (2026-12-14, F-D16 CONDITIONAL behind RCI_COURIER_ACTUALS,
+  default off): canonical CSV import of courier / 3PL charges, AWB / order-reference
+  matching, actual replaces estimate per order, courier-reported RTO, unmatched cost kept,
+  invoice footing hold, manual match; backend 281 passed, coverage 91 %; verified in the
+  browser on a seeded stack.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -196,9 +202,8 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M5e courier/3PL actuals import (F-D16 CONDITIONAL, CON-32 CSV first, CALC-105; needs a
-flag and the logistics.write function; provider layouts are DISC-33/39) or M4b (Regions,
-Trends, Order items, XLSX, compare).
+M4b (Regions, Trends, Order items, XLSX, compare) or M6 (customers, inventory,
+exceptions). M5 costs is complete apart from the CON-32 blockers below.
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.
@@ -236,6 +241,14 @@ profit core (WP-07+) must consume rather than re-derive. Read
 docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing auth.
 
 ## Pending work and dependencies
+
+- BLOCKERS for CON-32 courier actuals (M5e, flag RCI_COURIER_ACTUALS stays off until a
+  human confirms): provider file layouts and any API (DISC-33 / DISC-39); ing.connector
+  admits only CON-05, so courier rows carry no connector_id (widening that CHECK is a
+  change-control item); GST on courier charges is treated as recoverable until a
+  legal_entity GST-recoverability setting exists (F2); nightly courier.match retry, the
+  60-day window, weight-dispute / rate-card / estimate-drift checks and AWB capture from
+  Shopify fulfillments (M9) are not built; scan_cassettes.py (AGENTS.md) does not exist yet.
 
 - WP-02 remainder: App.tsx consuming ROUTES (70 stub routes reachable, B2B
   sidebar group visible) - App.tsx sits outside the WP-02 authorized paths and
