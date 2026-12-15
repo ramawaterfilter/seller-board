@@ -139,6 +139,11 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   P&L compare (previous / YoY), CSV + XLSX exports; backend 286 passed, coverage 91 %;
   verified in the browser on a seeded stack.
 
+- Replica M6a customer economics (2026-12-15, WP-14): LTV window set and buyers, product
+  value by trailing window, cohorts with IMMATURE months / CAC / payback, repeat customers
+  by brand (never "subscription"), replenishment cycles and due list; backend 299 passed,
+  coverage 92 %; verified in the browser on a seeded stack.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -207,8 +212,9 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M6 (customers & LTV, inventory planner, exceptions / Money Back). M4 profit screens and
-M5 costs are complete apart from the CON-32 blockers below.
+M6b inventory (WP-15: planner, velocity CALC-037, reorder, POs, suppliers, inbound), then
+M6c exceptions & Money Back (WP-16 / WP-17). M4, M5 and M6a are complete apart from the
+CON-32 blockers below; subscription contracts (F-F04 CONDITIONAL) need an app of record.
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.

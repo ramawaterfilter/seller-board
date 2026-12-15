@@ -89,13 +89,7 @@ async def _run(request: Request, workspace, fn):
 
 
 def _context(conn, workspace, user, f: Filters):
-    settings = read.workspace_settings(conn, workspace)
-    stores = report.scope_stores(
-        read.visible_stores(conn, workspace, user["id"]), f.entity, f.channel, f.store
-    )
-    currency = f.currency or settings["reporting_currency"]
-    tz = stores[0]["timezone"] if len(stores) == 1 else settings["timezone"]
-    return stores, currency, report.today_in(tz)
+    return report.context(conn, workspace, user["id"], f.entity, f.channel, f.store, f.currency)
 
 
 def _envelope(conn, workspace, stores, currency, start, end, book=None) -> dict:
@@ -115,7 +109,7 @@ def _envelope(conn, workspace, stores, currency, start, end, book=None) -> dict:
 
 
 def _range(conn, workspace, stores, f: Filters, today: date):
-    first = read.first_order_day(conn, workspace, [s["id"] for s in stores]) if stores else None
+    first = report.first_day(conn, workspace, stores)
     return report.resolve_period(f.period, today, first, f.start, f.end)
 
 

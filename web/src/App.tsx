@@ -7,6 +7,7 @@ import { Login } from './pages/Login';
 import { Overview } from './pages/profit/Overview';
 import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
+import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages/customers/Customers';
 import { OrderItems } from './pages/profit/OrderItems';
 import { Regions } from './pages/profit/Regions';
 import { Trends } from './pages/profit/Trends';
@@ -179,6 +180,18 @@ export function App() {
         if (screen === 'SCR-135') return <PaymentFees key={workspace} {...costs} />;
         if (screen === 'SCR-136') return <OrderRules key={workspace} {...costs} />;
         return <FeeMapping key={workspace} {...costs} />;
+      }
+      case 'SCR-050':
+      case 'SCR-051':
+      case 'SCR-052':
+      case 'SCR-132': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Customer economics need profit.read permission. Ask your administrator for access." />;
+        const cust = { workspace, preview, onSessionExpired: expireSession };
+        if (screen === 'SCR-051') return <Cohorts key={workspace} {...cust} />;
+        if (screen === 'SCR-052') return <RepeatCustomers key={workspace} {...cust} />;
+        if (screen === 'SCR-132') return <ReplenishmentDue key={workspace} {...cust} csrf={common.csrf}
+          readOnly={preview || demo || !has('costing.write')} />;
+        return <LtvOverview key={workspace} {...cust} />;
       }
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;

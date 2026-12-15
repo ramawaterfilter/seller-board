@@ -92,6 +92,19 @@ def detail_of(book: "Book", order_id, country, region) -> str | None:
     return None
 
 
+def context(conn, workspace, user_id, entity: str, channel: str, store: str, currency: str):
+    """Visible stores after the entity / channel / store filter, the reporting currency and
+    today in the store (one store) or workspace timezone."""
+    settings = read.workspace_settings(conn, workspace)
+    stores = scope_stores(read.visible_stores(conn, workspace, user_id), entity, channel, store)
+    tz = stores[0]["timezone"] if len(stores) == 1 else settings["timezone"]
+    return stores, currency or settings["reporting_currency"], today_in(tz)
+
+
+def first_day(conn, workspace, stores: list[dict]) -> date | None:
+    return read.first_order_day(conn, workspace, [s["id"] for s in stores]) if stores else None
+
+
 def scope_stores(stores: list[dict], entity: str, channel: str, store: str) -> list[dict]:
     return [
         s

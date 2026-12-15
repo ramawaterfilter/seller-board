@@ -32,6 +32,7 @@ RATIO_KEYS = {
     "margin",
     "mean_of_row_margins_WRONG",
     "roi",
+    "repurchase_rate",
     "tacos",
     "poas",
     "pct",
@@ -262,6 +263,64 @@ def _rto(i):
     }
 
 
+def _window_set(i):
+    from app.customers.domain import ltv
+
+    orders = [
+        ltv.OrderFact(
+            f"o{n}",
+            ("IN", o["buyer"]),
+            date.fromisoformat(o["date"]),
+            D(o["sales"]),
+            D(o["profit"]),
+            None,
+        )
+        for n, o in enumerate(i["orders"])
+    ]
+    first = {}
+    for o in i["orders"]:  # first_ever=False means an earlier order exists before the window
+        key = ("IN", o["buyer"])
+        day = date.fromisoformat(o["date"])
+        first[key] = min(first.get(key, day), day if o["first_ever"] else date(2000, 1, 1))
+    got = ltv.window_set(orders, first, date(2026, 9, 1), date(2026, 9, 30), D(i["ad_spend"]))
+    return {
+        **got,
+        "customers": D(got["customers"]),
+        "new_customers": D(got["new_customers"]),
+        "orders_per_customer": got["orders_per_customer"].quantize(D("0.01")),
+    }
+
+
+def _ltv_maturity(i):
+    from app.customers.domain import ltv
+
+    end, as_of = date.fromisoformat(i["cohort_end"]), date.fromisoformat(i["as_of"])
+    value = D(i["cum_sales_per_buyer"])
+    long, maturity = ltv.ltv(value, end, as_of, i["window_days"])
+    return {"ltv_365": long, "maturity": maturity, "ltv_30": ltv.ltv(value, end, as_of, 30)[0]}
+
+
+def _payback(i):
+    from app.customers.domain import ltv
+
+    month, flag = ltv.payback_month(D(i["cac"]), [D(v) for v in i["monthly_contribution"]])
+    return {"payback_month": None if month is None else D(month), "flag": flag}
+
+
+def _replenishment(i):
+    from app.customers.domain import ltv
+
+    due = ltv.due_date(date.fromisoformat(i["last_purchase"]), i["cycle_days"])
+    rate = ltv.repurchase_rate(i["buyers_due"], i["repurchased_within_grace"])
+    return {"due_date": due.isoformat(), "repurchase_rate": rate}
+
+
+def _customers():
+    from app.customers.domain import ltv
+
+    return ltv
+
+
 ADAPTERS = {
     "GV-001": lambda i: {
         "gross_sales": calcs.gross_sales((D(x["price"]), x["qty"]) for x in i["items"])
@@ -378,6 +437,21 @@ ADAPTERS = {
     "GV-101": _returns,
     "GV-118": _rto,
     "GV-130": _inclusion,
+    "GV-035": _ltv_maturity,
+    "GV-036": lambda i: {
+        "buyer_count": D(
+            _customers().buyer_count((b["market"], b["email_hash"]) for b in i["buyers"])
+        )
+    },
+    "GV-037": lambda i: _customers().repeat_label(
+        [date.fromisoformat(o["date"]) for o in i["orders"]], i["contract_source"]
+    ),
+    "GV-061": lambda i: {"cac": _customers().cac(D(i["acquisition_spend"]), i["new_customers"])},
+    "GV-062": _payback,
+    "GV-065": _payback,
+    "GV-071": _payback,
+    "GV-119": _replenishment,
+    "GV-124": _window_set,
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])

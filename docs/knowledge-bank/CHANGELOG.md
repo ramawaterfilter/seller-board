@@ -710,3 +710,37 @@ XLSX download is a valid workbook (PK header, sheet rows). Fixed during the chec
 map order and tile size; region "View orders" accessible name.
 Not built: Order-detail drawer, saved views, server-side exports of all pages (the browser
 exports the loaded page / table).
+
+## 2026-12-15 — replica M6a: customer economics (WP-14; REQ-052, 053, 055, 100, 101, 171, 172)
+
+- M6 split: M6a customers (this), M6b inventory (WP-15), M6c exceptions & Money Back
+  (WP-16 / WP-17).
+- Migration 0014_customer_replenishment: schema cust; cust.replenishment_cycle (product,
+  cycle_days, grace_days, revision, soft delete, RLS). Everything else is computed on read.
+- Domain app/customers/domain/ltv.py: buyer = (market, hashed customer id) (GV-036),
+  CALC-033 maturity (GV-035), CALC-035 repeat label never "subscription" without a contract
+  source (GV-037), CALC-034 CAC (GV-061), CALC-036 payback incl. ZERO_CAC (GV-062/065/071),
+  CALC-106 due date and repurchase rate (GV-119), CALC-084 window set (GV-124), cohorts.
+  66 golden vectors now run through app code (harness: repurchase_rate compared at 4 dp).
+- Service: order facts from the profit engine at order grain (net sales ex tax,
+  contribution before ads, net profit incl. allocations; per-line profit by sales share),
+  so customer figures reconcile with Order items / the P&L; report.context() moved from the
+  profit routes into the profit service for reuse.
+- API /customers: ltv (window current | 3..48 months, product windows 3/6/12/24 or
+  12/24/36/48, pseudonymous buyers, history-incomplete flag, unknown-buyer count), cohorts
+  (retention | cumulative sales | contribution per buyer, IMMATURE months), repeat (by
+  brand; subscriptions label REPEAT_ORDERS), replenishment (due list sorted by closeness to
+  today, repurchase rate), replenishment-cycles CRUD (costing.write, revision, audit).
+- Web: pages/customers/Customers.tsx (SCR-050 / 051 / 052 / 132) with CSV / XLSX exports.
+- Tests: 4 PostgreSQL API tests checked against independent SQL counts (customers, new
+  customers, repurchase rate, cohort sizes, repeat buyers, due-list size) and Order items
+  (LTV net sales per order date); 4 page tests incl. axe.
+Checks: backend 299 passed + 78 xfailed, coverage 92 % (customers 97-100 %); head
+0014_customer_replenishment, upgrade/downgrade/upgrade exit 0; ruff clean; check_register
+ok; reference_calcs 155/155; web 71 passed, build ok. Browser check (seeded year of data,
+removed): LTV MTD 67 customers / 7 new; ~350 ms per customers request over 12 months;
+13 cohorts covering all 768 buyers, month-0 retention 100 %; UI-added 30-day carbon
+cartridge cycle -> 573 purchases fallen due, 54 repurchased (9.4 %); the due list now opens
+with buyers due today instead of long-lapsed ones (fixed during the check).
+Not built: manual acquisition-spend overrides per cohort, subscription contracts (F-F04
+CONDITIONAL, needs an app of record, DISC-13), contact actions (no PII is held).
