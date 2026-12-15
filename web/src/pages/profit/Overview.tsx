@@ -9,6 +9,7 @@ import {
 } from '../../profitApi';
 import { PERIODS, useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
+import { progressPath, TargetRule, type ProgressItem } from '../Targets';
 import { Flags, MoneyText, multiple, percent, signedPercent } from './format';
 
 /* Business overview (SCR-120 / SCR-010 / SCR-016 / SCR-090): KPI strip, period tiles with
@@ -51,6 +52,9 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
   const tiles = useApiGet<Tiles>(live ? profitPath('tiles', filter) : null, workspace, onSessionExpired);
   const products = useApiGet<Products>(live ? profitPath('products', filter, { group_by: groupBy }) : null,
     workspace, onSessionExpired);
+  // SCR-131 target rule on the MTD tile; no rule (and no error) when no target is set.
+  const progress = useApiGet<{ items: ProgressItem[] }>(live ? progressPath(filter) : null, workspace, onSessionExpired);
+  const targetFor = (metric: string) => progress.data?.items.find(i => i.metric === metric);
 
   const rows = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -117,13 +121,15 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
             <div className="metric tile-sales"><span>Sales incl. tax</span><strong><MoneyText value={t.sales} /></strong>
               <span className="tiny muted">{tile.key === 'forecast' ? 'Run rate on elapsed days'
                 : tile.sales_vs_prior ? `${signedPercent(tile.sales_vs_prior.pct)}${tile.prior ? ` vs ${tile.prior.from}–${tile.prior.to}` : ''}`
-                  : 'Comparison unavailable'}</span></div>
+                  : 'Comparison unavailable'}</span>
+              {tile.key === 'mtd' && <TargetRule item={targetFor('sales')} label="Sales" />}</div>
             {([['Orders', t.orders], ['Net units', t.units], ['Returned quantity', t.returned_units],
               ['Advertising cost', <MoneyText value={t.ad_cost} />], ['Blended ROAS', multiple(t.roas)],
               ['Gross profit', <MoneyText value={t.gross_profit} />]] as [string, React.ReactNode][]).map(([label, value]) =>
               <div className="metric metric-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
             <div className="metric metric-row net-profit"><span>Net profit</span><strong><MoneyText value={t.net_profit} />
               {tile.key !== 'forecast' && <LineageButton metric="net_profit" label={`Net profit · ${TILE_LABELS[tile.key]}`} period={tile.key} />}</strong></div>
+            {tile.key === 'mtd' && <TargetRule item={targetFor('net_profit')} label="Net profit" />}
             <Flags flags={t.flags} />
           </div>
           <div className="tile-actions">

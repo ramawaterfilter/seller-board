@@ -1106,3 +1106,29 @@ first run; the user restarted it.
 Not built: Summary tab / selection memory, XLSX export, Refunds / Estimated payout tiles;
 role-based hiding of lineage source rows; worked examples in the drawer; links from source rows.
 Debt: reporting/service/quality.py imports a private helper from app.platform.diagnostics.
+
+## 2026-12-16 — replica M13: channel & entity mix, targets (WP-36, WP-32)
+
+Domain calcs written here first (calcs.shares, consolidate, variance, period_end_fx,
+unrealised_profit; golden adapters GV-114, GV-120, GV-121, GV-139, GV-148 -> 5 fewer xfails),
+then three parallel agents (mix backend, targets backend, web) integrated here.
+- Migration 0023_targets (additive; creates schema profit): profit.target per spec section 3.11
+  without consolidation_group_id (no such table; consolidated = whole workspace) and without
+  mer; profit.target_lock (approved version is read-only); RLS.
+- API: GET /profit/mix (CALC-101 / 100 / 110 / 081; IC split by the view's counterparty entity,
+  the same rule add_b2b eliminates with; IC_MISMATCH flag; document numbers read through the B2B
+  services, newest 500); /targets, PUT /targets, /targets/import, /targets/copy-last-year,
+  /targets/lock, /targets/progress (CALC-107 / 045; ad spend is a budget cap; counts as
+  {"count": n} everywhere).
+- Web: pages/profit/Mix.tsx, pages/Targets.tsx, MTD tile target rule in Overview; nav entries
+  after Profit & loss; B2B invoice focus link; quality-bar chips now name their source.
+Checks: alembic upgrade / downgrade -1 / upgrade ok, one head 0023_targets; backend full run 477
+passed + 33 xfailed, coverage 95 % (mix 100 %, targets 97-100 %, calcs 96 %); ruff clean;
+check_register ok; reference_calcs 155/155; web 162 passed (26 files), build ok; component tests
+rerun after the chip fix (12). Browser (synthetic, November): India IC sale 47,200.00 (10 x
+4,000 + 18 % GST) in its row, elimination -47,200.00, consolidated 8,81,971.62; entry
+B2B/26-27/0001 India -> UK; unrealised unknown (not zero); November sales target 10,00,000 ->
+variance -1,18,028.38 (-11.8 %), off track.
+Not built: mix XLSX export, sorting, breadcrumb, remembered toggles; targets drilldown,
+salesperson scope, distribute mode, export; intercompany purchase flag on POs (needed for
+matching and CALC-110 unrealised profit).

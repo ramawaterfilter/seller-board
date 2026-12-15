@@ -519,3 +519,42 @@ td.numeric, th.numeric { white-space: nowrap; }
   .lineage-drawer { top: auto; bottom: 0; width: 100%; height: 90dvh; max-height: 90dvh; border-left: 0;
     border-top: 1px solid var(--border); border-radius: var(--radius) var(--radius) 0 0; }
 }
+
+/* WP-36 SCR-121 channel & entity mix and SCR-131 targets. Tokens only; status is icon + text;
+   targets >= 44 px; shares and progress are drawn from server ratio strings. */
+.negative-figure { color: var(--danger); }
+.warning-text { display: inline-flex; align-items: center; gap: 6px; color: var(--warning); font-weight: 600; }
+.alert-banner { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4);
+  border: 1px solid var(--warning); background: var(--warning-bg); border-radius: var(--radius); color: var(--text); font-size: var(--fs-sm); }
+.alert-banner svg { color: var(--warning); flex-shrink: 0; }
+.mix-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-bottom: var(--space-3); padding: 0; }
+.mix-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); align-items: start; }
+.mix-main, .mix-side { display: grid; gap: var(--space-4); min-width: 0; }
+.mix-pane-switch, .mix-cards, .target-cards { display: none; }
+.mix-cell { min-height: 44px; text-align: right; display: inline-block; }
+.elimination-row th, .elimination-row td, .elimination-row h3, .elimination-row p { font-style: italic; }
+.ic-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: 4px;
+  font-size: var(--fs-xs); font-style: normal; font-weight: 700; }
+.share-bar { display: flex; width: 100%; min-width: 120px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--surface-alt); }
+.share-seg-0 { background: var(--chart-1); } .share-seg-1 { background: var(--chart-2); } .share-seg-2 { background: var(--chart-3); }
+.share-seg-3 { background: var(--chart-4); } .share-seg-4 { background: var(--chart-5); }
+.mix-list { list-style: none; margin: 0; padding: 0 var(--space-4) var(--space-4); display: grid; gap: var(--space-3); font-size: var(--fs-sm); }
+.mix-note { padding: 0 var(--space-4) var(--space-4); }
+.mix-cards { list-style: none; margin: 0; padding: 0; gap: var(--space-3); }
+.mix-card, .target-card { padding: var(--space-4); display: grid; gap: var(--space-2); }
+.target-cell { display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-2); margin: 0; min-width: 150px; font-size: var(--fs-sm); }
+.target-cell dt { font-size: var(--fs-xs); }
+.target-cell dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.target-cell input { width: 100%; text-align: right; }
+.target-rule { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px var(--space-2); font-size: var(--fs-xs); margin-top: var(--space-1); }
+.target-rule progress { grid-column: 1 / -1; width: 100%; height: 6px; accent-color: var(--accent); }
+.target-cards { list-style: none; margin: 0; padding: var(--space-4); gap: var(--space-3); }
+@media (max-width: 1024px) {
+  .mix-layout { grid-template-columns: minmax(0, 1fr); }
+  .mix-pane-switch { display: inline-flex; }
+  .mix-layout[data-pane="matrix"] .mix-side, .mix-layout[data-pane="side"] .mix-main { display: none; }
+}
+@media (max-width: 599px) {
+  .mix-matrix, .targets-table { display: none; }
+  .mix-cards, .target-cards { display: grid; }
+}

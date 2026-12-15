@@ -89,7 +89,7 @@ export function DataQualityBar({ workspace, preview, onSessionExpired, go, note 
           const { Icon, text } = SEVERITY[check.severity] ?? SEVERITY.info;
           const target = check.screen && check.screen in ROUTES ? check.screen as ScreenId : null;
           const body = <>
-            <Icon size={14} aria-hidden="true" /><span className="dq-label">{check.label}</span>
+            <Icon size={14} aria-hidden="true" /><span className="dq-label">{check.label}{check.source ? ` · ${check.source}` : ''}</span>
             {check.count !== null && <span className="dq-value">{check.count}</span>}
             {check.amount && <Money value={check.amount.amount} currency={check.amount.currency} className="dq-value" />}
             {check.share !== null && <span className="dq-value">{percent(check.share)}</span>}

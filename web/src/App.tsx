@@ -19,6 +19,8 @@ import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages
 import { OrderItems } from './pages/profit/OrderItems';
 import { Regions } from './pages/profit/Regions';
 import { Trends } from './pages/profit/Trends';
+import { Mix } from './pages/profit/Mix';
+import { Targets } from './pages/Targets';
 import { Products } from './pages/costs/Products';
 import { CogsBatches } from './pages/costs/CogsBatches';
 import { FeeMapping } from './pages/costs/FeeMapping';
@@ -176,6 +178,14 @@ export function App() {
         if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
         return <SummaryDashboard key={workspace} workspace={workspace} preview={preview} onSessionExpired={expireSession}
           onOpenStore={id => navigate(pathFor('SCR-120') + filterQuery({ ...filter, store: id }))} />;
+      case 'SCR-121':
+      case 'SCR-131':
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
+        if (screen === 'SCR-131') return <Targets key={workspace} workspace={workspace} preview={preview}
+          onSessionExpired={expireSession} csrf={common.csrf} readOnly={preview || demo || !has('costing.write')} />;
+        return <Mix key={workspace} workspace={workspace} preview={preview} onSessionExpired={expireSession}
+          onOpenCell={(entity, channel) => navigate(pathFor('SCR-120') + filterQuery({ ...filter, entity, channel, store: '' }))}
+          onOpenInvoice={id => navigate(`${pathFor('SCR-124')}?invoice=${encodeURIComponent(id)}`)} />;
       case 'SCR-020':
       case 'SCR-021':
       case 'SCR-030':
@@ -268,7 +278,7 @@ export function App() {
         if (screen === 'SCR-127') return <Performance key={workspace} {...b2b} />;
         if (screen === 'SCR-128') return <TaxMasters key={workspace} {...b2b}
           canTaxWrite={!preview && !demo && has('tax.master.write')} canTaxApprove={!preview && !demo && has('tax.master.approve')} />;
-        return <Invoices key={workspace} {...b2b} />;
+        return <Invoices key={workspace} {...b2b} focus={new URLSearchParams(location.search).get('invoice') ?? undefined} />;
       }
       case 'SCR-110':
       case 'SCR-111':

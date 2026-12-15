@@ -351,3 +351,53 @@ def by_region(rows: Iterable[tuple[str, Decimal]]) -> dict[str, Decimal]:
     for key, amount in rows:
         out[key] = out.get(key, ZERO) + amount
     return out
+
+
+# --- WP-36: channel & entity mix, consolidation, targets (replica M13) ------------------
+
+
+def shares(parts: dict[str, Decimal | None]) -> dict[str, Decimal | None]:
+    """CALC-101 / GV-139: each part over the sum of parts (ratio of sums); None when the total
+    is 0 or any part is unknown."""
+    whole = total(parts.values())
+    return {k: None if not whole or v is None else v / whole for k, v in parts.items()}
+
+
+def consolidate(entities: dict[str, dict[str, Decimal | None]]) -> dict:
+    """CALC-101 / CALC-100 (GV-114): entity totals include their intercompany B2B sales; the
+    consolidated view is every entity minus those intercompany sales (the 'b2b_intercompany'
+    channel), all already in the reporting currency at ledger FX (CALC-026)."""
+    entity_totals = {name: total(ch.values()) for name, ch in entities.items()}
+    eliminated = total(ch.get("b2b_intercompany") or ZERO for ch in entities.values())
+    grand = total(entity_totals.values())
+    return {
+        "entity_totals": entity_totals,
+        "eliminated": eliminated,
+        "consolidated": None if grand is None or eliminated is None else grand - eliminated,
+    }
+
+
+def variance(
+    actual: Decimal | None, target: Decimal | None
+) -> tuple[Decimal | None, Decimal | None]:
+    """CALC-107 / GV-120: (actual - target, variance / target); pct None when the target is 0."""
+    if actual is None or target is None:
+        return None, None
+    diff = actual - target
+    return diff, None if target == 0 else diff / target
+
+
+def period_end_fx(amounts: Iterable[Decimal | None], rate: Decimal | None) -> Decimal | None:
+    """CALC-081 / GV-121: display-only conversion of the period's source amounts at the rate of
+    the last day of the period (the ledger keeps CALC-026 line-wise rates)."""
+    return fx(total(amounts), rate)
+
+
+def unrealised_profit(
+    ic_sales: Decimal | None, ic_cost: Decimal | None, unsold_share: Decimal | None
+) -> Decimal | None:
+    """CALC-110 / GV-148: intercompany margin still in the buyer's closing stock, eliminated from
+    consolidated gross profit. ic_cost is a positive magnitude (cookbook exception list)."""
+    if ic_sales is None or ic_cost is None or unsold_share is None:
+        return None
+    return (ic_sales - ic_cost) * unsold_share

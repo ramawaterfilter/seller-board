@@ -86,7 +86,7 @@ describe('REQ-081', () => {
       expect(localStorage.getItem('rci.quality.expanded')).toBe('1');
       const chips = within(screen.getByRole('list', { name: 'Data quality checks' })).getAllByRole('listitem');
       expect(chips.map(c => c.textContent)).toEqual([
-        'Missing COGS3Error', 'Unclassified fees1₹125.50Warning', 'Estimated shipping62.0%Info']);
+        'Missing COGS3Error', 'Unclassified fees · shopify1₹125.50Warning', 'Estimated shipping62.0%Info']);
       // null count / amount render nothing, never "0"
       expect(chips[2].querySelectorAll('.dq-value')).toHaveLength(1);
       fireEvent.click(screen.getByRole('button', { name: /Missing COGS/ }));

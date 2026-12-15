@@ -218,6 +218,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   source counts, nested to 3 levels), SCR-003 Summary dashboard (/summary: per-store + Total
   tiles, chart, P&L); calc names shown without the vendor name; verified in the browser.
 
+- Replica M13 mix and targets (2026-12-16, WP-36 / WP-32; F-M07 REQ-112 / REQ-181, F-B15
+  REQ-082): SCR-121 /unified/mix entity x channel matrix in entity and reporting currency,
+  intercompany elimination row, consolidated total, shares, ledger vs period-end FX, FX rates,
+  elimination entries, unmatched IC invoices, unrealised profit "unknown" until buyer purchases /
+  stock exist; SCR-131 /targets (migration 0023: profit.target, profit.target_lock) with
+  monthly targets, actuals, variance, status, CSV import, copy last year, version lock and an MTD
+  tile target rule; golden GV-114 / 120 / 121 / 139 / 148 now pass; verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
