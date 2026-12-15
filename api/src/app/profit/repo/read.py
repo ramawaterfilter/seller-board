@@ -48,6 +48,14 @@ EXCLUDED = f"({RULE} OR {COURIER_RTO} OR {B2B_DUPLICATE})"  # sale, tax, COGS, r
 # orders always keep theirs.
 COSTS_DROPPED = f"({RULE} AND NOT {_rule('h', 'AND x.retain_costs')} AND NOT {COURIER_RTO})"
 RTO = f"({_rule('h', 'AND x.treat_as_rto')} OR {COURIER_RTO})"  # sale out, return leg kept
+# A refund line that moves no money on a free (zero-priced) order line is Shopify recording the
+# removal of a free item (gift, subscription placeholder; restock NO_RESTOCK), not a return: it
+# stays in the ledger but is not a returned unit (CALC-053 % refunds, CALC-077, CALC-009).
+# Needs order line alias `l`; a paid item returned with no money (exchange) still counts.
+FREE_ITEM_REMOVAL = (
+    "(r.refunded_amount = 0 AND r.refunded_tax = 0 AND r.refunded_shipping = 0"
+    " AND coalesce(l.item_price, 0) = 0)"
+)
 
 
 def visible_stores(conn, workspace: UUID, user: UUID) -> list[dict]:
@@ -227,7 +235,7 @@ def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> l
               AND b.receipt_date <= coalesce({order_day}, {refund_day})
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
-          AND NOT {EXCLUDED}
+          AND NOT {EXCLUDED} AND NOT {FREE_ITEM_REMOVAL}
         GROUP BY r.store_id, {day}, l.variant_id, 4, r.currency""",
         workspace,
         stores,
@@ -434,9 +442,10 @@ def return_lines(conn, workspace, stores, start, end) -> list[dict]:
                count(DISTINCT r.external_refund_id) AS packages
         FROM ledger.refund_event r JOIN ledger.order_header h ON h.id = r.order_id
         JOIN ws.store s ON s.id = r.store_id
+        LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND r.qty > 0 AND r.return_condition IN ('SELLABLE', 'UNSELLABLE', 'PENDING')
-          AND NOT {COSTS_DROPPED} AND NOT {RTO}
+          AND NOT {COSTS_DROPPED} AND NOT {RTO} AND NOT {FREE_ITEM_REMOVAL}
         GROUP BY r.order_id, r.store_id, {day}, h.ship_country, h.ship_region""",
         workspace,
         stores,

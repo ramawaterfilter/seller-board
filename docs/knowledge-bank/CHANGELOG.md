@@ -1155,3 +1155,15 @@ ingestion 85 passed; ruff clean; check_register ok; reference_calcs 155/155; web
 build ok. Local: .env switched to worker mode (git-ignored), local DB migrated to 0024, API and
 worker running; the worker swept one abandoned in-process job to SYNC_INTERRUPTED.
 Deployment note: the migration role must be superuser or BYPASSRLS for the definer functions.
+
+## 2026-12-16 — free-item removals are not returns (CALC-053 / 077 / 009)
+
+First real store data (UK Shopify, 1,408 orders) showed 658 refund lines that move no money on
+zero-priced order lines (free gifts, subscription placeholder SKUs; restock NO_RESTOCK): Shopify's
+record of taking a free line off an order. They inflated % refunds to 29.9 %. Owner decision
+(2026-12-16): exclude them from returned units. profit/repo/read.py FREE_ITEM_REMOVAL predicate
+(refunded amount, tax and shipping all 0 AND order line price 0) applied in refund_aggregates,
+return_lines and the refunds report; ledger rows are kept as evidence. A paid item returned with
+no money (exchange) still counts. Test api/tests/profit/test_free_item_removal.py (2).
+Checks: profit / costing / golden / reporting / moneyback 277 passed + 33 xfailed; ruff clean.
+Local result: returned units 705 -> 22, % refunds 29.9 % -> 0.93 %; sales unchanged.

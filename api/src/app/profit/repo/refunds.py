@@ -2,7 +2,7 @@
 """Refunds report read model (WP-07; SCR-034, F-D02): one row per refund line with the booking day
 (CALC-082 store setting), the unit cost used at the sale and what happened to it (CALC-009)."""
 
-from app.profit.repo.read import EXCLUDED, LOCAL_DAY
+from app.profit.repo.read import EXCLUDED, FREE_ITEM_REMOVAL, LOCAL_DAY
 from sqlalchemy import text
 
 
@@ -30,7 +30,7 @@ def refund_rows(conn, workspace, stores, start, end) -> list[dict]:
               AND b.receipt_date <= coalesce({order_day}, {refund_day})
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
-          AND NOT {EXCLUDED}
+          AND NOT {EXCLUDED} AND NOT {FREE_ITEM_REMOVAL}
         ORDER BY 2 DESC, h.external_order_id LIMIT 2000"""),
             {"ws": workspace, "stores": stores, "from": start, "to": end},
         ).mappings()
