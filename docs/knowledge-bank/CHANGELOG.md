@@ -1132,3 +1132,26 @@ variance -1,18,028.38 (-11.8 %), off track.
 Not built: mix XLSX export, sorting, breadcrumb, remembered toggles; targets drilldown,
 salesperson scope, distribute mode, export; intercompany purchase flag on POs (needed for
 matching and CALC-110 unrealised profit).
+
+## 2026-12-16 — Shopify connection fixes and background sync worker (WP-12, CON-05)
+
+- Connect errors: a refused client-credentials token request is SHOPIFY_CREDENTIALS_REJECTED
+  with Shopify's short OAuth code (shop_not_permitted / app_not_installed /
+  application_cannot_be_found, JSON or "Oauth error <code>" text); SHOPIFY_WRITE_SCOPE_REJECTED
+  names the write scopes (the read-only rule stays). setup_shopify_credentials.py can switch a
+  pending connection between client credentials and an offline token (SWITCH / CLIENT, audited).
+- Worker (four parallel agents, integrated here): settings sync_runner / sync_interval_minutes /
+  sync_timeout_seconds; POST /sync stores params {requested_by, trigger} and, in worker mode,
+  only queues; migration 0024 (ing.claim_sync_job, ing.due_sync_connectors,
+  ing.fail_stale_sync_jobs; SECURITY DEFINER, EXECUTE to app_rw only); app/ingestion/worker.py
+  + scripts/run_sync_worker.py (--once); connections expose sync_runner, next_sync_at,
+  sync_interval_hours; jobs expose trigger; Channels cards show worker state and schedule.
+- Fixes found while integrating: record_page replaced sync_job.params (requester lost, so the
+  scheduler could never run) -> merged; run_sync uses settings.sync_timeout_seconds. The user's
+  earlier syncs failed at exactly 10 minutes: the first full sync of the UK store exceeds 600 s.
+- agentation dev dependency rendered only in development (absent from the production build).
+Checks: backend 495 passed + 33 xfailed, coverage 95 % (worker 91 %); head 0024_sync_worker;
+ingestion 85 passed; ruff clean; check_register ok; reference_calcs 155/155; web 167 passed,
+build ok. Local: .env switched to worker mode (git-ignored), local DB migrated to 0024, API and
+worker running; the worker swept one abandoned in-process job to SYNC_INTERRUPTED.
+Deployment note: the migration role must be superuser or BYPASSRLS for the definer functions.

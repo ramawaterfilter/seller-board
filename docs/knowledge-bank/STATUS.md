@@ -226,6 +226,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   monthly targets, actuals, variance, status, CSV import, copy last year, version lock and an MTD
   tile target rule; golden GV-114 / 120 / 121 / 139 / 148 now pass; verified in the browser.
 
+- Shopify background sync worker (2026-12-16, WP-12 / CON-05): RCI_SYNC_RUNNER=worker queues
+  syncs in ing.sync_job and scripts/run_sync_worker.py runs them (Postgres SKIP LOCKED queue,
+  migration 0024 security-definer claim / due / stale functions; no new dependency); automatic
+  sync every RCI_SYNC_INTERVAL_MINUTES (360) for stores synced manually at least once;
+  RCI_SYNC_TIMEOUT_SECONDS (600; 3600 recommended for a first 60-day sync); store cards show
+  queued / running / next sync. First real store (UK) connected read-only with client
+  credentials; its first full sync had not yet completed when this was recorded.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`

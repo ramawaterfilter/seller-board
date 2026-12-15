@@ -188,9 +188,21 @@ async def connection(session, workspace, user, connector_id, *, write=False, loc
     return dict(row)
 
 
-def public_connection(row):
+def public_connection(row, settings=None):
     config = row["config"]
+    runner = settings.sync_runner if settings else "inline"
+    next_sync_at = None  # inline: only manual syncs; never synced: after the first manual sync
+    if runner == "worker" and row["status"] == "connected" and not row.get("kill_switch"):
+        if row.get("sync_due"):
+            next_sync_at = datetime.now(UTC)
+        elif row["last_success_at"] is not None:
+            next_sync_at = row["last_success_at"] + timedelta(
+                minutes=settings.sync_interval_minutes
+            )
     return {
+        "sync_runner": runner,
+        "next_sync_at": next_sync_at,
+        "sync_interval_hours": settings.sync_interval_minutes / 60 if runner == "worker" else None,
         "id": row["id"],
         "shop_domain": config["shop_domain"],
         "country": config["country"],
@@ -315,7 +327,7 @@ async def record_page(
             inserted += 1
         await session.execute(
             text("""UPDATE ing.sync_job SET produced_raw_count=produced_raw_count+:n,
-          params=jsonb_build_object('stream',CAST(:stream AS text))
+          params=params || jsonb_build_object('stream',CAST(:stream AS text))
           WHERE id=:id AND workspace_id=:ws"""),
             {"n": inserted, "stream": kind, "id": job_id, "ws": workspace},
         )
@@ -343,7 +355,7 @@ async def pages(client, operation, root, variables=None, parent=None):
 async def run_sync(database, settings, workspace, user, connector_id, job_id, trace):
     error, newest, summary = None, None, None
     try:
-        async with asyncio.timeout(600):
+        async with asyncio.timeout(settings.sync_timeout_seconds):
             async with database.transaction(workspace) as session:
                 row = await connection(session, workspace, user, connector_id, write=True)
                 await session.execute(

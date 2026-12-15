@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -63,7 +64,8 @@ async def list_connections(
                 text("SELECT demo_mode FROM ws.workspace WHERE id=:ws"), {"ws": workspace}
             )
         ).scalar_one()
-    return {"connections": [public_connection(r) for r in rows], "demo_mode": demo}
+    settings = request.app.state.settings
+    return {"connections": [public_connection(r, settings) for r in rows], "demo_mode": demo}
 
 
 @router.post("", status_code=201)
@@ -106,7 +108,7 @@ async def create_connection(
         raise AppError(
             409, "SHOPIFY_ALREADY_ADDED", "This store is already added to the workspace."
         ) from None
-    return public_connection(row)
+    return public_connection(row, request.app.state.settings)
 
 
 @router.post("/{connector_id}/check")
@@ -160,7 +162,10 @@ async def check_connection(
             entity_type="connector",
             entity_id=str(connector_id),
         )
-        return public_connection(await connection(session, workspace, user["id"], connector_id))
+        return public_connection(
+            await connection(session, workspace, user["id"], connector_id),
+            request.app.state.settings,
+        )
 
 
 @router.post("/{connector_id}/sync", status_code=202)
@@ -171,19 +176,23 @@ async def start_sync(
     workspace=Depends(selected_workspace),
     user=Depends(csrf_protected),
 ):
-    db, job_id = database(request), uuid4()
+    db, job_id, settings = database(request), uuid4(), request.app.state.settings
     async with db.transaction(workspace) as session:
         row = await connection(session, workspace, user["id"], connector_id, write=True, lock=True)
         if row["status"] != "connected" or row["kill_switch"]:
             raise AppError(
                 409, "SHOPIFY_NOT_CONNECTED", "Verify an active connection before syncing."
             )
-        # Interrupted in-process jobs can be retried manually after their execution deadline.
+        # Interrupted jobs can be retried manually after their execution deadline (15 minutes,
+        # or the sync timeout plus 5 minutes of queue slack when that is longer).
         await session.execute(
             text("""UPDATE ing.sync_job SET state='failed',error_code='SYNC_INTERRUPTED',
             finished_at=now() WHERE connector_id=:id AND state IN ('queued','running')
-              AND queued_at<now()-interval '15 minutes'"""),
-            {"id": connector_id},
+              AND queued_at<now()-CAST(:stale AS interval)"""),
+            {
+                "id": connector_id,
+                "stale": timedelta(seconds=max(900, settings.sync_timeout_seconds + 300)),
+            },
         )
         active = (
             await session.execute(
@@ -198,14 +207,16 @@ async def start_sync(
             raise AppError(409, "SHOPIFY_SYNC_ACTIVE", "This store already has a sync in progress.")
         await session.execute(
             text(
-                "INSERT INTO ing.sync_job(id,workspace_id,connector_id,trace_id) "
-                "VALUES (:id,:ws,:connector,:trace)"
+                "INSERT INTO ing.sync_job(id,workspace_id,connector_id,trace_id,params) "
+                "VALUES (:id,:ws,:connector,:trace,"
+                "jsonb_build_object('requested_by',CAST(:user AS text),'trigger','manual'))"
             ),
             {
                 "id": job_id,
                 "ws": workspace,
                 "connector": connector_id,
                 "trace": request.state.trace_id,
+                "user": str(user["id"]),
             },
         )
         await append_audit(
@@ -218,18 +229,17 @@ async def start_sync(
             entity_id=str(connector_id),
             after={"job_id": str(job_id)},
         )
-    # shortcut: local manual jobs run in-process; move to arq before unattended/large-store use.
+    if settings.sync_runner == "worker":
+        return {
+            "job_id": job_id,
+            "state": "queued",
+            "runner": "worker",
+        }  # the sync worker claims it
+    # Inline (local default): the job runs in-process after the response.
     background.add_task(
-        run_sync,
-        db,
-        request.app.state.settings,
-        workspace,
-        user["id"],
-        connector_id,
-        job_id,
-        request.state.trace_id,
+        run_sync, db, settings, workspace, user["id"], connector_id, job_id, request.state.trace_id
     )
-    return {"job_id": job_id, "state": "queued"}
+    return {"job_id": job_id, "state": "queued", "runner": "inline"}
 
 
 @router.get("/{connector_id}/jobs")
@@ -253,7 +263,7 @@ async def jobs(
             .mappings()
             .all()
         )
-    return {"jobs": [dict(r) for r in rows]}
+    return {"jobs": [dict(r) | {"trigger": r["params"].get("trigger")} for r in rows]}
 
 
 class ConnectionState(BaseModel):
@@ -293,7 +303,10 @@ async def change_state(
             entity_id=str(connector_id),
             after={"status": body.status},
         )
-        return public_connection(await connection(session, workspace, user["id"], connector_id))
+        return public_connection(
+            await connection(session, workspace, user["id"], connector_id),
+            request.app.state.settings,
+        )
 
 
 # --- M9: store link, normalisation, reconciliation, GDPR requests --------------------------
@@ -360,7 +373,10 @@ async def link_store(
             entity_id=str(connector_id),
             after={"store_id": str(body.store_id)},
         )
-        return public_connection(await connection(session, workspace, user["id"], connector_id))
+        return public_connection(
+            await connection(session, workspace, user["id"], connector_id),
+            request.app.state.settings,
+        )
 
 
 @router.post("/{connector_id}/normalize")
