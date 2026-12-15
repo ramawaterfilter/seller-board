@@ -16,7 +16,9 @@ from app.ingestion.api.webhooks import router as webhook_router
 from app.inventory.api.routes import router as inventory_router
 from app.moneyback.api.routes import router as moneyback_router
 from app.platform.database import Database
+from app.platform.diagnostics import router as diagnostics_router
 from app.platform.health import router
+from app.platform.help import router as help_router
 from app.profit.api.refunds import router as refunds_router
 from app.profit.api.routes import router as profit_router
 from app.reporting.api.routes import router as reporting_router
@@ -95,6 +97,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(reporting_router, prefix="/api/v1")
     app.include_router(tax_router, prefix="/api/v1")
     app.include_router(b2b_router, prefix="/api/v1")
+    app.include_router(diagnostics_router, prefix="/api/v1")
+    app.include_router(help_router, prefix="/api/v1")
     return app
 
 
