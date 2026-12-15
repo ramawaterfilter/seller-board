@@ -13,6 +13,7 @@ from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from app.costing.service.costs import refresh_bundles_for
 from app.errors import AppError
 from app.platform.audit import append_audit
 from app.workspace.api.deps import database, require_permission, selected_workspace
@@ -282,6 +283,9 @@ async def create_batch(
             .mappings()
             .one()
         )
+        await session.run_sync(
+            lambda c: refresh_bundles_for(c, workspace, variant_id)
+        )  # CALC-005 bundles
         await append_audit(
             session,
             workspace_id=workspace,
@@ -317,6 +321,8 @@ async def _locked_batch(session, workspace, batch_id: UUID, revision: int) -> di
         raise AppError(404, "NOT_FOUND", "Cost batch was not found.")
     if row["revision"] != revision:
         raise AppError(409, "REVISION_CONFLICT", "Cost batch changed. Refresh before trying again.")
+    if row["source"] == "bundle":
+        raise AppError(422, "BUNDLE_BATCH_DERIVED", "Bundle costs come from their components.")
     return dict(row)
 
 
@@ -357,6 +363,9 @@ async def update_batch(
             .mappings()
             .one()
         )
+        await session.run_sync(
+            lambda c: refresh_bundles_for(c, workspace, row["variant_id"])
+        )  # CALC-005 bundles
         await append_audit(
             session,
             workspace_id=workspace,
@@ -389,6 +398,9 @@ async def delete_batch(
             WHERE id = :id AND workspace_id = :ws"""),
             {"id": batch_id, "ws": workspace},
         )
+        await session.run_sync(
+            lambda c: refresh_bundles_for(c, workspace, row["variant_id"])
+        )  # CALC-005 bundles
         await append_audit(
             session,
             workspace_id=workspace,

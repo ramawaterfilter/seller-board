@@ -359,7 +359,7 @@ until CA sign-off). No commits were made in this session.
 
 ## 2026-12-14 — replica plan and mockup reference capture (M0)
 
-User requested a complete replica of the RAMA product workbench mockup, Shopify
+User requested a complete replica of the RAMA product workbench mockup.
 first for IN/UK/US/EU. Read the signed-in mockup through Chrome's built-in remote
 debugging (user enabled chrome://inspect remote debugging; agent attached over the
 DevTools WebSocket, navigation clicks only, no form submissions).
@@ -997,3 +997,29 @@ a same-day stock snapshot.
 Not built (blockers): Payments payouts / actual gateway fees (DISC-11), read_all_orders
 backfill and bulk operations (DISC-10), sales channel / draft orders (DISC-29), ship-to
 regions (Level 2), a background scheduler for sync_due, order-line removal on restatement.
+
+## 2026-12-15 — replica M11a: Products & COGS completion and Refunds report (WP-09, WP-07)
+
+- Migration 0021_cogs_completion: cost.cost_batch landed / duty_policy / cost_status /
+  bundle_of; cost.batch_element, cost.bundle_component, cost.import_batch, cost.cogs_feed (RLS);
+  ws.store refund_booking, refunded_cogs_policy, pending_returns_unsellable;
+  cost.product.unsellable_recovery_pct.
+- Domain costing/domain/rules.py (landed unit, duty as expense, bundle unit cost, identifier
+  match, return cost, refund period) replayed by golden adapters GV-012, GV-013, GV-016,
+  GV-122, GV-127, GV-138.
+- API: GET /landed-cost, PUT /cost-batches/{id}/elements, GET/PUT /bundles, GET/POST
+  /cost-import, GET /cost-export, GET/POST/PATCH /cogs-feeds, POST /cogs-feeds/{id}/run, PUT
+  /stores/{id}/refund-settings, GET /profit/refunds-report. Derived bundle batches are read only
+  (422 BUNDLE_BATCH_DERIVED). The P&L refund cell now restores COGS (CALC-009) and books by the
+  store's refund_booking (CALC-082); unknown cost -> null.
+- Web: pages/costs/CostTools.tsx (Landed cost SCR-022, Import / export + feeds SCR-023/025,
+  Bundles SCR-024, Refunds SCR-034).
+Checks: backend full run 382 passed + 38 xfailed, coverage 94 % (costing 90-100 %, feed fetcher
+100 % after an added guard test); golden 106 passed / 38 xfailed; head 0021_cogs_completion,
+downgrade/upgrade exit 0; ruff check clean (7 older files still want ruff format, untouched);
+check_register ok; reference_calcs 155/155; web 102 passed (19 files), build ok. Browser check
+(synthetic): bundle SYNTH-KIT-1 = 2,620 + 2 x 970 = 4,560, re-priced to 4,580 after landed
+elements 90,000 + 5,000 + 3,000 over 100 units = 980 (estimate); import flagged an unknown SKU
+and a formula cell, applied one valid row once; a feed at 127.0.0.1 was refused; refunds report
+showed a pending return as a 560 loss and as 560 restored after switching to every item.
+Not built: background scheduler for feeds, Google Sheets API (published CSV only).

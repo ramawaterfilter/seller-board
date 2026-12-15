@@ -184,6 +184,15 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   raw-vs-ledger reconciliation, HMAC webhooks with GDPR request log; verified in the browser
   with synthetic raw (no real Shopify access used).
 
+- Replica M11a Products & COGS completion + Refunds report (2026-12-15, WP-09 / WP-07):
+  landed-cost elements per batch (purchase, freight, duty in COGS or as expense, insurance,
+  handling, other; estimate until all final), bundles / BOM with derived dated bundle batches,
+  cost CSV import (validate_only -> commit, idempotent by file hash, formula cells refused) and
+  export, recurring CSV feeds (https only, public addresses only, no redirects, 1 MB, run on
+  demand), refunds report SCR-034 with COGS restoration (restocked only or every item, product
+  recovery %, pending counted unsellable) and refund booking month (refund or order date);
+  verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -252,13 +261,13 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the
+M11b (SCR-114 diagnostics, SCR-116 help, SCR-101 account settings tabs). M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the
 custom app per store, run scripts/setup_shopify_credentials.py, link each connection to its
 store on Stores & data sources, then Sync. BLOCKERS: DISC-10 (app path, read_all_orders,
 webhook topic names), DISC-11 (Payments payouts query paths, gateway fee actuals), DISC-29
 (sales channel / draft-order fields); no background scheduler yet (sync_due is shown only). WP-31 left: price lists (F-M01), CON-33 lead
 pipeline (31c, conditional), unrealised FX revaluation, TDS certificate reconciliation,
-B2B region detail by state, Playwright e2e. M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
+B2B region detail by state, Playwright e2e. M7 left (M11b): account settings tabs, SCR-114 diagnostics, SCR-116 help,
 SCR-117 PWA, SCR-118 explain, QBO / Tally formats (DISC-23), e-mail delivery, worker
 schedules, real payouts and the settlement bridge (M9). M4..M6 are complete apart from
 these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065
