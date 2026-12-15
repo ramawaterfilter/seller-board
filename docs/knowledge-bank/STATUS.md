@@ -156,6 +156,11 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   stock, refunds without return, courier weight overcharges), manual claims with credits,
   appeals and realization; backend 329 passed, coverage 92 %; verified in the browser.
 
+- Replica M7 reports & finance (2026-12-15, WP-11 / WP-25): report catalogue (10 reports,
+  CSV / XLSX / JSON / Claude-ready ZIP bundle) with 30-day run history, schedules with
+  signed private links (shown once, 30 days), cashflow with manual entries and CALC-073
+  forecast, balanced journal export with account mapping; verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -224,8 +229,10 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M7 (reports & exports, cashflow, account settings tabs) or M8 (B2B, WP-31). M4..M6 are
-complete apart from these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065
+M8 (B2B, WP-31). M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
+SCR-117 PWA, SCR-118 explain, QBO / Tally formats (DISC-23), e-mail delivery, worker
+schedules, real payouts and the settlement bridge (M9). M4..M6 are complete apart from
+these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065
 sourcing, F-G06 prep centre, F-G11 WFS, real stock import (M9); WP-16 Amazon FBA candidates
 and fee changes (CON-01) and evidence packs; WP-17 e-mail sender, scheduled runs (worker,
 M9), F-H11 FBA low-inventory fee alert; CON-32 blockers below.

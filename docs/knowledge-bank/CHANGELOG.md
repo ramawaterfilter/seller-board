@@ -826,3 +826,45 @@ scan day (fixed: local refund day between today-105 and today).
 Not built: Amazon FBA candidates and fee changes (CON-01), evidence packs / files, e-mail
 sender, scheduled runs (worker, M9), F-H11 low-inventory-level fee alert (FBA). Credits are
 tracked on claims, not booked into the P&L.
+
+## 2026-12-15 — replica M7: reports, schedules, cashflow, accounting export (WP-11 / WP-25; REQ-150..154)
+
+- Migration 0017_reporting: schema rep; rep.report_schedule (daily / weekly / monthly at an
+  hour in the workspace timezone, csv / xlsx / json / bundle, destination signed_link or
+  email, link token stored as SHA-256 only with a 30-day expiry, soft delete), rep.export
+  (content <= 20 MB, sha256, 30-day expiry), rep.cash_entry (opening / investment / loan /
+  dividend / other in / out), rep.gl_account_map. RLS; a link_lookup SELECT policy lets the
+  unauthenticated shared-link path resolve one schedule by token hash.
+- Domain reporting/domain/finance.py: CALC-027 settlement bridge, cash step, CALC-073
+  forecast (mean of the last 3 complete months); golden adapters for GV-034 and GV-098
+  (88 vectors through app code).
+- Services: files.py renders CSV (UTF-8 BOM), JSON, XLSX (stdlib zip, no new dependency)
+  and a Claude-ready ZIP (data.csv, schema.json with conventions, README.md); catalogue.py
+  10 reports built from the profit, customers, inventory and costing services;
+  cashflow.py monthly cash (payouts estimated from CM net sales and channel fees until
+  payouts are imported, operating costs, POs at order date, manual entries) and a
+  balanced journal per month and store against a clearing account (tax credited to
+  output tax payable; missing COGS / FX -> "Unavailable" row, never zero).
+- API: GET /reports, GET /reports/{code}/export (streams; works read only), POST
+  /reports/{code}/run, GET /exports, GET /exports/{id}, GET /exports/shared/{token} (no
+  session, audited), /report-schedules CRUD + renew-link + run-due, GET /finance/cashflow,
+  POST / DELETE /finance/cashflow/entries, GET / PUT /finance/accounts, GET
+  /finance/accounting-export (CSV only). Permissions: profit.read, reports.schedule,
+  costing.write. All writes audited with revision checks.
+- Web: pages/reports/Reports.tsx (SCR-110 export + history, SCR-111 schedules with
+  one-time link, SCR-112 cashflow + entries, SCR-113 journal + account mapping); the
+  shared filter row now also shows on SCR-112 / SCR-113.
+Checks: backend 336 passed + 56 xfailed, coverage 93 % (reporting 93-100 %); head
+0017_reporting, upgrade/downgrade/upgrade exit 0, one head; ruff clean; check_register ok;
+reference_calcs 155/155; web 86 passed (15 files), build ok. A first full backend run in
+this session reported 4 errors that were not captured; the rerun was clean (not
+reproduced). Browser check (seeded year, removed afterwards): XLSX export stored and
+downloaded; weekly schedule with private link, forced due, run-due -> the link served a
+valid XLSX with no session (no-store), bad token 404; cashflow over all dates with a
+forecast, an opening entry carried forward; 36 journal entries all balanced (first four
+months unavailable: seed has no COGS there); account rename appeared in the journal.
+Fixed during the check: panel padding, narrow link / account inputs, missing period
+filter on cashflow and the accounting export.
+Not built: e-mail delivery (no sender), background schedule runs (worker, M9), QBO / Tally
+formats (DISC-23), real payouts and the settlement bridge screen (M9), SCR-114 diagnostics,
+SCR-116 help, SCR-117 PWA, SCR-118 explain, account settings tabs.

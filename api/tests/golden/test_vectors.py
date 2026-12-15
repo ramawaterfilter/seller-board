@@ -404,6 +404,28 @@ def _refund_no_return(i):
     return {"candidate": candidate, "amount": amount}
 
 
+def _finance():
+    from app.reporting.domain import finance
+
+    return finance
+
+
+def _bridge(i):
+    variance, status = _finance().settlement_bridge(D(i["events_sum"]), D(i["payout"]))
+    return {"variance": variance, "status": status}
+
+
+def _cashflow(i):
+    f = _finance()
+    cash = f.cash_step(
+        *(
+            D(i[k])
+            for k in ("cash_prev", "payouts", "investments", "expenses", "goods", "dividends")
+        )
+    )
+    return {"cash": cash, "forecast_next": f.forecast_next([D(x) for x in i["last3_net"]])}
+
+
 def _customers():
     from app.customers.domain import ltv
 
@@ -606,6 +628,8 @@ ADAPTERS = {
             i["lost"], i["damaged"], i["found"], i["reimbursed"], D(i["unit_cogs"])
         )
     ),
+    "GV-034": _bridge,
+    "GV-098": _cashflow,
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])

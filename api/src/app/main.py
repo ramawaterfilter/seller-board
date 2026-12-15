@@ -15,6 +15,7 @@ from app.moneyback.api.routes import router as moneyback_router
 from app.platform.database import Database
 from app.platform.health import router
 from app.profit.api.routes import router as profit_router
+from app.reporting.api.routes import router as reporting_router
 from app.settings import Settings, get_settings
 from app.workspace.api.auth import router as auth_router
 from app.workspace.api.settings import router as settings_router
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(inventory_router, prefix="/api/v1")
     app.include_router(moneyback_router, prefix="/api/v1")
     app.include_router(alerts_router, prefix="/api/v1")
+    app.include_router(reporting_router, prefix="/api/v1")
     return app
 
 

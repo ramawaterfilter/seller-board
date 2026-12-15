@@ -101,6 +101,11 @@ def context(conn, workspace, user_id, entity: str, channel: str, store: str, cur
     return stores, currency or settings["reporting_currency"], today_in(tz)
 
 
+def order_headers(conn, workspace, order_ids: list) -> dict:
+    """Display facts for orders (reference, local time, store, destination) for other contexts."""
+    return read.order_headers(conn, workspace, order_ids)
+
+
 def fx_table(conn, workspace) -> "Fx":
     """Manual-rate converter (CALC-026) for other contexts: fx.rate(base, quote, day)."""
     return Fx(read.rates(conn, workspace))

@@ -8,6 +8,7 @@ import { Overview } from './pages/profit/Overview';
 import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
 import { AlertRouting, Alerts, Claims, MoneyBack } from './pages/exceptions/Exceptions';
+import { AccountingExport, Cashflow, ReportsCatalogue, Schedules } from './pages/reports/Reports';
 import { Inbound, InventoryPlanner, ProductSettings, PurchaseOrders, StockHistory, Suppliers } from './pages/inventory/Inventory';
 import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages/customers/Customers';
 import { OrderItems } from './pages/profit/OrderItems';
@@ -228,6 +229,19 @@ export function App() {
         if (screen === 'SCR-073') return <Claims key={workspace} {...base} readOnly={mbRO} />;
         const group = screen === 'SCR-070' ? 'lost-damaged' : screen === 'SCR-071' ? 'returns' : 'fee-changes';
         return <MoneyBack key={`${workspace}:${screen}`} {...base} readOnly={mbRO} group={group} />;
+      }
+      case 'SCR-110':
+      case 'SCR-111':
+      case 'SCR-112':
+      case 'SCR-113': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Reports need profit.read permission. Ask your administrator for access." />;
+        const base = { workspace, preview, onSessionExpired: expireSession, csrf: common.csrf };
+        const reportsRO = preview || demo || !has('reports.schedule');
+        const financeRO = preview || demo || !has('costing.write');
+        if (screen === 'SCR-111') return <Schedules key={workspace} {...base} readOnly={reportsRO} />;
+        if (screen === 'SCR-112') return <Cashflow key={workspace} {...base} readOnly={financeRO} />;
+        if (screen === 'SCR-113') return <AccountingExport key={workspace} {...base} readOnly={financeRO} />;
+        return <ReportsCatalogue key={workspace} {...base} readOnly={reportsRO} />;
       }
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;
