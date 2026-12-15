@@ -153,3 +153,13 @@ until the profit screens are rebuilt in M4 (the mockup uses neutral tiles). No r
 dependency: a ROUTES-derived matcher; parameterised routes without a value use 'all'
 (list view), fixed paths win over parameter paths. Report filters (entity, channel,
 store, period key, currency) live in the URL query; period boundaries stay server-side.
+
+## 2026-12-14 — replica M4: INR grouping and P&L mode identity precision
+
+- INR amounts render with Indian lakh/crore grouping (₹12,34,567.89) as in the replica
+  mockup; other currencies keep 3-digit grouping. Presentation only (Money component).
+- The compat == CM net-profit identity (§3.10) is checked at storage precision (4 dp),
+  as the spec states. FX conversion through inverse/cross rates gives non-terminating
+  Decimals whose two groupings can differ in the 28th digit; comparing unquantized
+  values raised a false PL_MODE_MISMATCH (found in the M4 browser check, regression
+  test added).

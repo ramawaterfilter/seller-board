@@ -7,7 +7,7 @@ Money is Decimal + ISO currency; signs follow §4.2 (revenue positive, fees nega
 """
 
 import re
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, is_dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -63,6 +63,7 @@ class Order:
     customer_id: str | None = None  # hashed identity only; never name, e-mail or address (§4.2)
     ship_country: str | None = None
     ship_region: str | None = None
+    tags: tuple[str, ...] = ()  # channel order tags, used by inclusion rules (CALC-090)
 
     def __post_init__(self):
         _aware(self.order_ts, "order_ts")
@@ -160,7 +161,7 @@ def _dump(value):
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     if isinstance(value, tuple):
-        return [to_body(item) for item in value]
+        return [to_body(item) if is_dataclass(item) else item for item in value]
     return value
 
 
@@ -186,6 +187,8 @@ def _load(cls, body: dict):
             values[f.name] = tuple(_load(_NESTED[f.name], item) for item in raw)
         elif raw is None:
             values[f.name] = None
+        elif isinstance(raw, list):
+            values[f.name] = tuple(raw)
         elif "Decimal" in kind:
             values[f.name] = Decimal(raw)
         elif "datetime" in kind:

@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     dev_secrets_file: Path = Path(".tmp/auth-secrets.json")
     web_origin: str = "http://127.0.0.1:5173"
     local_password_login: bool = False
+    # F-D16 is CONDITIONAL: courier / 3PL file import stays off until provider layouts are
+    # confirmed (DISC-33 / DISC-39). Read-only data; no external write is behind this flag.
+    courier_actuals: bool = False
 
     @field_validator("database_url")
     @classmethod

@@ -32,6 +32,8 @@ RATIO_KEYS = {
     "margin",
     "mean_of_row_margins_WRONG",
     "roi",
+    "rate",
+    "repurchase_rate",
     "tacos",
     "poas",
     "pct",
@@ -184,6 +186,252 @@ def _shopify_stack_identity():
     assert pnl.compat_lines(c)["net_profit"] == pnl.cm_lines(c)["net_profit"]
 
 
+def _variable_bases(i):
+    basis = {"pct_sales": "pct_of_sales", "per_order": "per_order", "pct_facebook": "pct_ad_spend"}
+    total = under = D(0)
+    for code, value, show_under_ads in i["rules"]:
+        pct = code.startswith("pct")
+        amount = calcs.variable_expense(
+            basis[code],
+            rate=D(value) if pct else None,
+            amount=None if pct else D(value),
+            sales=D(i["sales"]),
+            orders=i["orders"],
+            units=0,
+            ad_spend=D(i["facebook_spend"]),
+        )
+        total += amount
+        under += amount if show_under_ads else D(0)
+    return {"total": total, "under_advertising": under}
+
+
+def _gateway_fee(i):
+    estimate = calcs.payment_fee_estimate(D(i["amount"]), D(0), D(i["rate"]), D(i["fixed"]))
+    applied, source = calcs.actual_or_estimate(
+        None if i["actual"] is None else D(i["actual"]), estimate
+    )
+    return {"estimate": estimate, "applied": applied, "source": source}
+
+
+def _courier_actuals(i):
+    pairs = [
+        calcs.actual_or_estimate(None if o["actual"] is None else D(o["actual"]), D(o["estimate"]))
+        for o in i["orders"]
+    ]
+    return {"applied": [a for a, _ in pairs], "source": [s.upper() for _, s in pairs]}
+
+
+def _profile_precedence(i):
+    profiles = [
+        {
+            "starts_on": date.fromisoformat(p["start"]),
+            "cost": D(p["cost"]),
+            "variant_id": "SKU" if p["scope"] == "product" else None,
+        }
+        for p in i["profiles"]
+    ]
+    chosen = calcs.effective_profile(profiles, date.fromisoformat(i["order_date"]), "SKU")
+    return {"cost": chosen["cost"]}
+
+
+def _inclusion(i):
+    rules = [{"rule_type": "status", "value": v} for v in i["exclude_status"]]
+    rules += [{"rule_type": "tag", "value": v} for v in i["exclude_tags"]]
+    rules += [{"rule_type": "channel", "value": v} for v in i["exclude_channels"]]
+    return {"included": D(sum(not calcs.matching_rules(o, rules) for o in i["orders"]))}
+
+
+def _returns(i):
+    surcharge = D(i["surcharges"].get(i["country"], 0))
+    return calcs.return_costs(
+        i["returned_items"],
+        i["packages"],
+        D(i["return_ship_per_item"]),
+        D(i["proc_per_package"]),
+        D(i["proc_per_item"]),
+        surcharge,
+    )
+
+
+def _rto(i):
+    rule = {"rule_type": "status", "value": "rto", "treat_as_rto": True}
+    excluded = calcs.matching_rules({"status": "rto"}, [rule])
+    return {
+        "rto_cost": calcs.rto_cost(
+            D(i["forward"]), D(i["return"]), D(i["cod_fee"]), D(i["damage"])
+        ),
+        "sales_recognised": D(0) if excluded else D(i["order_value"]),
+    }
+
+
+def _window_set(i):
+    from app.customers.domain import ltv
+
+    orders = [
+        ltv.OrderFact(
+            f"o{n}",
+            ("IN", o["buyer"]),
+            date.fromisoformat(o["date"]),
+            D(o["sales"]),
+            D(o["profit"]),
+            None,
+        )
+        for n, o in enumerate(i["orders"])
+    ]
+    first = {}
+    for o in i["orders"]:  # first_ever=False means an earlier order exists before the window
+        key = ("IN", o["buyer"])
+        day = date.fromisoformat(o["date"])
+        first[key] = min(first.get(key, day), day if o["first_ever"] else date(2000, 1, 1))
+    got = ltv.window_set(orders, first, date(2026, 9, 1), date(2026, 9, 30), D(i["ad_spend"]))
+    return {
+        **got,
+        "customers": D(got["customers"]),
+        "new_customers": D(got["new_customers"]),
+        "orders_per_customer": got["orders_per_customer"].quantize(D("0.01")),
+    }
+
+
+def _ltv_maturity(i):
+    from app.customers.domain import ltv
+
+    end, as_of = date.fromisoformat(i["cohort_end"]), date.fromisoformat(i["as_of"])
+    value = D(i["cum_sales_per_buyer"])
+    long, maturity = ltv.ltv(value, end, as_of, i["window_days"])
+    return {"ltv_365": long, "maturity": maturity, "ltv_30": ltv.ltv(value, end, as_of, 30)[0]}
+
+
+def _payback(i):
+    from app.customers.domain import ltv
+
+    month, flag = ltv.payback_month(D(i["cac"]), [D(v) for v in i["monthly_contribution"]])
+    return {"payback_month": None if month is None else D(month), "flag": flag}
+
+
+def _replenishment(i):
+    from app.customers.domain import ltv
+
+    due = ltv.due_date(date.fromisoformat(i["last_purchase"]), i["cycle_days"])
+    rate = ltv.repurchase_rate(i["buyers_due"], i["repurchased_within_grace"])
+    return {"due_date": due.isoformat(), "repurchase_rate": rate}
+
+
+def _inventory():
+    from app.inventory.domain import planner
+
+    return planner
+
+
+def _reorder(i):
+    p = _inventory()
+    if "lead_days" in i:  # GV-038: lead + cover days, safety stock, available + inbound
+        raw = p.reorder_raw(
+            D(i["velocity"]),
+            i["lead_days"] + i["cover_days"],
+            i["available"] + i["inbound"],
+            i["safety"],
+        )
+    else:  # GV-134: seasonality and lead-time components, pipeline incl. ordered
+        days = i["mfg"] + i["ship"] + i["buffer"] + i["target"]
+        pipe = i["available"] + i["reserved"] + i["incoming"] + i["ordered"]
+        raw = p.reorder_raw(D(i["velocity"]), days, pipe, season=D(i["season"]))
+    return {"raw": raw, "reorder_qty": D(p.round_up(raw, i["carton"], None))}
+
+
+def _next_order(i, pipeline):
+    args = [i[k] for k in ("available", "reserved", "incoming", "ordered")]
+    return {
+        "days_until_next_order": _inventory().days_until_next_order(
+            *args, D(i["velocity"]), i["mfg"], i["ship"], i["buffer"], pipeline=pipeline
+        )
+    }
+
+
+def _velocity(i):
+    p = _inventory()
+    if "windows" in i:
+        v = p.weighted_velocity([tuple(w) for w in i["windows"]], [D(w) for w in i["weights"]])
+        o = i["oos_case"]
+        return {
+            "velocity": v,
+            "oos_window_velocity": p.window_velocity(o["units"], o["days"], o["oos_days"]),
+        }
+    return {"velocity": p.window_velocity(i["units"], i["days"])}
+
+
+def _reconcile(i):
+    got = _inventory().reconcile(
+        i["open"], i["received"], i["shipped"], i["removed"], i["adjust"], i["close_reported"]
+    )
+    return {
+        "close_calc": D(got["close_calc"]),
+        "variance": D(got["variance"]),
+        "status": got["status"],
+    }
+
+
+def _claims():
+    from app.moneyback.domain import claims
+
+    return claims
+
+
+def _alert_dedup(i):
+    from datetime import datetime
+
+    from app.alerts.domain import engine
+
+    findings = [
+        {
+            "hash": engine.dedup_hash(a["type"], {"sku": a["sku"]}),
+            "ts": datetime.fromisoformat(a["ts"].replace("Z", "+00:00")),
+        }
+        for a in i["alerts"]
+    ]
+    return {"emitted": D(len(engine.dedup(findings, {}, i["ttl_hours"])))}
+
+
+def _refund_no_return(i):
+    candidate, amount, _ = _claims().refund_without_return(
+        date.fromisoformat(i["refund_date"]),
+        date.fromisoformat(i["as_of"]),
+        i["return_received"],
+        i["reimbursed"],
+        D(i["amount"]),
+        i["policy_days"],
+        i["lookback_days"],
+    )
+    return {"candidate": candidate, "amount": amount}
+
+
+def _finance():
+    from app.reporting.domain import finance
+
+    return finance
+
+
+def _bridge(i):
+    variance, status = _finance().settlement_bridge(D(i["events_sum"]), D(i["payout"]))
+    return {"variance": variance, "status": status}
+
+
+def _cashflow(i):
+    f = _finance()
+    cash = f.cash_step(
+        *(
+            D(i[k])
+            for k in ("cash_prev", "payouts", "investments", "expenses", "goods", "dividends")
+        )
+    )
+    return {"cash": cash, "forecast_next": f.forecast_next([D(x) for x in i["last3_net"]])}
+
+
+def _customers():
+    from app.customers.domain import ltv
+
+    return ltv
+
+
 ADAPTERS = {
     "GV-001": lambda i: {
         "gross_sales": calcs.gross_sales((D(x["price"]), x["qty"]) for x in i["items"])
@@ -276,6 +524,117 @@ ADAPTERS = {
             for c, p in i["cases"]
         ]
     },
+    "GV-020": _gateway_fee,
+    "GV-021": _gateway_fee,
+    "GV-022": lambda i: {
+        "shipping": calcs.mixed_order_shipping([D(c) for c in i["item_costs"]], i["policy"])
+    },
+    "GV-023": lambda i: {
+        "shipping": calcs.mixed_order_shipping([D(c) for c in i["item_costs"]], i["policy"])
+    },
+    "GV-024": lambda i: {
+        "pick_pack": calcs.pick_pack(
+            D(i["per_order"]), D(i["per_item"]), i["items"], i["first_x"], D(i["first_x_rate"])
+        )
+    },
+    "GV-117": _courier_actuals,
+    "GV-136": lambda i: {
+        "rule_fee": calcs.payment_fee_estimate(
+            D(i["amount"]), D(i["platform_pct"]), D(i["gateway_pct"]), D(i["fixed"])
+        ),
+        "auto_fee": calcs.actual_or_estimate(D(i["auto_actual"]), None)[0],
+    },
+    "GV-137": _profile_precedence,
+    "GV-101": _returns,
+    "GV-118": _rto,
+    "GV-130": _inclusion,
+    "GV-035": _ltv_maturity,
+    "GV-036": lambda i: {
+        "buyer_count": D(
+            _customers().buyer_count((b["market"], b["email_hash"]) for b in i["buyers"])
+        )
+    },
+    "GV-037": lambda i: _customers().repeat_label(
+        [date.fromisoformat(o["date"]) for o in i["orders"]], i["contract_source"]
+    ),
+    "GV-061": lambda i: {"cac": _customers().cac(D(i["acquisition_spend"]), i["new_customers"])},
+    "GV-062": _payback,
+    "GV-065": _payback,
+    "GV-071": _payback,
+    "GV-119": _replenishment,
+    "GV-124": _window_set,
+    "GV-038": _reorder,
+    "GV-134": _reorder,
+    "GV-039": lambda i: {
+        "days_of_cover": _inventory().days_of_cover(i["available"], 0, D(i["velocity"]))
+    },
+    "GV-052": _reconcile,
+    "GV-063": _velocity,
+    "GV-133": _velocity,
+    "GV-085": lambda i: _next_order(i, False),
+    "GV-142": lambda i: _next_order(i, True),
+    "GV-086": lambda i: _inventory().stock_value(
+        i["units"], D(i["unit_cogs"]), D(i["price"]), D(i["profit_per_unit"])
+    ),
+    "GV-087": lambda i: _inventory().at_risk(
+        i["reorder_qty"],
+        D(i["unit_cost"]),
+        D(i["velocity"]),
+        D(i["price"]),
+        D(i["profit_per_unit"]),
+        i["lead_days"],
+        D(i["days_of_stock"]),
+    ),
+    "GV-088": lambda i: {
+        "missed_profit": _inventory().missed_profit(
+            i["oos_days"], D(i["velocity"]), D(i["avg_profit_per_unit"])
+        )
+    },
+    "GV-126": lambda i: {
+        "landed_unit": _inventory().landed_costs(
+            i["units"], [D(x) for x in i["unit_prices"]], D(i["freight"])
+        )
+    },
+    "GV-129": lambda i: {
+        "forecast": _inventory().profit_forecast(
+            D(i["velocity"]), i["available"], D(i["profit_per_unit"])
+        )
+    },
+    "GV-132": lambda i: {
+        "units_by_warehouse": {
+            k: D(v) for k, v in _inventory().pool_units(i["records"], i["mapping"]).items()
+        }
+    },
+    "GV-044": _alert_dedup,
+    "GV-050": lambda i: _claims().realization(
+        D(i["candidate"]), [D(r["amt"]) for r in i["realized"]]
+    ),
+    "GV-092": lambda i: {
+        "gap": _claims().reimbursement_gap(
+            D(i["unit_cogs"]), D(i["reimbursement_per_unit"]), i["units"]
+        )
+    },
+    "GV-094": lambda i: {
+        "overcharges": [
+            _claims().fee_overcharge(
+                D(c["new_fee"]), D(c["ref_fee"]), c["units"], D(i["tolerance"])
+            )
+            for c in i["cases"]
+        ]
+    },
+    "GV-095": _refund_no_return,
+    "GV-096": lambda i: (lambda r: {"units": D(r["units"]), "value": r["value"]})(
+        _claims().lost_damaged(
+            i["lost"], i["damaged"], i["found"], i["reimbursed"], D(i["unit_cogs"])
+        )
+    ),
+    "GV-034": _bridge,
+    "GV-098": _cashflow,
+    "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
+    "GV-026": lambda i: {
+        "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])
+    },
+    "GV-131": _variable_bases,
     "GV-027": lambda i: (lambda parts: {"allocations": parts, "sum": sum(parts, D(0))})(
         calcs.allocate(D(i["total"]), [D(w) for w in i["weights"]], D("0.01"))
     ),

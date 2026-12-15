@@ -106,6 +106,61 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   consolidation with lineage, /api/v1/profit/summary|tiles|pnl|products; golden-vector
   harness (38 pass, 101 strict xfail by WP); backend 216 passed, coverage 90.42 %.
 
+- Replica M4 profit screens (2026-12-14): Business overview (KPIs, tiles, product table),
+  Profit & loss (compat/CM, heatmap), Chart, channel views on /api/v1/profit/*; verified in
+  the browser against a seeded local stack. Regions/Trends/Order items/XLSX/compare deferred.
+
+- Replica M5a costing (2026-12-14): products with COGS coverage, COGS batch editor,
+  fee-code mapping (API + screens, audited, revisioned); backend 228 passed, coverage
+  90.67 %; verified in the browser on a seeded non-demo stack.
+
+- Replica M5b expenses (2026-12-14): indirect expenses and variable rules recognised,
+  allocated and shown in the P&L (compat Expenses line, CM variable/indirect); backend
+  252 passed, coverage 90.92 %; verified in the browser on a seeded stack.
+
+- Replica M5c fulfilment & payment fees (2026-12-14): shipping and pick & pack profiles
+  (store/product, effective-dated, per-store Sum | Highest mixed-order policy) and
+  payment-fee rules feed the P&L as estimates; actual gateway fees always win; backend
+  266 passed, coverage 91 %; verified in the browser on a seeded stack.
+
+- Replica M5d order rules & returns (2026-12-14): order exclusion rules by status /
+  channel / tag (sales out, costs kept unless switched off), RTO rules (sale out, costs
+  and return leg kept), return cost profiles with country surcharges; backend 273 passed,
+  coverage 91 %; verified in the browser on a seeded stack.
+
+- Replica M5e courier actuals (2026-12-14, F-D16 CONDITIONAL behind RCI_COURIER_ACTUALS,
+  default off): canonical CSV import of courier / 3PL charges, AWB / order-reference
+  matching, actual replaces estimate per order, courier-reported RTO, unmatched cost kept,
+  invoice footing hold, manual match; backend 281 passed, coverage 91 %; verified in the
+  browser on a seeded stack.
+
+- Replica M4b profit tabs (2026-12-15): Regions (tile cartogram + table, CALC-111),
+  Trends (product x month, forecast, compare), Order items (per-order P&L, search, paging),
+  P&L compare (previous / YoY), CSV + XLSX exports; backend 286 passed, coverage 91 %;
+  verified in the browser on a seeded stack.
+
+- Replica M6a customer economics (2026-12-15, WP-14): LTV window set and buyers, product
+  value by trailing window, cohorts with IMMATURE months / CAC / payback, repeat customers
+  by brand (never "subscription"), replenishment cycles and due list; backend 299 passed,
+  coverage 92 %; verified in the browser on a seeded stack.
+
+- Replica M6b inventory (2026-12-15, WP-15): warehouses with shared-stock location map,
+  daily stock counts, planner (weighted velocity, cover, next order, reorder to carton /
+  MOQ, stock value, funds needed, missed profit), product planning settings, suppliers,
+  purchase orders (receive, close -> landed-cost COGS batches), inbound, stock history and
+  reconciliation; backend 319 passed, coverage 92 %; verified in the browser.
+
+- Replica M6c exceptions & Money Back (2026-12-15, WP-16 / WP-17): alerts engine (9 rule
+  types, CALC-043 dedup, auto-clear, escalation, routing; in-app delivery, e-mail stored
+  as not configured), Money Back candidates from own data (warehouse losses / damaged
+  stock, refunds without return, courier weight overcharges), manual claims with credits,
+  appeals and realization; backend 329 passed, coverage 92 %; verified in the browser.
+
+- Replica M7 reports & finance (2026-12-15, WP-11 / WP-25): report catalogue (10 reports,
+  CSV / XLSX / JSON / Claude-ready ZIP bundle) with 30-day run history, schedules with
+  signed private links (shown once, 30 days), cashflow with manual entries and CALC-073
+  forecast, balanced journal export with account mapping; verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -174,11 +229,13 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M4 profit screens (Business overview KPI strip, tiles, Chart, P&L,
-product table) wired to /api/v1/profit/*, then M5 costs.
-Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
-openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
-uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.
+M8 (B2B, WP-31). M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
+SCR-117 PWA, SCR-118 explain, QBO / Tally formats (DISC-23), e-mail delivery, worker
+schedules, real payouts and the settlement bridge (M9). M4..M6 are complete apart from
+these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065
+sourcing, F-G06 prep centre, F-G11 WFS, real stock import (M9); WP-16 Amazon FBA candidates
+and fee changes (CON-01) and evidence packs; WP-17 e-mail sender, scheduled runs (worker,
+M9), F-H11 FBA low-inventory fee alert; CON-32 blockers below.
 
 Earlier plan:
 
@@ -213,6 +270,14 @@ profit core (WP-07+) must consume rather than re-derive. Read
 docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing auth.
 
 ## Pending work and dependencies
+
+- BLOCKERS for CON-32 courier actuals (M5e, flag RCI_COURIER_ACTUALS stays off until a
+  human confirms): provider file layouts and any API (DISC-33 / DISC-39); ing.connector
+  admits only CON-05, so courier rows carry no connector_id (widening that CHECK is a
+  change-control item); GST on courier charges is treated as recoverable until a
+  legal_entity GST-recoverability setting exists (F2); nightly courier.match retry, the
+  60-day window, weight-dispute / rate-card / estimate-drift checks and AWB capture from
+  Shopify fulfillments (M9) are not built; scan_cassettes.py (AGENTS.md) does not exist yet.
 
 - WP-02 remainder: App.tsx consuming ROUTES (70 stub routes reachable, B2B
   sidebar group visible) - App.tsx sits outside the WP-02 authorized paths and

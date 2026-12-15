@@ -482,3 +482,389 @@ container not running; port 5432 is used by another project).
 Checks (throwaway PG16/Redis7, removed): alembic round trip ok, head 0008_store_tax_basis;
 pytest 216 passed + 101 xfailed, coverage 90.42 % (profit 96-100 %, ledger 95-100 %);
 ruff clean; pre-commit hooks passed (check_register, reference_calcs 155/155).
+
+## 2026-12-14 — replica M4: profit screens on the profit API (WP-08 / WP-32 / WP-34 UI)
+
+- web/src/profitApi.ts: wire types, profitPath (shared URL filter -> query) and
+  useApiGet (abort on change, 401 -> session expiry).
+- pages/profit/Overview.tsx (SCR-120/010/011/016/090): KPI strip with detail drawer
+  (period, currency, flags, stores, FX rates used, data as of), five period tiles with
+  CALC-108 comparison, "More · P&L" popover and View period, product table (group by
+  SKU/store/entity/channel, search, column picker, pagination, CSV of API strings).
+- pages/profit/PnL.tsx (SCR-013): Compat mode / Contribution view, month or day
+  columns, row heatmap (value always shown as text), totals; Chart.tsx (SCR-012): SVG
+  sales bars + net-profit line (gaps for nulls) with a value table; chart registered in
+  ASSETS.md and the IP-scan allow-list. Old pages/Dashboard.tsx removed.
+- Money: INR lakh/crore grouping. Profit domain: mode identity compared at 4 dp.
+- Tests: profit.test.tsx (7: formatting, query building, overview rendering incl.
+  missing COGS dash + flag, axe light/dark with data, preview makes no calls, P&L basis
+  switch, chart gap); domain regression test for the FX precision mismatch.
+Checks: web vitest 45 passed, build ok (JS ~311 kB); backend pytest 217 passed + 101
+xfailed, coverage 90.44 %; ruff clean. Browser check (throwaway PG16/Redis7 rci_local,
+365-day seed, synthetic local user, password-only local login; all removed after):
+consolidated INR overview, GBP P&L across 13 months, chart, product table at 1440x900
+and 390x844 — found and fixed the false PL_MODE_MISMATCH, toolbar wrapping, minus-sign
+wrapping and a stale quality-bar note.
+Deferred to a follow-up slice: Regions map (SCR-014, needs ship-region endpoint + geo
+data), Trends (SCR-015), Order items (SCR-017), XLSX export (openpyxl), P&L compare/YoY,
+"Choose tile metrics".
+
+## 2026-12-14 — replica M5a: products & COGS batches, fee mapping (WP-09 / WP-07)
+
+- Migration 0009_fee_taxonomy_revision: ledger.fee_taxonomy.revision + allowed P&L
+  lines (payment_fee, marketplace_fee, shipping, refund_admin, tax_withheld, other,
+  unclassified).
+- app/costing/api/routes.py: GET /products (current unit COGS, batches, units sold,
+  units without COGS, coverage present/partial/missing), GET/POST
+  /variants/{id}/cost-batches, PATCH/DELETE /cost-batches/{id} (body/query revision,
+  409 REVISION_CONFLICT, 409 BATCH_EXISTS, soft delete), GET /fee-taxonomy (events,
+  totals per currency, workspace timezone), PATCH /fee-taxonomy/{id}. costing.read /
+  costing.write; CSRF, demo read-only and audit on every write.
+- Web: costsApi.ts; pages/costs/Products.tsx (SCR-020), CogsBatches.tsx (SCR-021:
+  add / edit with revision / two-step soft delete, product picker for /products/all/cogs,
+  read-only mode), FeeMapping.tsx (SCR-032, last posted via <When> in workspace tz).
+- Demo seeder: no future-dated cost batches; optional not_after cutoff (CLI uses now)
+  so no synthetic events lie in the future.
+- Tests: test_costing_api.py (10, REQ-021/REQ-030: coverage, earlier batch completes
+  July profit with sales unchanged, revisions, unique dates, soft delete + audit,
+  invalid amounts incl. JSON number, reader/demo/CSRF refused, reclassification keeps
+  net profit identical); costs.test.tsx (6 incl. axe); seed cutoff test.
+Checks: backend 228 passed + 101 xfailed, coverage 90.67 % (costing API 94 %); alembic
+round trip ok, head 0009_fee_taxonomy_revision; ruff clean; web 51 passed, build ok.
+Browser check on a seeded non-demo local stack (all removed after): products coverage,
+UI batch add (stored 555.2500 INR, candle units without COGS 227 -> 0), fee
+reclassification in the UI (UNCLASSIFIED_FEE cleared, net profit unchanged to 4 dp);
+found and fixed UTC-sliced dates on fee mapping and seeded future events.
+Deferred to M5b: expenses (indirect/variable, schedules, CALC-011/024), shipping /
+pick-pack profiles, payment-fee rules (CALC-022), order inclusion rules, landed cost,
+import/export, bundles, recurring feeds, closed-period guard.
+
+## 2026-12-14 — replica M5b: expenses in the P&L (WP-10; F-D07 / F-D08, REQ-036 / REQ-037)
+
+- Migration 0010_expenses: cost.expense (indirect: amount/currency/frequency one_time,
+  daily, weekly, monthly, monthly_amortized; variable: basis pct_of_sales, per_order,
+  per_unit, pct_ad_spend with rate fraction or amount, show_under_advertising), store or
+  workspace-wide, validity dates, revision, soft delete, RLS, integrity CHECKs.
+- Domain: calcs.amortize (GV-026), recognized_on (CALC-024), variable_expense (CALC-091,
+  GV-131); Components gain indirect/variable/ad-flagged expenses; compat adds the signed
+  Expenses line (NP = GP + Expenses, CALC-051), advertising = spend + flagged expenses
+  (CALC-079); CM deducts variable before ads and indirect after (CALC-011/013); the
+  compat == CM identity holds (random invariant extended).
+- Engine: expense cells per store-day; workspace-wide indirect expenses allocated to
+  all active stores by daily sales share (equal on no-sales days, CALC-023 exact), so
+  store views sum back to the consolidated figure; product rows allocate them too.
+- API: GET/POST /expenses, PATCH/DELETE /expenses/{id} (revision, 422 on invalid
+  combinations, audit, costing.read/write). Profit metrics add "expenses".
+- Web: pages/costs/Expenses.tsx (SCR-030 indirect / SCR-031 variable; % input sent as
+  a fraction via decimal.js); P&L labels; tile popover shows expenses.
+- Tests: 10 PostgreSQL expense tests (amortized 3100/31x10 = 1000.0000 exactly and per-
+  store parts sum back, store-scoped, 2 % of sales, ad-flagged 10 % of spend, compat ==
+  CM, validation, revisions); domain recognition table + expense lines; GV-026 and
+  GV-131 adapters (40 vectors through app code); 2 web tests incl. axe.
+Checks: backend 252 passed + 99 xfailed, coverage 90.92 %; head 0010_expenses, round trip
+ok; ruff clean; web 53 passed. Browser check (seeded non-demo stack, removed): UI-created
+₹31,000 monthly-spread rent -> MTD expenses ₹14,000.0000, net profit down exactly 14,000,
+four store shares summing to 14,000.0000; UI 2 % rule -> expenses = 14,000 + 2 % of sales
+exactly; P&L compat shows the Expenses line.
+Next (M5c): shipping / pick-pack profiles, payment-fee rules (CALC-020/021/022), order
+inclusion rules (CALC-090); then expense conditions (SKU/tag) and closed periods.
+
+## 2026-12-14 — replica M5c: shipping, pick & pack and payment-fee profiles (WP-13 / WP-35; REQ-033 / REQ-034 / REQ-035)
+
+- Migration 0011_fulfilment_fee_profiles: ws.store.shipping_policy (sum | highest);
+  cost.fulfilment_profile (shipping per unit, store and optional product; pick & pack per
+  order + per item + optional first-X rate; dates, revision, soft delete, CHECKs, RLS);
+  cost.payment_fee_rule (store, payment any | prepaid | cod, mode rule | auto, platform and
+  gateway fractions, fixed fee + currency, dates, revision, soft delete, RLS).
+- Domain: calcs.mixed_order_shipping, pick_pack, payment_fee_estimate, actual_or_estimate,
+  effective_profile (product profile beats general, latest start wins); compat lines
+  Shipping costs and Pick & pack after Advertising; CM includes them; flags
+  SHIPPING_COST_MISSING / PICK_PACK_MISSING (null, never zero, status incomplete),
+  FULFILMENT_ESTIMATE, PAYMENT_FEE_ESTIMATE, PAYMENT_FEE_PENDING. Golden adapters GV-020,
+  021, 022, 023, 024, 117, 136, 137.
+- Engine: per-order estimate cells (report.add_fulfilment); a payment rule applies only to
+  orders without an actual payment fee (CALC-105); product rows allocate the new lines.
+  The P&L omits the Shipping / Pick & pack rows until a profile of that kind exists.
+- API: GET/POST /fulfilment-profiles, PATCH/DELETE /fulfilment-profiles/{id}, GET/POST
+  /payment-fee-rules, PATCH/DELETE /payment-fee-rules/{id}, PATCH
+  /stores/{id}/shipping-policy (revision 409, 422 validation, 404 foreign refs, audit).
+- Web: pages/costs/Fulfilment.tsx (SCR-033 profiles + mixed-order policy, SCR-135 payment
+  fees, % sent as fractions); P&L and flag labels.
+- Tests: 6 PostgreSQL API tests; 3 web tests incl. axe.
+Checks: backend 266 passed + 91 xfailed, coverage 91 % (costing api 94 %, profit 93-100 %);
+head 0011_fulfilment_fee_profiles, upgrade/downgrade/upgrade exit 0; ruff clean;
+check_register ok; reference_calcs 155/155; web 56 passed, build ok. Browser check (seeded
+non-demo stack, removed): UI ₹50/unit profile -> MTD Shipping costs -7,100.0000 and net
+profit down exactly 7,100; all stores switched to Highest -> -5,750.0000; UI payment rule
+left payment fees unchanged (actuals present); compat NP == CM NP (213,050.9410).
+Not covered: the payment-estimate path end to end (demo orders all carry actual fees; the
+calc is covered by golden vectors); profile editing in the UI (dated profiles replace it).
+
+## 2026-12-14 — replica M5d: order inclusion rules, RTO handling, return costs (WP-35; REQ-090 / REQ-091)
+
+- Migration 0012_order_rules_returns: ledger.order_header.tags; cost.order_inclusion_rule
+  (store or all, rule_type status | channel | tag, value, retain_costs default true,
+  treat_as_rto which forces retain_costs; unique live rule per store/type/value);
+  cost.return_cost_profile (return shipping per item, processing per package and per
+  item, dated, revisioned, soft delete) and cost.return_surcharge (country, amount +
+  currency, set at creation). RLS and grants (no DELETE).
+- Ledger: Order facts carry tags through raw (tuple serialization now handles plain
+  values); the synthetic seed tags some India COD orders RTO / COD_CANCELLED from a
+  separate generator, so every other synthetic figure is unchanged.
+- Domain: calcs.matching_rules (CALC-090), return_costs (CALC-077), rto_cost (CALC-104);
+  Components.return_costs with compat/CM "Return costs" line and RETURN_COST_MISSING
+  (null, status incomplete). Golden adapters GV-101, GV-118, GV-130 (56 vectors through
+  app code).
+- Engine: rules are evaluated in SQL at projection (read.EXCLUDED / COSTS_DROPPED / RTO):
+  excluded orders leave sales, tax, COGS, refunds, order counts and allocation weights;
+  their fees and per-order estimates stay unless no matching rule retains costs. Return
+  costs per returned order and posted day; RTO orders add the return shipping leg.
+- API: GET/POST /order-inclusion-rules (observed statuses, channels and tags for
+  suggestions; 409 RULE_EXISTS), PATCH/DELETE /order-inclusion-rules/{id}; GET/POST
+  /return-cost-profiles, PATCH/DELETE /return-cost-profiles/{id} (revision, audit).
+- Web: OrderRules screen (SCR-136) with suggestions from observed values and a kept-costs
+  toggle; return cost section on SCR-033 ("DE 150, FR 90" surcharges); labels and flags.
+- Tests: 4 PostgreSQL API tests checked against independent ledger counts; 2 web tests
+  incl. axe; M5c tests adapted to the second form on SCR-033.
+Checks: backend 273 passed + 88 xfailed, coverage 91 % (costing api 94 %, profit 94-100 %);
+an earlier full run stalled for 3.6 h (machine asleep) and 6 fixture logins failed; the
+modules passed alone and the clean rerun passed. Head 0012_order_rules_returns,
+upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok; reference_calcs 155/155;
+web 58 passed, build ok. Browser check (seeded non-demo stack, removed; India, 1 Sep -
+14 Dec): UI COD_CANCELLED tag rule -> orders 189 -> 188, payment fees unchanged; UI RTO
+rule -> 185 orders; UI ₹70/item return profile -> Return costs -1,120.0000 = 70 x (10
+returned items + 6 RTO units, both counted in the ledger); compat NP == CM NP; consolidated
+view flags RETURN_COST_MISSING for stores without a profile.
+Not built: rechannel_b2b draft-order action (needs WP-31 B2B), courier actuals (M5e).
+
+## 2026-12-14 — replica M5e: courier / 3PL actual charges (WP-35; F-D16 CONDITIONAL, REQ-092 / REQ-183)
+
+- Migration 0013_courier_actuals: ing.courier_file (raw record of each upload, allow-listed
+  columns only, sha256-unique), ing.courier_invoice (footing: balanced | unbalanced |
+  no_header_total), ing.courier_charge (spec §3.8 columns, line-hash dedup, match status /
+  method / order, revision), ledger.fulfilment_tracking (AWB per order). RLS; no DELETE.
+  Deviation: no connector_id (ing.connector CHECK admits only CON-05; see BLOCKERS).
+- Settings flag RCI_COURIER_ACTUALS (default false): routes answer 404 while off; the UI
+  shows a short note instead of the import form. Function code logistics.write added (spec
+  §RBAC v0.2) for imports and manual matches.
+- Parser (ingestion/connectors/courier/parse.py): canonical CON-32 columns only, consignee
+  and any other columns dropped at parse, Decimal amounts, row errors name the line,
+  10 MB / 50k-row limits, footing ± 1.00, match rules (AWB, reference, both, ambiguous).
+- Service: one upload per store; invoices upserted, lines deduplicated, footing recomputed;
+  matching retries every open row of the store on each import; rows matched by reference
+  teach their AWB to fulfilment_tracking so AWB-only re-bills match later.
+- Engine: matched charges on balanced (or header-less) invoices replace the shipping
+  estimate of their order (forward + COD + other) and its return estimate (return + RTO),
+  booked on the order day (CALC-105, GV-117); a courier RTO status or charge excludes the
+  sale and keeps the costs (CALC-104); unmatched cost stays in totals on the upload store's
+  invoice day (COURIER_UNMATCHED); held invoices raise COURIER_INVOICE_UNBALANCED. With no
+  profile of a kind, orders without a charge are not modelled and COURIER_PARTIAL says so
+  (found in the browser check: the stricter rule nulled net profit for any partial file).
+- API: POST /courier/imports (JSON text upload), GET /courier/charges (?match_status, open
+  queue, held invoices), PATCH /courier/charges/{id} (match by order reference, dispute,
+  ignore, reopen; revision 409), GET /courier/status. All audited.
+- Web: pages/costs/Courier.tsx on SCR-033 (import form, result summary, held invoices,
+  unmatched queue with match / ignore); flag labels.
+- Tests: 4 parser tests; 4 PostgreSQL API tests (GV-117 delta on seeded orders, courier
+  RTO, AWB learning, manual match, footing hold, duplicate file 409, PII not stored, flag
+  off 404, partial without profiles); 2 web tests incl. axe.
+Checks: backend 281 passed + 88 xfailed, coverage 91 %; head 0013_courier_actuals,
+upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok; reference_calcs 155/155;
+web 60 passed, build ok; scan_cassettes.py NOT RUN (script does not exist yet). Browser
+check (seeded non-demo stack, flag on, removed; India 1-14 Dec, ₹80/unit profile):
+UI CSV import -> 2 matched + 1 unmatched, consignee column dropped; shipping -3,440 ->
+-3,460.0000 exactly as computed (actual 300 vs 4 x 80, RTO 65 vs 80, unmatched 55);
+orders 21 -> 20 (courier RTO); return costs -65.0000; UI manual match cleared the queue and
+COURIER_UNMATCHED with shipping unchanged.
+
+## 2026-12-15 — replica M4b: Regions, Trends, Order items, compare, XLSX (WP-08 / WP-32; REQ-013 / 014 / 015 / 016 / 118)
+
+- Engine: one `grain` switch (variant | region | order) on the line, refund, fee and
+  order-count reads; cells carry a `detail` key, and fulfilment / return / courier cells
+  get the order's region or id. `products()` groups by region or order with the same
+  sales-share allocation of store-level costs, so regions and orders sum back to the P&L.
+  CALC-111 region key = ship_country-ship_region, country only, or UNKNOWN (never inferred
+  from store, currency or entity); calcs.by_region + GV-149 adapter (57 vectors via app).
+- API: GET /profit/regions, /profit/order-items (q on order ref / SKU, region, sort,
+  offset / limit, local placed_at with offset), /profit/trends (metric, months, all row,
+  CALC-045 forecast for the current month, compare previous | yoy, ratios in points);
+  /profit/pnl gains compare (compare, delta, delta_pct per line); report.compare_range.
+- Web: pages/profit/Regions.tsx (equal-tile cartogram for IN / US / GB / EU from geo.ts,
+  hatched = unavailable, coral = negative, outlined = no records; table with orders per
+  region), Trends.tsx (sparklines, heatmap, sort, forecast est., compare), OrderItems.tsx;
+  P&L compare columns; XLSX export written in the browser (web/src/xlsx.ts: stored zip +
+  CRC-32, exact numeric cells from 4-dp strings, no dependency) on products, regions,
+  trends and order items. Sparkline allow-listed in the IP test and ASSETS.md.
+- Seed: EU orders now carry the country only (the region draw stays, so other synthetic
+  figures are unchanged).
+- Tests: 4 PostgreSQL API tests (regions and orders reconcile to the total, distinct
+  orders per region, search / paging / sort, trends months and previous-period compare,
+  P&L compare); 4 page tests incl. axe; 3 XLSX writer tests.
+Checks: backend 286 passed + 87 xfailed, coverage 91 % (profit 93-100 %); head unchanged
+0013_courier_actuals (no migration); ruff clean; check_register ok; reference_calcs
+155/155; web 67 passed, build ok. Browser check (seeded non-demo stack, removed): India map
+filled for states with orders; MTD regions sum to sales 699,687.3110 and net profit
+221,672.9810 exactly; EU rows country-only; trends over 13 months with the December
+forecast 699,687.311 x 31 / 15 = 1,446,020.4427; order items newest first in store time;
+XLSX download is a valid workbook (PK header, sheet rows). Fixed during the check: default
+map order and tile size; region "View orders" accessible name.
+Not built: Order-detail drawer, saved views, server-side exports of all pages (the browser
+exports the loaded page / table).
+
+## 2026-12-15 — replica M6a: customer economics (WP-14; REQ-052, 053, 055, 100, 101, 171, 172)
+
+- M6 split: M6a customers (this), M6b inventory (WP-15), M6c exceptions & Money Back
+  (WP-16 / WP-17).
+- Migration 0014_customer_replenishment: schema cust; cust.replenishment_cycle (product,
+  cycle_days, grace_days, revision, soft delete, RLS). Everything else is computed on read.
+- Domain app/customers/domain/ltv.py: buyer = (market, hashed customer id) (GV-036),
+  CALC-033 maturity (GV-035), CALC-035 repeat label never "subscription" without a contract
+  source (GV-037), CALC-034 CAC (GV-061), CALC-036 payback incl. ZERO_CAC (GV-062/065/071),
+  CALC-106 due date and repurchase rate (GV-119), CALC-084 window set (GV-124), cohorts.
+  66 golden vectors now run through app code (harness: repurchase_rate compared at 4 dp).
+- Service: order facts from the profit engine at order grain (net sales ex tax,
+  contribution before ads, net profit incl. allocations; per-line profit by sales share),
+  so customer figures reconcile with Order items / the P&L; report.context() moved from the
+  profit routes into the profit service for reuse.
+- API /customers: ltv (window current | 3..48 months, product windows 3/6/12/24 or
+  12/24/36/48, pseudonymous buyers, history-incomplete flag, unknown-buyer count), cohorts
+  (retention | cumulative sales | contribution per buyer, IMMATURE months), repeat (by
+  brand; subscriptions label REPEAT_ORDERS), replenishment (due list sorted by closeness to
+  today, repurchase rate), replenishment-cycles CRUD (costing.write, revision, audit).
+- Web: pages/customers/Customers.tsx (SCR-050 / 051 / 052 / 132) with CSV / XLSX exports.
+- Tests: 4 PostgreSQL API tests checked against independent SQL counts (customers, new
+  customers, repurchase rate, cohort sizes, repeat buyers, due-list size) and Order items
+  (LTV net sales per order date); 4 page tests incl. axe.
+Checks: backend 299 passed + 78 xfailed, coverage 92 % (customers 97-100 %); head
+0014_customer_replenishment, upgrade/downgrade/upgrade exit 0; ruff clean; check_register
+ok; reference_calcs 155/155; web 71 passed, build ok. Browser check (seeded year of data,
+removed): LTV MTD 67 customers / 7 new; ~350 ms per customers request over 12 months;
+13 cohorts covering all 768 buyers, month-0 retention 100 %; UI-added 30-day carbon
+cartridge cycle -> 573 purchases fallen due, 54 repurchased (9.4 %); the due list now opens
+with buyers due today instead of long-lapsed ones (fixed during the check).
+Not built: manual acquisition-spend overrides per cohort, subscription contracts (F-F04
+CONDITIONAL, needs an app of record, DISC-13), contact actions (no PII is held).
+
+## 2026-12-15 — replica M6b: inventory planner, purchase orders, reconciliation (WP-15; REQ-056..062, 086, 102, 103)
+
+- Migration 0015_inventory: schema inv; warehouse, fulfilment_source (store -> warehouse),
+  location_map (CALC-092 shared pools), stock_snapshot (daily count per warehouse and
+  product), stock_movement (received / removed / signed adjust), supplier, product_setting
+  (lead-time components, target, safety, growth, season, 5 velocity weights, MOQ, carton,
+  pipeline basis), purchase_order + lines (shipped / received qty, cost_batch link). RLS.
+- Domain app/inventory/domain/planner.py: CALC-037 weighted OOS-adjusted velocity, 038 days
+  of cover, 039 reorder (ROUND_CEILING to carton / MOQ), 040 reconciliation, 062 days until
+  next order (compat and pipeline basis), 063 stock value / potential, 064 funds needed and
+  at risk, 065 missed profit, 086 landed cost, 089 profit forecast, 092 pooled units.
+  14 golden vectors added (80 run through app code).
+- Service: planner per warehouse x product (sales units from the ledger via fulfilment
+  sources, price and profit per unit from the profit engine over 30 days, COGS from the
+  latest batch with FX); reconciliation with ledger shipments; costing.service.batches
+  creates landed-cost batches on PO close; report.fx_table() for other contexts.
+- Demo seed app/inventory/service/demo.py (also run by scripts/seed_demo_ledger.py):
+  4 warehouses, location map, a year of daily counts derived from the seeded sales,
+  replenishment receipts, a late-reordered UK candle (stock-outs) and a 3-unit factory loss.
+- API /inventory: planner, history (reconciliation + daily series), warehouses, product
+  settings GET / PUT (revision), suppliers CRUD, purchase orders create / transitions /
+  receive / close (inventory.write, workspace-local dates, audit), shipments.
+- Web: pages/inventory/Inventory.tsx (SCR-060 / 061 / 062 / 063 / 064 / 137); send() allows
+  PUT; PO buttons carry explicit accessible names.
+- Tests: 6 PostgreSQL API tests (planner vs snapshots / pipeline / carton, reconciliation
+  balanced except the seeded loss, full PO lifecycle -> 440 / 840 landed batches, inbound
+  %, settings validation and revision, first-count regression); 4 page tests incl. axe.
+Checks: backend 319 passed + 64 xfailed, coverage 92 % (inventory 89-100 %); head
+0015_inventory, upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok;
+reference_calcs 155/155; web 75 passed, build ok. Browser check (seeded year, removed):
+planner totals stock value 8,27,520, funds needed 16,15,600, 7 to reorder now; UI receive
+of 40 + close on PO-SYNTH-002 -> 120/120 and a 200.0000 INR landed batch (180 + 2,400 / 120).
+Bug found and fixed in the check: a period starting before any stock count used an
+opening of 0 (every row showed the initial stock as shrinkage); now it starts from the
+first count in the period (regression test added). After the fix 14 of 16 rows balance;
+the factory loss (-3, seeded) and the UK candle receipt recorded today but not yet in the
+3PL count (-40, timing) remain, as expected.
+Not built: SCR-065 sourcing scan, F-G06 prep centre, F-G11 Walmart WFS (R2), stock age
+(needs lots), real stock import (M9).
+
+## 2026-12-15 — replica M6c: alerts engine and Money Back (WP-16 / WP-17; REQ-064..067, 069, 070, 104)
+
+- Migration 0016_moneyback_alerts: schemas mb and alert; mb.reimbursement_candidate
+  (stable source_key, counterparty, claimable, deadline, estimate + currency, status),
+  mb.claim (case reference, policy version, evidence and appeal notes, deadline, status
+  filed / appealed / partial / realized / rejected / withdrawn), mb.claim_credit (no
+  UPDATE grant), alert.alert_rule (priority, params, dedup TTL, escalation, channels,
+  recipients, exclusions), alert.alert (unique open dedup hash). RLS.
+- Domain: moneyback/domain/claims.py CALC-044 realization, 068 gap, 069 fee overcharge,
+  070 refund without return (45..105 days), 071 lost / damaged at COGS; alerts/domain/
+  engine.py rule catalogue, CALC-043 dedup hash and TTL, escalation. 6 golden vectors added
+  (86 through app code; harness compares `rate` at 4 dp).
+- Money Back scan (POST /moneyback/scan): warehouse losses and damaged units over the
+  60-day window from the inventory reconciliation (own factory = internal write-off,
+  not claimable), refunds with the return still pending, courier lines billed above
+  1.10 x declared weight. Upserts by source key; claimed / ignored candidates freeze;
+  expired past deadline. Synthetic seed: a quarter of refunds now wait for the return
+  (separate random stream). API: candidates by group, ignore, file claim (manual record),
+  claims list with totals, status changes (appeal only after rejection), credits.
+- Alerts (POST /alerts/run, GET /alerts, resolve, resolve-all, GET / PATCH /alert-rules):
+  OOS_SOON, REORDER_DUE, SHIPMENT_DEVIATION, COGS_MISSING, UNCLASSIFIED_FEE,
+  AD_SPEND_MISSING, AD_SPEND_SPIKE (spend only), SOURCE_STALE, COURIER_UNMATCHED; dedup
+  within the rule TTL (also against recently resolved alerts); conditions that clear
+  resolve automatically; exclusions per rule; e-mail recorded as not configured.
+- Web: pages/exceptions/Exceptions.tsx (SCR-076 alerts with auto-run, SCR-077 routing,
+  SCR-070 / 071 / 072 candidates with claim form, SCR-073 claims with credits / appeal).
+- Tests: 4 PostgreSQL API tests (scan vs SQL window count and amounts, internal write-off,
+  idempotent scan, claim lifecycle 40 % -> realized with appeal, ignore not reopened,
+  alerts dedup / resolve / TTL / auto-clear via exclusion, rule validation; "today" pinned
+  to the seed); 5 page tests incl. axe.
+Checks: backend 329 passed + 58 xfailed, coverage 92 % (alerts / Money Back 89-100 %); head
+0016_moneyback_alerts, upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok;
+reference_calcs 155/155; web 80 passed, build ok. Browser check (seeded year, removed):
+opening Exceptions ran the checks (14 inventory alerts, 7 major); the returns scan found 1
+refund without return, matching the database count for the 45..105-day window; UI claim
+($20.33) and a $8.13 credit -> partial, 40.0 %, $12.20 open.
+Bug found by the tests: the refund scan filtered with the database clock instead of the
+scan day (fixed: local refund day between today-105 and today).
+Not built: Amazon FBA candidates and fee changes (CON-01), evidence packs / files, e-mail
+sender, scheduled runs (worker, M9), F-H11 low-inventory-level fee alert (FBA). Credits are
+tracked on claims, not booked into the P&L.
+
+## 2026-12-15 — replica M7: reports, schedules, cashflow, accounting export (WP-11 / WP-25; REQ-150..154)
+
+- Migration 0017_reporting: schema rep; rep.report_schedule (daily / weekly / monthly at an
+  hour in the workspace timezone, csv / xlsx / json / bundle, destination signed_link or
+  email, link token stored as SHA-256 only with a 30-day expiry, soft delete), rep.export
+  (content <= 20 MB, sha256, 30-day expiry), rep.cash_entry (opening / investment / loan /
+  dividend / other in / out), rep.gl_account_map. RLS; a link_lookup SELECT policy lets the
+  unauthenticated shared-link path resolve one schedule by token hash.
+- Domain reporting/domain/finance.py: CALC-027 settlement bridge, cash step, CALC-073
+  forecast (mean of the last 3 complete months); golden adapters for GV-034 and GV-098
+  (88 vectors through app code).
+- Services: files.py renders CSV (UTF-8 BOM), JSON, XLSX (stdlib zip, no new dependency)
+  and a Claude-ready ZIP (data.csv, schema.json with conventions, README.md); catalogue.py
+  10 reports built from the profit, customers, inventory and costing services;
+  cashflow.py monthly cash (payouts estimated from CM net sales and channel fees until
+  payouts are imported, operating costs, POs at order date, manual entries) and a
+  balanced journal per month and store against a clearing account (tax credited to
+  output tax payable; missing COGS / FX -> "Unavailable" row, never zero).
+- API: GET /reports, GET /reports/{code}/export (streams; works read only), POST
+  /reports/{code}/run, GET /exports, GET /exports/{id}, GET /exports/shared/{token} (no
+  session, audited), /report-schedules CRUD + renew-link + run-due, GET /finance/cashflow,
+  POST / DELETE /finance/cashflow/entries, GET / PUT /finance/accounts, GET
+  /finance/accounting-export (CSV only). Permissions: profit.read, reports.schedule,
+  costing.write. All writes audited with revision checks.
+- Web: pages/reports/Reports.tsx (SCR-110 export + history, SCR-111 schedules with
+  one-time link, SCR-112 cashflow + entries, SCR-113 journal + account mapping); the
+  shared filter row now also shows on SCR-112 / SCR-113.
+Checks: backend 336 passed + 56 xfailed, coverage 93 % (reporting 93-100 %); head
+0017_reporting, upgrade/downgrade/upgrade exit 0, one head; ruff clean; check_register ok;
+reference_calcs 155/155; web 86 passed (15 files), build ok. A first full backend run in
+this session reported 4 errors that were not captured; the rerun was clean (not
+reproduced). Browser check (seeded year, removed afterwards): XLSX export stored and
+downloaded; weekly schedule with private link, forced due, run-due -> the link served a
+valid XLSX with no session (no-store), bad token 404; cashflow over all dates with a
+forecast, an opening entry carried forward; 36 journal entries all balanced (first four
+months unavailable: seed has no COGS there); account rename appeared in the journal.
+Fixed during the check: panel padding, narrow link / account inputs, missing period
+filter on cashflow and the accounting export.
+Not built: e-mail delivery (no sender), background schedule runs (worker, M9), QBO / Tally
+formats (DISC-23), real payouts and the settlement bridge screen (M9), SCR-114 diagnostics,
+SCR-116 help, SCR-117 PWA, SCR-118 explain, account settings tabs.

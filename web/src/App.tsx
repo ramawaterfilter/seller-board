@@ -4,7 +4,21 @@ import { api, ApiError, type Grant, type Identity } from './api';
 import { Brand, EmptyState, ErrorNotice, ThemeButton } from './components/ui';
 import type { ScreenId } from './routes';
 import { Login } from './pages/Login';
-import { Dashboard } from './pages/Dashboard';
+import { Overview } from './pages/profit/Overview';
+import { PnL } from './pages/profit/PnL';
+import { Chart } from './pages/profit/Chart';
+import { AlertRouting, Alerts, Claims, MoneyBack } from './pages/exceptions/Exceptions';
+import { AccountingExport, Cashflow, ReportsCatalogue, Schedules } from './pages/reports/Reports';
+import { Inbound, InventoryPlanner, ProductSettings, PurchaseOrders, StockHistory, Suppliers } from './pages/inventory/Inventory';
+import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages/customers/Customers';
+import { OrderItems } from './pages/profit/OrderItems';
+import { Regions } from './pages/profit/Regions';
+import { Trends } from './pages/profit/Trends';
+import { Products } from './pages/costs/Products';
+import { CogsBatches } from './pages/costs/CogsBatches';
+import { FeeMapping } from './pages/costs/FeeMapping';
+import { Expenses } from './pages/costs/Expenses';
+import { OrderRules, PaymentFees, ShippingProfiles } from './pages/costs/Fulfilment';
 import { Channels } from './pages/Channels';
 import { Users } from './pages/Users';
 import { AccountSettings } from './pages/AccountSettings';
@@ -123,6 +137,10 @@ export function App() {
   const canManageUsers = preview || (grants?.some(g => ['*', 'users.manage'].includes(g.function_code) && g.product_scope === '*') ?? false);
   const canReadProfit = preview || grants?.some(g => g.function_code === 'profit.read');
   const common = { workspace, csrf: identity?.csrf_token ?? '', grants: grants ?? [], preview, onSessionExpired: expireSession };
+  const demo = identity?.workspaces?.find(w => w.id === workspace)?.demo_mode ?? false;
+  const has = (...codes: string[]) => preview || (grants ?? []).some(g => ['*', ...codes].includes(g.function_code) && g.product_scope === '*');
+  const openBatches = (id: string) => navigate(pathFor('SCR-021', { id }) + filterQuery(filter));
+  const openSettings = (id: string) => navigate(pathFor('SCR-137', { id }) + filterQuery(filter));
 
   function page() {
     if (location.path === '/settings') return <MyAccess identity={identity} workspace={workspace} grants={grants ?? []}
@@ -131,8 +149,100 @@ export function App() {
     switch (screen) {
       case 'SCR-120':
       case 'SCR-010':
-        return canReadProfit ? <Dashboard />
-          : <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
+      case 'SCR-013':
+      case 'SCR-012':
+      case 'SCR-014':
+      case 'SCR-015':
+      case 'SCR-017':
+      case 'SCR-090': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
+        const profit = { workspace, preview, onSessionExpired: expireSession };
+        if (screen === 'SCR-013') return <PnL key={workspace} {...profit} />;
+        if (screen === 'SCR-012') return <Chart key={workspace} {...profit} />;
+        if (screen === 'SCR-014') return <Regions key={workspace} {...profit} />;
+        if (screen === 'SCR-015') return <Trends key={workspace} {...profit} />;
+        if (screen === 'SCR-017') return <OrderItems key={workspace} {...profit} />;
+        return <Overview key={workspace} {...profit} lockedChannel={screen === 'SCR-090' ? match?.params.channel : undefined} />;
+      }
+      case 'SCR-020':
+      case 'SCR-021':
+      case 'SCR-030':
+      case 'SCR-031':
+      case 'SCR-032':
+      case 'SCR-033':
+      case 'SCR-135':
+      case 'SCR-136': {
+        if (!has('costing.read', 'costing.write')) return <EmptyState title="Costing access not assigned" detail="Your workspace does not include costing.read permission. Ask your administrator for access." />;
+        const costs = { workspace, csrf: common.csrf, preview, onSessionExpired: expireSession,
+          readOnly: preview || demo || !has('costing.write') };
+        if (screen === 'SCR-020') return <Products key={workspace} {...costs} onOpenBatches={openBatches} />;
+        if (screen === 'SCR-021') return <CogsBatches key={`${workspace}:${match?.params.id}`} {...costs}
+          variantId={match?.params.id ?? 'all'} onOpenBatches={openBatches} />;
+        if (screen === 'SCR-030' || screen === 'SCR-031') return <Expenses key={`${workspace}:${screen}`} {...costs}
+          kind={screen === 'SCR-030' ? 'indirect' : 'variable'} />;
+        if (screen === 'SCR-033') return <ShippingProfiles key={workspace} {...costs} />;
+        if (screen === 'SCR-135') return <PaymentFees key={workspace} {...costs} />;
+        if (screen === 'SCR-136') return <OrderRules key={workspace} {...costs} />;
+        return <FeeMapping key={workspace} {...costs} />;
+      }
+      case 'SCR-050':
+      case 'SCR-051':
+      case 'SCR-052':
+      case 'SCR-132': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Customer economics need profit.read permission. Ask your administrator for access." />;
+        const cust = { workspace, preview, onSessionExpired: expireSession };
+        if (screen === 'SCR-051') return <Cohorts key={workspace} {...cust} />;
+        if (screen === 'SCR-052') return <RepeatCustomers key={workspace} {...cust} />;
+        if (screen === 'SCR-132') return <ReplenishmentDue key={workspace} {...cust} csrf={common.csrf}
+          readOnly={preview || demo || !has('costing.write')} />;
+        return <LtvOverview key={workspace} {...cust} />;
+      }
+      case 'SCR-060':
+      case 'SCR-061':
+      case 'SCR-062':
+      case 'SCR-063':
+      case 'SCR-064':
+      case 'SCR-137': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Inventory needs profit.read permission. Ask your administrator for access." />;
+        const inv = { workspace, preview, onSessionExpired: expireSession };
+        const write = { ...inv, csrf: common.csrf, readOnly: preview || demo || !has('inventory.write') };
+        if (screen === 'SCR-061') return <PurchaseOrders key={workspace} {...write} />;
+        if (screen === 'SCR-062') return <Suppliers key={workspace} {...write} />;
+        if (screen === 'SCR-063') return <Inbound key={workspace} {...inv} />;
+        if (screen === 'SCR-064') return <StockHistory key={workspace} {...inv} />;
+        if (screen === 'SCR-137') return <ProductSettings key={`${workspace}:${match?.params.id}`} {...write}
+          variantId={match?.params.id ?? ''} />;
+        return <InventoryPlanner key={workspace} {...inv} onOpenSettings={openSettings} />;
+      }
+      case 'SCR-076':
+      case 'SCR-077':
+      case 'SCR-070':
+      case 'SCR-071':
+      case 'SCR-072':
+      case 'SCR-073': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Exceptions need profit.read permission. Ask your administrator for access." />;
+        const base = { workspace, preview, onSessionExpired: expireSession, csrf: common.csrf };
+        const alertsRO = preview || demo || !has('alerts.manage');
+        const mbRO = preview || demo || !has('moneyback.write');
+        if (screen === 'SCR-076') return <Alerts key={workspace} {...base} readOnly={alertsRO} />;
+        if (screen === 'SCR-077') return <AlertRouting key={workspace} {...base} readOnly={alertsRO} />;
+        if (screen === 'SCR-073') return <Claims key={workspace} {...base} readOnly={mbRO} />;
+        const group = screen === 'SCR-070' ? 'lost-damaged' : screen === 'SCR-071' ? 'returns' : 'fee-changes';
+        return <MoneyBack key={`${workspace}:${screen}`} {...base} readOnly={mbRO} group={group} />;
+      }
+      case 'SCR-110':
+      case 'SCR-111':
+      case 'SCR-112':
+      case 'SCR-113': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Reports need profit.read permission. Ask your administrator for access." />;
+        const base = { workspace, preview, onSessionExpired: expireSession, csrf: common.csrf };
+        const reportsRO = preview || demo || !has('reports.schedule');
+        const financeRO = preview || demo || !has('costing.write');
+        if (screen === 'SCR-111') return <Schedules key={workspace} {...base} readOnly={reportsRO} />;
+        if (screen === 'SCR-112') return <Cashflow key={workspace} {...base} readOnly={financeRO} />;
+        if (screen === 'SCR-113') return <AccountingExport key={workspace} {...base} readOnly={financeRO} />;
+        return <ReportsCatalogue key={workspace} {...base} readOnly={reportsRO} />;
+      }
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;
       case 'SCR-115': return <Users key={workspace} {...common} />;

@@ -5,6 +5,7 @@ or presentation); a zero or missing denominator gives None, never 0 or an except
 aggregate ratios are ratios of sums; missing inputs propagate as None.
 """
 
+import calendar
 from collections.abc import Iterable, Sequence
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal
@@ -208,3 +209,145 @@ def cogs_pct(net_sales_item: Decimal, pct: Decimal) -> Decimal:
 def freshness(age_hours: Decimal, max_age_hours: Decimal) -> str:
     """CALC-013 / GV-046: a source older than its window is STALE; values are kept, never 0."""
     return "STALE" if age_hours > max_age_hours else "FRESH"
+
+
+def amortize(fee: Decimal, days_in_month: int, day_count: int) -> Decimal:
+    """CALC-024 / GV-026: a monthly amount spread evenly over the days of its month."""
+    return fee / days_in_month * day_count
+
+
+def recognized_on(
+    frequency: str, amount: Decimal, starts_on: date, ends_on: date | None, day: date
+) -> Decimal:
+    """CALC-024 recognition schedule: the part of an indirect expense booked on `day`."""
+    if day < starts_on or (ends_on is not None and day > ends_on):
+        return ZERO
+    month_days = calendar.monthrange(day.year, day.month)[1]
+    if frequency == "one_time":
+        return amount if day == starts_on else ZERO
+    if frequency == "daily":
+        return amount
+    if frequency == "weekly":
+        return amount if (day - starts_on).days % 7 == 0 else ZERO
+    if frequency == "monthly":
+        return amount if day.day == min(starts_on.day, month_days) else ZERO
+    if frequency == "monthly_amortized":
+        return amortize(amount, month_days, 1)
+    raise ValueError(f"unknown frequency {frequency}")
+
+
+def variable_expense(
+    basis: str,
+    *,
+    rate: Decimal | None,
+    amount: Decimal | None,
+    sales: Decimal,
+    orders: int,
+    units: int,
+    ad_spend: Decimal,
+) -> Decimal:
+    """CALC-091 variable expense bases (costs positive)."""
+    if basis == "pct_of_sales":
+        return sales * rate
+    if basis == "pct_ad_spend":
+        return ad_spend * rate
+    if basis == "per_order":
+        return amount * orders
+    if basis == "per_unit":
+        return amount * units
+    raise ValueError(f"unknown basis {basis}")
+
+
+def mixed_order_shipping(item_costs: Sequence[Decimal], policy: str) -> Decimal:
+    """CALC-020 (GV-022/023): a multi-product order costs the sum or the highest item."""
+    if not item_costs:
+        return ZERO
+    return max(item_costs) if policy == "highest" else sum(item_costs, ZERO)
+
+
+def pick_pack(
+    per_order: Decimal,
+    per_item: Decimal,
+    items: int,
+    first_x: int | None = None,
+    first_x_rate: Decimal | None = None,
+) -> Decimal:
+    """CALC-021 (GV-024): per order + per item, with a different rate for the first X items."""
+    if first_x is None or first_x_rate is None:
+        return per_order + per_item * items
+    first = min(items, first_x)
+    return per_order + first_x_rate * first + per_item * (items - first)
+
+
+def payment_fee_estimate(
+    amount: Decimal, platform_pct: Decimal, gateway_pct: Decimal, fixed: Decimal
+) -> Decimal:
+    """CALC-022 (GV-020/021/136): (platform % + gateway %) x captured amount + fixed fee."""
+    return (platform_pct + gateway_pct) * amount + fixed
+
+
+def actual_or_estimate(actual: Decimal | None, estimate: Decimal | None):
+    """CALC-022 / CALC-105: an actual replaces its estimate, never both (rule 15)."""
+    return (actual, "actual") if actual is not None else (estimate, "estimate")
+
+
+def effective_profile(profiles: Sequence[dict], day: date, variant=None) -> dict | None:
+    """CALC-020 precedence (GV-137): a product-specific profile beats any general one; within
+    the same specificity the latest start on or before `day` wins."""
+    live = [
+        p
+        for p in profiles
+        if p["starts_on"] <= day and (p.get("ends_on") is None or p["ends_on"] >= day)
+    ]
+    specific = [p for p in live if variant is not None and p.get("variant_id") == variant]
+    general = [p for p in live if p.get("variant_id") is None]
+    for group in (specific, general):
+        if group:
+            return max(group, key=lambda p: p["starts_on"])
+    return None
+
+
+def matching_rules(order: dict, rules: Sequence[dict]) -> list[dict]:
+    """CALC-090 (GV-130): inclusion rules that exclude this order, by status, sales channel
+    or tag; an empty list means the order is included. The SQL projection in
+    profit.repo.read mirrors this predicate."""
+    channel = order.get("sales_channel_detail") or order.get("channel")
+    return [
+        r
+        for r in rules
+        if (r["rule_type"] == "status" and r["value"] == order.get("status"))
+        or (r["rule_type"] == "channel" and r["value"] == channel)
+        or (r["rule_type"] == "tag" and r["value"] in (order.get("tags") or ()))
+    ]
+
+
+def return_costs(
+    items: int,
+    packages: int,
+    ship_per_item: Decimal,
+    proc_per_package: Decimal,
+    proc_per_item: Decimal,
+    surcharge: Decimal,
+) -> dict[str, Decimal]:
+    """CALC-077 (GV-101): return shipping per item, processing per package and per item,
+    plus the destination-country surcharge (once per returned order)."""
+    return {
+        "return_shipping": ship_per_item * items,
+        "return_processing": proc_per_package * packages + proc_per_item * items,
+        "surcharge": surcharge,
+    }
+
+
+def rto_cost(forward: Decimal, return_leg: Decimal, cod_fee: Decimal, damage: Decimal) -> Decimal:
+    """CALC-104 (GV-118): an RTO order's sale is excluded but forward + return + COD fee +
+    return damage are retained as costs."""
+    return forward + return_leg + cod_fee + damage
+
+
+def by_region(rows: Iterable[tuple[str, Decimal]]) -> dict[str, Decimal]:
+    """CALC-111 (GV-149): amounts summed per region key; UNKNOWN stays its own region and is
+    never spread over known ones."""
+    out: dict[str, Decimal] = {}
+    for key, amount in rows:
+        out[key] = out.get(key, ZERO) + amount
+    return out

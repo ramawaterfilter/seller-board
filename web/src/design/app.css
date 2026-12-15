@@ -392,3 +392,71 @@ th { background: var(--table-head); color: var(--muted); }
   .kpi-grid { grid-template-columns: 1fr 1fr; }
   .page-title h1 { font-size: 24px; }
 }
+
+/* Replica M4 profit screens (overview tiles, product table, P&L, chart). Tokens only. */
+.scope-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 14px; }
+.flag-row { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.flag-row .outline-badge { font-size: 10px; padding: 2px 6px; }
+.positive-figure { color: var(--success); }
+.tiles-panel { margin-bottom: 22px; padding-bottom: 14px; }
+.tiles-panel .tile-grid { padding: 0 16px; margin-bottom: 0; }
+.tile-heading h3 { font-size: 14px; color: var(--tile-text); }
+.tile-sales strong { font-size: 22px; }
+.metric-row { flex-direction: row; justify-content: space-between; align-items: baseline; padding: 7px 0; }
+.metric-row > span { font-size: 12px; }
+.metric-row strong { font-size: 13px; font-weight: 600; }
+.tile-actions { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 15px 14px; }
+.tile-actions .tile-more { width: auto; border: 0; padding: 0; }
+.tile-actions .secondary-button { font-size: 12px; min-height: 44px; }
+.popover-pnl { grid-template-columns: 1fr auto; gap: 8px 16px; margin: 0; font-size: 12px; }
+.column-list { display: grid; gap: 6px; }
+.row-title { font-weight: 600; font-size: 12px; }
+.block { display: block; }
+.data-table th[scope="row"] { background: none; font-weight: 400; white-space: normal; }
+.inline-check { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.inline-check input { min-height: auto; }
+.pnl-table .total-row th, .pnl-table .total-row td { font-weight: 700; border-top: 2px solid var(--border-strong); }
+.strong-cell { font-weight: 600; }
+.chart-panel { padding: 16px; }
+.chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; margin-bottom: 8px; }
+.legend-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.sales-swatch { background: var(--chart-1); }
+.profit-swatch { background: var(--chart-2); }
+.chart-svg { width: 100%; height: auto; margin-bottom: 12px; }
+.chart-axis { stroke: var(--border-strong); stroke-width: 1; }
+.chart-bar { fill: var(--chart-1); opacity: .75; }
+.chart-line { stroke: var(--chart-2); stroke-width: 2.5; }
+@media (max-width: 600px) {
+  .tile-actions { padding: 8px 12px 12px; }
+  .metric-row { grid-column: 1 / -1; }
+}
+td.numeric, th.numeric { white-space: nowrap; }
+.data-table .table-toolbar { flex-wrap: wrap; }
+.data-table .table-toolbar .search-field { flex: 1 1 200px; max-width: 320px; }
+.data-table .table-toolbar .panel-title { white-space: nowrap; }
+.table-toolbar .tile-more { width: auto; border: 0; padding: 0; }
+
+/* Replica M5a costing screens. Tokens only. */
+.pick-list { list-style: none; margin: 0; padding: 0 16px 16px; display: flex; flex-wrap: wrap; gap: 8px; }
+.batch-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 16px; margin-bottom: 16px; }
+.batch-form .panel-title { flex-basis: 100%; }
+.batch-form .tiny { flex-basis: 100%; }
+.inline-form { padding: 4px 0; margin: 0; }
+.wide-field { flex: 1 1 220px; }
+.wide-field input { width: 100%; }
+.danger-button { color: var(--danger); border-color: var(--danger); }
+
+/* M4b: regional tile cartogram (SCR-014) and trend sparklines (SCR-015). */
+.geo-grid { display: grid; gap: 4px; margin: 0.75rem 0; overflow-x: auto; }
+.geo-tile { width: 3rem; height: 3rem; padding: 0; border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); font: inherit; font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+.geo-tile[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.geo-empty { background: transparent; color: var(--muted); border-style: dashed; cursor: default; }
+.heat-null { background: repeating-linear-gradient(45deg, var(--surface), var(--surface) 4px, var(--border) 4px, var(--border) 6px); }
+.heat-neg-1 { background: color-mix(in srgb, var(--chart-5) 18%, var(--surface)); }
+.heat-neg-2 { background: color-mix(in srgb, var(--chart-5) 34%, var(--surface)); }
+.heat-neg-3 { background: color-mix(in srgb, var(--chart-5) 52%, var(--surface)); }
+.heat-neg-4 { background: color-mix(in srgb, var(--chart-5) 72%, var(--surface)); }
+.trend-table th[scope="row"] { min-width: 12rem; }
+.sparkline { width: 6.5rem; height: 1.5rem; color: var(--accent); display: block; }
+.inline-qty { width: 4.5rem; margin-left: 0.5rem; }

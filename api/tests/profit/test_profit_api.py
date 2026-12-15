@@ -252,3 +252,109 @@ def test_errors_use_the_envelope(api):
     client.cookies.clear()
     anon = client.get("/api/v1/profit/summary", headers={"X-Workspace-Id": str(api["workspace"])})
     assert anon.status_code == 401 and "trace_id" in anon.json()["error"]
+
+
+def _total_of(rows, key):
+    return sum((amount(r["metrics"][key]) for r in rows if r["metrics"][key]), Decimal(0))
+
+
+@pytest.mark.req("REQ-015")
+def test_regions_reconcile_to_the_total(api):
+    """SCR-014 / CALC-111: ship-to regions plus the unallocated remainder sum back to the
+    P&L, and distinct orders per region add up to the order count (GV-149 in golden)."""
+    total = _get(api, "finance", "summary", currency="INR", **WINDOW)["metrics"]
+    body = _get(api, "finance", "regions", currency="INR", **WINDOW)
+    keys = {r["key"] for r in body["items"]}
+    assert {"IN-KA", "GB-ENG", "US-CA"} <= keys and all(
+        r["detail"] != "unknown" for r in body["items"]
+    )
+    assert next(r for r in body["items"] if r["key"] == "IN-KA")["country"] == "IN"
+    assert sum(r["orders"] for r in body["items"]) == total["orders"]
+    rest = [{"metrics": body["unallocated"]}] if body["unallocated"] else []
+    for key in ("sales", "net_profit"):
+        summed = _total_of(body["items"] + rest, key)
+        assert abs(summed - amount(total[key])) <= Decimal("0.0001") * (len(body["items"]) + 1)
+    assert body["totals"]["net_profit"] == total["net_profit"]
+
+
+@pytest.mark.req("REQ-016")
+def test_order_items_sum_to_the_total_search_and_paging(api):
+    total = _get(api, "finance", "summary", currency="INR", **WINDOW)["metrics"]
+    first = _get(api, "finance", "order-items", currency="INR", limit=200, **WINDOW)
+    rows, offset = list(first["items"]), 200
+    while offset < first["total"]:
+        rows += _get(
+            api, "finance", "order-items", currency="INR", limit=200, offset=offset, **WINDOW
+        )["items"]
+        offset += 200
+    assert len(rows) == first["total"] >= total["orders"]
+    rest = [{"metrics": first["unallocated"]}] if first["unallocated"] else []
+    summed = _total_of(rows + rest, "net_profit")
+    assert abs(summed - amount(total["net_profit"])) <= Decimal("0.0001") * (len(rows) + 1)
+    dated = [r["placed_at"] for r in rows if r["placed_at"]]
+    instants = [datetime.fromisoformat(d) for d in dated]  # ISO 8601 with the store offset
+    assert all(i.tzinfo for i in instants) and instants == sorted(instants, reverse=True)
+    one = rows[0]
+    found = _get(
+        api, "finance", "order-items", currency="INR", q=one["order_ref"].lower(), **WINDOW
+    )
+    assert [r["order_id"] for r in found["items"]] == [one["order_id"]]
+    assert one["skus"] and one["refund_state"] in ("none", "partial", "full")
+    by_sales = _get(api, "finance", "order-items", currency="INR", sort="sales", limit=5, **WINDOW)
+    sales = [amount(r["metrics"]["sales"]) for r in by_sales["items"]]
+    assert sales == sorted(sales, reverse=True)
+
+
+@pytest.mark.req("REQ-014")
+@pytest.mark.req("REQ-118")
+def test_trends_months_totals_and_previous_period(api):
+    window = {"period": "custom", "from": "2026-09-01", "to": "2026-10-20"}
+    total = _get(api, "finance", "summary", currency="INR", **window)["metrics"]
+    body = _get(
+        api, "finance", "trends", currency="INR", metric="sales", compare="previous", **window
+    )
+    assert body["months"] == ["2026-09", "2026-10"] and body["forecast_month"] is None
+    everything = body["rows"][0]
+    assert everything["key"] == "all" and everything["total"] == total["sales"]
+    assert sum(amount(v) for v in everything["values"]) == amount(total["sales"])
+    assert {r["sku"] for r in body["rows"][1:] if r["sku"]} >= {"SKU-GF-17L", "SKU-GF-22L"}
+    assert body["compare"] == {"mode": "previous", "from": "2026-07-13", "to": "2026-08-31"}
+    before = _get(
+        api,
+        "finance",
+        "summary",
+        currency="INR",
+        period="custom",
+        **{"from": "2026-07-13", "to": "2026-08-31"},
+    )["metrics"]["sales"]
+    assert everything["compare"] == before
+    assert amount(everything["delta"]) == amount(total["sales"]) - amount(before)
+    margin = _get(
+        api, "finance", "trends", currency="INR", metric="gp_margin", compare="previous", **window
+    )["rows"][0]
+    assert margin["delta_pct"] is None  # ratios compare in percentage points only
+    bad = api["client"].get(
+        "/api/v1/profit/trends",
+        params={"metric": "nope"},
+        headers={"X-Workspace-Id": str(api["workspace"])},
+    )
+    assert bad.status_code in (401, 422)
+
+
+@pytest.mark.req("REQ-013")
+def test_pnl_compare_with_previous_period(api):
+    body = _get(api, "finance", "pnl", currency="INR", compare="previous", **WINDOW)
+    assert body["compare"]["mode"] == "previous"
+    prior = _get(
+        api,
+        "finance",
+        "pnl",
+        currency="INR",
+        period="custom",
+        **{"from": body["compare"]["from"], "to": body["compare"]["to"]},
+    )
+    before = {r["line"]: r["total"] for r in prior["rows"]}
+    for r in body["rows"]:
+        if r["line"] in before and r["total"] and before[r["line"]]:
+            assert r["compare"] == before[r["line"]]
+            assert amount(r["delta"]) == amount(r["total"]) - amount(before[r["line"]])

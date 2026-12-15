@@ -31,6 +31,9 @@ def _random_components(rng: random.Random, exclusive: bool = False) -> Component
         orders=rng.randint(0, 50),
         units=rng.randint(0, 90),
         returned_units=rng.randint(0, 5),
+        ad_expenses=cents(0, 4000),
+        variable_expenses=cents(0, 6000),
+        indirect_expenses=cents(0, 9000),
         tax_exclusive_sales=tax if exclusive else D(0),
         tax_exclusive_refunds=refunded_tax if exclusive else D(0),
     )
@@ -172,3 +175,69 @@ def test_tiles_compare_same_elapsed_days_and_forecast_scales():
     assert pnl.sales(tiles["mtd"]["prior_components"]) == D("50")  # 13 Sept excluded
     assert tiles["forecast"]["scale"] == (12, 31)
     assert tiles["last_month"]["prior"] is None
+
+
+def test_fx_converted_amounts_do_not_raise_a_false_mode_mismatch():
+    """Regression (M4 browser check): GBP view of INR amounts via 1/106.5 made compat and CM
+    sums differ in the 28th digit; the identity holds at storage precision (4 dp)."""
+    inverse = D(1) / D("106.5")
+    rng = random.Random(4)
+    for _ in range(200):
+        c = _random_components(rng)
+        for name in (
+            "gross",
+            "promo",
+            "output_tax",
+            "refunded",
+            "refunded_tax",
+            "ad_spend",
+            "cogs",
+        ):
+            setattr(c, name, getattr(c, name) * inverse)
+        c.payment_fees *= inverse
+        c.unclassified_fees *= inverse
+        assert "PL_MODE_MISMATCH" not in pnl.metrics(c)["flags"]
+    assert not pnl.same_at_storage_precision(D("1.0000"), D("1.0001"))
+    assert pnl.same_at_storage_precision(None, None) and not pnl.same_at_storage_precision(
+        D(1), None
+    )
+
+
+@pytest.mark.parametrize(
+    ("frequency", "day", "expected"),
+    [
+        ("one_time", date(2026, 1, 31), D("310")),
+        ("one_time", date(2026, 2, 1), D(0)),
+        ("daily", date(2026, 2, 3), D("310")),
+        ("weekly", date(2026, 2, 7), D("310")),
+        ("weekly", date(2026, 2, 8), D(0)),
+        ("monthly", date(2026, 2, 28), D("310")),  # 31st clamps to the month end
+        ("monthly", date(2026, 3, 30), D(0)),
+        ("monthly", date(2026, 3, 31), D("310")),
+        ("monthly_amortized", date(2026, 3, 15), D("10")),  # 310 / 31 days
+        ("daily", date(2026, 1, 30), D(0)),
+        ("daily", date(2026, 6, 1), D(0)),  # outside window
+    ],
+)
+def test_recognition_schedule(frequency, day, expected):
+    assert (
+        calcs.recognized_on(frequency, D("310"), date(2026, 1, 31), date(2026, 5, 31), day)
+        == expected
+    )
+
+
+def test_expense_lines_and_advertising_composition():
+    c = Components(
+        gross=D("1000"),
+        output_tax=D("0"),
+        ad_spend=D("50"),
+        ad_expenses=D("5"),
+        variable_expenses=D("20"),
+        indirect_expenses=D("30"),
+        cogs=D("400"),
+    )
+    compat, cm, m = pnl.compat_lines(c), pnl.cm_lines(c), pnl.metrics(c)
+    assert compat["advertising"] == D("-55") and compat["expenses"] == D("-50")
+    assert compat["net_profit"] == compat["gross_profit"] - D("50") == D("495")
+    assert cm["contribution_before_ads"] == D("580") and cm["contribution_after_ads"] == D("525")
+    assert cm["net_profit"] == D("495") and m["ad_cost"] == D("55") and m["expenses"] == D("50")

@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api" / "src"))
 
+from app.inventory.service.demo import seed_inventory
 from app.ledger.service.demo_seed import seed_demo
 from app.settings import Settings
 from sqlalchemy import create_engine, text
@@ -42,7 +43,8 @@ def main():
             if workspace is None:
                 raise SystemExit("Run scripts/initialize_local_auth.py first (creates SYNTH Demo).")
             conn.execute(text("SELECT pg_advisory_xact_lock(hashtext('synth-demo-ledger'))"))
-            result = seed_demo(conn, workspace, args.as_of, args.days)
+            result = seed_demo(conn, workspace, args.as_of, args.days, not_after=datetime.now(UTC))
+            seed_inventory(conn, workspace, args.as_of, args.days)  # M6b stock, POs, suppliers
     finally:
         engine.dispose()
     print(

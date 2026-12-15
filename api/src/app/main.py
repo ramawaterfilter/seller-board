@@ -4,11 +4,18 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from redis.asyncio import Redis
 
+from app.alerts.api.routes import router as alerts_router
+from app.costing.api.routes import router as costing_router
+from app.customers.api.routes import router as customers_router
 from app.errors import ErrorEnvelope, install_error_handlers
+from app.ingestion.api.courier import router as courier_router
 from app.ingestion.api.shopify import router as shopify_router
+from app.inventory.api.routes import router as inventory_router
+from app.moneyback.api.routes import router as moneyback_router
 from app.platform.database import Database
 from app.platform.health import router
 from app.profit.api.routes import router as profit_router
+from app.reporting.api.routes import router as reporting_router
 from app.settings import Settings, get_settings
 from app.workspace.api.auth import router as auth_router
 from app.workspace.api.settings import router as settings_router
@@ -71,6 +78,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(profit_router, prefix="/api/v1")
+    app.include_router(costing_router, prefix="/api/v1")
+    app.include_router(courier_router, prefix="/api/v1")
+    app.include_router(customers_router, prefix="/api/v1")
+    app.include_router(inventory_router, prefix="/api/v1")
+    app.include_router(moneyback_router, prefix="/api/v1")
+    app.include_router(alerts_router, prefix="/api/v1")
+    app.include_router(reporting_router, prefix="/api/v1")
     return app
 
 
