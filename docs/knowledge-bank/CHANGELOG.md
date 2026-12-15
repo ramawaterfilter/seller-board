@@ -744,3 +744,43 @@ cartridge cycle -> 573 purchases fallen due, 54 repurchased (9.4 %); the due lis
 with buyers due today instead of long-lapsed ones (fixed during the check).
 Not built: manual acquisition-spend overrides per cohort, subscription contracts (F-F04
 CONDITIONAL, needs an app of record, DISC-13), contact actions (no PII is held).
+
+## 2026-12-15 — replica M6b: inventory planner, purchase orders, reconciliation (WP-15; REQ-056..062, 086, 102, 103)
+
+- Migration 0015_inventory: schema inv; warehouse, fulfilment_source (store -> warehouse),
+  location_map (CALC-092 shared pools), stock_snapshot (daily count per warehouse and
+  product), stock_movement (received / removed / signed adjust), supplier, product_setting
+  (lead-time components, target, safety, growth, season, 5 velocity weights, MOQ, carton,
+  pipeline basis), purchase_order + lines (shipped / received qty, cost_batch link). RLS.
+- Domain app/inventory/domain/planner.py: CALC-037 weighted OOS-adjusted velocity, 038 days
+  of cover, 039 reorder (ROUND_CEILING to carton / MOQ), 040 reconciliation, 062 days until
+  next order (compat and pipeline basis), 063 stock value / potential, 064 funds needed and
+  at risk, 065 missed profit, 086 landed cost, 089 profit forecast, 092 pooled units.
+  14 golden vectors added (80 run through app code).
+- Service: planner per warehouse x product (sales units from the ledger via fulfilment
+  sources, price and profit per unit from the profit engine over 30 days, COGS from the
+  latest batch with FX); reconciliation with ledger shipments; costing.service.batches
+  creates landed-cost batches on PO close; report.fx_table() for other contexts.
+- Demo seed app/inventory/service/demo.py (also run by scripts/seed_demo_ledger.py):
+  4 warehouses, location map, a year of daily counts derived from the seeded sales,
+  replenishment receipts, a late-reordered UK candle (stock-outs) and a 3-unit factory loss.
+- API /inventory: planner, history (reconciliation + daily series), warehouses, product
+  settings GET / PUT (revision), suppliers CRUD, purchase orders create / transitions /
+  receive / close (inventory.write, workspace-local dates, audit), shipments.
+- Web: pages/inventory/Inventory.tsx (SCR-060 / 061 / 062 / 063 / 064 / 137); send() allows
+  PUT; PO buttons carry explicit accessible names.
+- Tests: 6 PostgreSQL API tests (planner vs snapshots / pipeline / carton, reconciliation
+  balanced except the seeded loss, full PO lifecycle -> 440 / 840 landed batches, inbound
+  %, settings validation and revision, first-count regression); 4 page tests incl. axe.
+Checks: backend 319 passed + 64 xfailed, coverage 92 % (inventory 89-100 %); head
+0015_inventory, upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok;
+reference_calcs 155/155; web 75 passed, build ok. Browser check (seeded year, removed):
+planner totals stock value 8,27,520, funds needed 16,15,600, 7 to reorder now; UI receive
+of 40 + close on PO-SYNTH-002 -> 120/120 and a 200.0000 INR landed batch (180 + 2,400 / 120).
+Bug found and fixed in the check: a period starting before any stock count used an
+opening of 0 (every row showed the initial stock as shrinkage); now it starts from the
+first count in the period (regression test added). After the fix 14 of 16 rows balance;
+the factory loss (-3, seeded) and the UK candle receipt recorded today but not yet in the
+3PL count (-40, timing) remain, as expected.
+Not built: SCR-065 sourcing scan, F-G06 prep centre, F-G11 Walmart WFS (R2), stock age
+(needs lots), real stock import (M9).

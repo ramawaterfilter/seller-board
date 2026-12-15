@@ -459,3 +459,4 @@ td.numeric, th.numeric { white-space: nowrap; }
 .heat-neg-4 { background: color-mix(in srgb, var(--chart-5) 72%, var(--surface)); }
 .trend-table th[scope="row"] { min-width: 12rem; }
 .sparkline { width: 6.5rem; height: 1.5rem; color: var(--accent); display: block; }
+.inline-qty { width: 4.5rem; margin-left: 0.5rem; }

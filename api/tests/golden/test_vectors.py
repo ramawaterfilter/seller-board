@@ -315,6 +315,60 @@ def _replenishment(i):
     return {"due_date": due.isoformat(), "repurchase_rate": rate}
 
 
+def _inventory():
+    from app.inventory.domain import planner
+
+    return planner
+
+
+def _reorder(i):
+    p = _inventory()
+    if "lead_days" in i:  # GV-038: lead + cover days, safety stock, available + inbound
+        raw = p.reorder_raw(
+            D(i["velocity"]),
+            i["lead_days"] + i["cover_days"],
+            i["available"] + i["inbound"],
+            i["safety"],
+        )
+    else:  # GV-134: seasonality and lead-time components, pipeline incl. ordered
+        days = i["mfg"] + i["ship"] + i["buffer"] + i["target"]
+        pipe = i["available"] + i["reserved"] + i["incoming"] + i["ordered"]
+        raw = p.reorder_raw(D(i["velocity"]), days, pipe, season=D(i["season"]))
+    return {"raw": raw, "reorder_qty": D(p.round_up(raw, i["carton"], None))}
+
+
+def _next_order(i, pipeline):
+    args = [i[k] for k in ("available", "reserved", "incoming", "ordered")]
+    return {
+        "days_until_next_order": _inventory().days_until_next_order(
+            *args, D(i["velocity"]), i["mfg"], i["ship"], i["buffer"], pipeline=pipeline
+        )
+    }
+
+
+def _velocity(i):
+    p = _inventory()
+    if "windows" in i:
+        v = p.weighted_velocity([tuple(w) for w in i["windows"]], [D(w) for w in i["weights"]])
+        o = i["oos_case"]
+        return {
+            "velocity": v,
+            "oos_window_velocity": p.window_velocity(o["units"], o["days"], o["oos_days"]),
+        }
+    return {"velocity": p.window_velocity(i["units"], i["days"])}
+
+
+def _reconcile(i):
+    got = _inventory().reconcile(
+        i["open"], i["received"], i["shipped"], i["removed"], i["adjust"], i["close_reported"]
+    )
+    return {
+        "close_calc": D(got["close_calc"]),
+        "variance": D(got["variance"]),
+        "status": got["status"],
+    }
+
+
 def _customers():
     from app.customers.domain import ltv
 
@@ -452,6 +506,48 @@ ADAPTERS = {
     "GV-071": _payback,
     "GV-119": _replenishment,
     "GV-124": _window_set,
+    "GV-038": _reorder,
+    "GV-134": _reorder,
+    "GV-039": lambda i: {
+        "days_of_cover": _inventory().days_of_cover(i["available"], 0, D(i["velocity"]))
+    },
+    "GV-052": _reconcile,
+    "GV-063": _velocity,
+    "GV-133": _velocity,
+    "GV-085": lambda i: _next_order(i, False),
+    "GV-142": lambda i: _next_order(i, True),
+    "GV-086": lambda i: _inventory().stock_value(
+        i["units"], D(i["unit_cogs"]), D(i["price"]), D(i["profit_per_unit"])
+    ),
+    "GV-087": lambda i: _inventory().at_risk(
+        i["reorder_qty"],
+        D(i["unit_cost"]),
+        D(i["velocity"]),
+        D(i["price"]),
+        D(i["profit_per_unit"]),
+        i["lead_days"],
+        D(i["days_of_stock"]),
+    ),
+    "GV-088": lambda i: {
+        "missed_profit": _inventory().missed_profit(
+            i["oos_days"], D(i["velocity"]), D(i["avg_profit_per_unit"])
+        )
+    },
+    "GV-126": lambda i: {
+        "landed_unit": _inventory().landed_costs(
+            i["units"], [D(x) for x in i["unit_prices"]], D(i["freight"])
+        )
+    },
+    "GV-129": lambda i: {
+        "forecast": _inventory().profit_forecast(
+            D(i["velocity"]), i["available"], D(i["profit_per_unit"])
+        )
+    },
+    "GV-132": lambda i: {
+        "units_by_warehouse": {
+            k: D(v) for k, v in _inventory().pool_units(i["records"], i["mapping"]).items()
+        }
+    },
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])

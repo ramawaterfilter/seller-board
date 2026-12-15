@@ -144,6 +144,12 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   by brand (never "subscription"), replenishment cycles and due list; backend 299 passed,
   coverage 92 %; verified in the browser on a seeded stack.
 
+- Replica M6b inventory (2026-12-15, WP-15): warehouses with shared-stock location map,
+  daily stock counts, planner (weighted velocity, cover, next order, reorder to carton /
+  MOQ, stock value, funds needed, missed profit), product planning settings, suppliers,
+  purchase orders (receive, close -> landed-cost COGS batches), inbound, stock history and
+  reconciliation; backend 319 passed, coverage 92 %; verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -212,9 +218,11 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M6b inventory (WP-15: planner, velocity CALC-037, reorder, POs, suppliers, inbound), then
-M6c exceptions & Money Back (WP-16 / WP-17). M4, M5 and M6a are complete apart from the
-CON-32 blockers below; subscription contracts (F-F04 CONDITIONAL) need an app of record.
+M6c exceptions & Money Back (WP-16 alerts engine / WP-17 reimbursements). M4, M5, M6a and
+M6b are complete apart from the blockers below; subscription contracts (F-F04 CONDITIONAL)
+need an app of record. WP-15 left: reseller sourcing scan (SCR-065), prep-centre
+auto-reduction (F-G06), Walmart WFS (F-G11, R2), real stock import (Shopify inventory
+levels -> inv.stock_snapshot, M9).
 Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
 openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
 uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.

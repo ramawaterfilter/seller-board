@@ -101,6 +101,11 @@ def context(conn, workspace, user_id, entity: str, channel: str, store: str, cur
     return stores, currency or settings["reporting_currency"], today_in(tz)
 
 
+def fx_table(conn, workspace) -> "Fx":
+    """Manual-rate converter (CALC-026) for other contexts: fx.rate(base, quote, day)."""
+    return Fx(read.rates(conn, workspace))
+
+
 def first_day(conn, workspace, stores: list[dict]) -> date | None:
     return read.first_order_day(conn, workspace, [s["id"] for s in stores]) if stores else None
 

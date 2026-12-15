@@ -7,6 +7,7 @@ import { Login } from './pages/Login';
 import { Overview } from './pages/profit/Overview';
 import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
+import { Inbound, InventoryPlanner, ProductSettings, PurchaseOrders, StockHistory, Suppliers } from './pages/inventory/Inventory';
 import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages/customers/Customers';
 import { OrderItems } from './pages/profit/OrderItems';
 import { Regions } from './pages/profit/Regions';
@@ -137,6 +138,7 @@ export function App() {
   const demo = identity?.workspaces?.find(w => w.id === workspace)?.demo_mode ?? false;
   const has = (...codes: string[]) => preview || (grants ?? []).some(g => ['*', ...codes].includes(g.function_code) && g.product_scope === '*');
   const openBatches = (id: string) => navigate(pathFor('SCR-021', { id }) + filterQuery(filter));
+  const openSettings = (id: string) => navigate(pathFor('SCR-137', { id }) + filterQuery(filter));
 
   function page() {
     if (location.path === '/settings') return <MyAccess identity={identity} workspace={workspace} grants={grants ?? []}
@@ -192,6 +194,23 @@ export function App() {
         if (screen === 'SCR-132') return <ReplenishmentDue key={workspace} {...cust} csrf={common.csrf}
           readOnly={preview || demo || !has('costing.write')} />;
         return <LtvOverview key={workspace} {...cust} />;
+      }
+      case 'SCR-060':
+      case 'SCR-061':
+      case 'SCR-062':
+      case 'SCR-063':
+      case 'SCR-064':
+      case 'SCR-137': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Inventory needs profit.read permission. Ask your administrator for access." />;
+        const inv = { workspace, preview, onSessionExpired: expireSession };
+        const write = { ...inv, csrf: common.csrf, readOnly: preview || demo || !has('inventory.write') };
+        if (screen === 'SCR-061') return <PurchaseOrders key={workspace} {...write} />;
+        if (screen === 'SCR-062') return <Suppliers key={workspace} {...write} />;
+        if (screen === 'SCR-063') return <Inbound key={workspace} {...inv} />;
+        if (screen === 'SCR-064') return <StockHistory key={workspace} {...inv} />;
+        if (screen === 'SCR-137') return <ProductSettings key={`${workspace}:${match?.params.id}`} {...write}
+          variantId={match?.params.id ?? ''} />;
+        return <InventoryPlanner key={workspace} {...inv} onOpenSettings={openSettings} />;
       }
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;

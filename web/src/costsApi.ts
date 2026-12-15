@@ -22,7 +22,7 @@ export interface FeeTaxonomy { items: FeeCode[]; pnl_lines: string[]; timezone: 
 
 export const AMOUNT_PATTERN = '^\\d{1,14}(\\.\\d{1,4})?$';
 
-export function send<T>(method: 'POST' | 'PATCH' | 'DELETE', path: string, workspace: string,
+export function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, workspace: string,
   csrf: string, body?: unknown): Promise<T> {
   return api<T>(path, {
     method, headers: { 'X-Workspace-Id': workspace, 'X-CSRF-Token': csrf },

@@ -9,6 +9,7 @@ from app.customers.api.routes import router as customers_router
 from app.errors import ErrorEnvelope, install_error_handlers
 from app.ingestion.api.courier import router as courier_router
 from app.ingestion.api.shopify import router as shopify_router
+from app.inventory.api.routes import router as inventory_router
 from app.platform.database import Database
 from app.platform.health import router
 from app.profit.api.routes import router as profit_router
@@ -77,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(costing_router, prefix="/api/v1")
     app.include_router(courier_router, prefix="/api/v1")
     app.include_router(customers_router, prefix="/api/v1")
+    app.include_router(inventory_router, prefix="/api/v1")
     return app
 
 
