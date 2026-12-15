@@ -161,6 +161,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   signed private links (shown once, 30 days), cashflow with manual entries and CALC-073
   forecast, balanced journal export with account mapping; verified in the browser.
 
+- Replica M8a B2B slice 31a (2026-12-15, WP-31): tax masters (effective-dated HSN rates,
+  maker != checker, entity GST settings, LUT, number series), customer master with GSTIN
+  checksum and masking, invoice drafts -> approve -> post (maker != checker, quantised legal
+  amounts, internal gap-free or external numbers, immutable once posted at the SQL level),
+  credit notes and cancellation, duplicate checks against Shopify draft / Amazon Business
+  orders, CSV import (validate, then drafts only), read-only compliance reminders; verified
+  in the browser with two users.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -229,7 +237,11 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M8 (B2B, WP-31). M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
+M8b (WP-31 slice 31b): Collections / receivables with TDS, aging, MSME, DSO (SCR-125,
+CALC-098), export invoices with FX realisation (CALC-099), stock deduction on dispatch
+(CALC-092/096), commission, price realisation and ECL (SCR-127, CALC-103), B2B contribution
+(CALC-097), price lists, and B2B in the P&L via b2b.v_posted_sales_fact (incl. the
+channel-order exclusion for duplicate overrides). M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
 SCR-117 PWA, SCR-118 explain, QBO / Tally formats (DISC-23), e-mail delivery, worker
 schedules, real payouts and the settlement bridge (M9). M4..M6 are complete apart from
 these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065

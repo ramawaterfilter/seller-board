@@ -38,7 +38,7 @@ export async function downloadFile(path: string, workspace: string, fallbackName
   URL.revokeObjectURL(url);
 }
 
-function useRunner(onSessionExpired: () => void, refresh?: () => void) {
+export function useRunner(onSessionExpired: () => void, refresh?: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   async function run(action: () => Promise<unknown>) {

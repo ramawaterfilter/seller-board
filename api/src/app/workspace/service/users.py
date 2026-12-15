@@ -45,6 +45,12 @@ FUNCTION_CODES = (
     "pii.read",
     "explain.read",
     "logistics.write",  # v0.2: courier matching / disputes (CON-32)
+    "b2b.read",  # WP-31: B2B customers and documents
+    "b2b.write",  # drafts, customers, import (maker)
+    "b2b.approve",  # approve / post / cancel (checker; never the maker)
+    "tax.master.write",  # HSN rates (proposal), LUT, entity tax settings, doc series
+    "tax.master.approve",  # approve an HSN rate proposed by someone else
+    "tax.identifier.read",  # unmasked GSTIN / PAN
 )
 
 EMAIL_PATTERN = r"^[^\s@]+@[^\s@]+\.[^\s@]+$"

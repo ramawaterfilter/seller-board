@@ -868,3 +868,49 @@ filter on cashflow and the accounting export.
 Not built: e-mail delivery (no sender), background schedule runs (worker, M9), QBO / Tally
 formats (DISC-23), real payouts and the settlement bridge screen (M9), SCR-114 diagnostics,
 SCR-116 help, SCR-117 PWA, SCR-118 explain, account settings tabs.
+
+## 2026-12-15 — replica M8a: B2B slice 31a — tax masters, customers, invoices, credit notes, import (WP-31; REQ-106..109, REQ-113, REQ-180, REQ-182)
+
+- Migration 0018_b2b_tax (additive; adapted from spec §3.7: product_master -> cost.product_variant,
+  ws.warehouse -> inv.warehouse, supplier state / GSTIN / AATO / Udyam in tax.entity_setting,
+  workspace_id on every table for RLS): tax.gst_state (37 public state codes), tax.india_fy(),
+  tax.hsn_rate (maker != checker, btree_gist non-overlap), tax.entity_setting, tax.lut;
+  b2b.territory, salesperson, customer (GSTIN format + state CHECKs), doc_series (DC-10
+  external default | internal), doc_number_registry, invoice, invoice_line, credit_note,
+  credit_note_line, import_batch, dedup_check, view b2b.v_posted_sales_fact. Triggers:
+  FY from doc_date, document guard (legal transitions, maker != checker, posted immutable,
+  compliance refs set once, cancel only with a posted full-value cancellation note), line
+  guards (draft only), credit-note bounds. No DELETE grant on documents (draft lines only,
+  guarded). Compliance flags are computed on read instead of a tax.compliance_flag table.
+- Domain: tax/domain/gst.py (FY, GSTIN checksum, longest-prefix approved rate on the date,
+  CALC-094 split, §3.1 quantise, CALC-102 flags, s.34 CN deadline); b2b/domain/documents.py
+  (CALC-093 with CALC-023 allocation, freight at the principal line's rate, CALC-095,
+  CALC-100 exact + window rule, internal numbers <= 16 chars). Golden adapters GV-105,
+  GV-106, GV-107, GV-108, GV-113, GV-115, GV-144 (95 vectors through app code, 49 xfail).
+- Services / API (/api/v1/b2b, /api/v1/tax): lookups, customers (masked GSTIN / PAN without
+  tax.identifier.read), territories, salespeople, invoices (draft create / update / delete,
+  acknowledge duplicate warning, approve = quantise + rates + LUT + duplicates, reopen, post =
+  rate re-check 409 TAX_RATE_CHANGED + numbering, cancel, compliance refs, checker-only
+  duplicate override), credit notes (bounded, GST on the invoice heads, external / internal
+  numbers), import (validate_only writes nothing; commit drafts only, idempotent by SHA-256,
+  formula cells refused), tax masters (rates propose / approve / unverified seed, entity
+  settings, LUT, number series, compliance reminders). New permissions b2b.read, b2b.write,
+  b2b.approve, tax.master.write, tax.master.approve, tax.identifier.read. Approval quantises
+  the legal amounts (lines cannot change after leaving draft); posting re-verifies them.
+- Web: pages/b2b/B2B.tsx (SCR-122 customers, SCR-123 invoice entry), Invoices.tsx (SCR-124
+  register with detail, approve / post / reopen / credit notes / cancellation / references),
+  Masters.tsx (SCR-128 tax masters, SCR-126 import). Seed: b2b/service/demo.py (FIX-B2B-001).
+Checks: backend full run 355 passed + 49 xfailed, coverage 92 %; after one more test and a fix,
+api/tests/b2b + golden 108 passed + 49 xfailed with app/b2b 93.5 % and app/tax 98 %; head
+0018_b2b_tax, downgrade/upgrade exit 0; ruff clean; check_register ok; reference_calcs 155/155;
+web 92 passed (16 files), build ok. Browser check with a maker and a checker (seeded, removed):
+draft 10 x 1,000 less 10 % less 500 + 300 freight -> taxable 8,800.00, CGST = SGST 792.00; the
+maker had no approve action; the checker approved and posted B2B/26-27/0001; AATO 15 cr raised
+"IRN not recorded"; customers showed full GSTINs to the checker.
+Bugs found by tests: TOTP single-use broke two-user tests (sessions are now swapped, not
+re-logged); the import formula check rejected empty cells; the seed-rate loader passed text
+dates to asyncpg (the "Load suggested rates" button would have failed).
+Not built (slice 31b / later): receivables, TDS, aging, MSME, DSO, export invoices with FX
+realisation, stock deduction, commission / ECL, contribution, price lists, B2B in the P&L and
+the profit.order_exclusion on override, CON-33 lead pipeline (31c, conditional), Playwright
+e2e. GST rates and thresholds remain UNVERIFIED until CA sign-off.
