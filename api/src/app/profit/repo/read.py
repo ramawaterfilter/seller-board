@@ -191,17 +191,41 @@ def order_counts(conn, workspace, stores, start, end, grain="variant") -> list[d
 
 
 def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
-    day = LOCAL_DAY.format(ts="r.posted_ts")
+    """Refunds per store / booking day / variant. CALC-082: booked on the refund date or, by store
+    setting, the order date. CALC-009: COGS restored at the unit cost used at the sale (order
+    date) - in full for a sellable (restocked) return or under 'zero_for_all', otherwise only
+    the product's recovery percentage; an unknown unit cost leaves the restoration unknown."""
+    refund_day = LOCAL_DAY.format(ts="r.posted_ts")
+    order_day = LOCAL_DAY.format(ts="h.order_ts")
+    day = (
+        f"CASE WHEN s.refund_booking = 'order_date' AND h.id IS NOT NULL "
+        f"THEN {order_day} ELSE {refund_day} END"
+    )
     return _rows(
         conn,
         f"""
         SELECT r.store_id, {day} AS day, l.variant_id, {DETAIL[grain]} AS detail, r.currency,
           sum(r.refunded_amount + r.refunded_shipping) AS refunded,
-               sum(r.refunded_tax) AS refunded_tax, sum(r.qty) AS qty,
-               coalesce(sum(r.qty) FILTER (WHERE r.return_condition = 'SELLABLE'), 0) AS sellable
+          sum(r.refunded_tax) AS refunded_tax, sum(r.qty) AS qty,
+          coalesce(sum(r.qty) FILTER (WHERE r.return_condition = 'SELLABLE'), 0) AS sellable,
+          sum(r.qty * cb.unit_cost * CASE
+                WHEN s.refunded_cogs_policy = 'zero_for_all'
+                  OR r.return_condition = 'SELLABLE' THEN 1
+                ELSE coalesce(p.unsellable_recovery_pct, 0) END) AS cogs_restored,
+          min(cb.currency) AS cogs_currency,
+          count(*) FILTER (WHERE r.qty > 0 AND l.variant_id IS NOT NULL
+                           AND cb.unit_cost IS NULL) AS cogs_unknown
         FROM ledger.refund_event r JOIN ws.store s ON s.id = r.store_id
         LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
         LEFT JOIN ledger.order_header h ON h.id = r.order_id
+        LEFT JOIN cost.product_variant v ON v.id = l.variant_id
+        LEFT JOIN cost.product p ON p.id = v.product_id
+        LEFT JOIN LATERAL (
+            SELECT b.unit_cost, b.currency FROM cost.cost_batch b
+            WHERE b.workspace_id = r.workspace_id AND b.variant_id = l.variant_id
+              AND (b.store_id IS NULL OR b.store_id = r.store_id) AND b.deleted_at IS NULL
+              AND b.receipt_date <= coalesce({order_day}, {refund_day})
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {EXCLUDED}
         GROUP BY r.store_id, {day}, l.variant_id, 4, r.currency""",

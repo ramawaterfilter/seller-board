@@ -188,6 +188,10 @@ def build_book(
         if store["tax_basis"] == "exclusive":
             c.tax_exclusive_refunds = c.refunded_tax
         c.returned_units, c.sellable_returns = int(row["qty"]), int(row["sellable"])
+        if row["cogs_unknown"]:
+            c.cogs = None  # restoration unknown, like the sale's own COGS (GV-018)
+        elif row["cogs_restored"]:
+            c.cogs = -convert(row["cogs_restored"], row["cogs_currency"], row["day"], c)  # CALC-009
         finish(Cell(store, row["day"], row["variant_id"], c, detail=row["detail"]))
     for row in read.fee_aggregates(conn, workspace, ids, start, end, grain):
         store, c = by_id[row["store_id"]], Components()

@@ -68,6 +68,8 @@ def b2b_doc_counts(
 
 def first_day(conn, workspace, stores) -> object:
     return conn.execute(
-        text("SELECT min(day) FROM b2b.v_posted_sales_fact WHERE workspace_id = :ws AND store_id = ANY(:stores)"),
+        text(
+            "SELECT min(day) FROM b2b.v_posted_sales_fact WHERE workspace_id = :ws AND store_id = ANY(:stores)"
+        ),
         {"ws": workspace, "stores": stores},
     ).scalar_one()

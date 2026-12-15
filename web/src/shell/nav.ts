@@ -101,7 +101,7 @@ export function releaseTag(screen: ScreenId): string {
 
 /** Reporting screens get the store / period / currency filter row. */
 export function isReporting(screen: ScreenId): boolean {
-  return ['B', 'F', 'J'].includes(ROUTES[screen].domain) || ['SCR-110', 'SCR-112', 'SCR-113'].includes(screen);
+  return ['B', 'F', 'J'].includes(ROUTES[screen].domain) || ['SCR-034', 'SCR-110', 'SCR-112', 'SCR-113'].includes(screen);
 }
 
 // Paths with a fragment are popovers inside their parent screen; '(global)' is not a page.

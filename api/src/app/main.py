@@ -6,6 +6,7 @@ from redis.asyncio import Redis
 
 from app.alerts.api.routes import router as alerts_router
 from app.b2b.api.routes import router as b2b_router
+from app.costing.api.costs import router as costs_router
 from app.costing.api.routes import router as costing_router
 from app.customers.api.routes import router as customers_router
 from app.errors import ErrorEnvelope, install_error_handlers
@@ -16,6 +17,7 @@ from app.inventory.api.routes import router as inventory_router
 from app.moneyback.api.routes import router as moneyback_router
 from app.platform.database import Database
 from app.platform.health import router
+from app.profit.api.refunds import router as refunds_router
 from app.profit.api.routes import router as profit_router
 from app.reporting.api.routes import router as reporting_router
 from app.settings import Settings, get_settings
@@ -83,6 +85,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router, prefix="/api/v1")
     app.include_router(profit_router, prefix="/api/v1")
     app.include_router(costing_router, prefix="/api/v1")
+    app.include_router(costs_router, prefix="/api/v1")
+    app.include_router(refunds_router, prefix="/api/v1")
     app.include_router(courier_router, prefix="/api/v1")
     app.include_router(customers_router, prefix="/api/v1")
     app.include_router(inventory_router, prefix="/api/v1")

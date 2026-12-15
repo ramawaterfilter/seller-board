@@ -455,6 +455,12 @@ def _export(i):
     return out | {"realisation_deadline": out["realisation_deadline"].isoformat()}
 
 
+def _rules():
+    from app.costing.domain import rules
+
+    return rules
+
+
 def _claims():
     from app.moneyback.domain import claims
 
@@ -746,6 +752,36 @@ ADAPTERS = {
         "commission": D(i["commission_rate"]) * D(i["collected"]),
         "realisation": _recv().realisation(D(i["net_price"]), D(i["list_price"])),
         "ecl": _recv().ecl([(D(a), D(p)) for a, p in i["buckets"]]),
+    },
+    "GV-012": lambda i: {
+        "landed_unit": _rules().landed_unit(
+            {k: D(i[k]) for k in ("purchase", "freight", "duty", "insurance")}, D(i["units"])
+        )
+    },
+    "GV-013": lambda i: {
+        "cogs": D(i["landed_unit"]) * i["qty"],
+        "expense_duty": _rules().duty_expense(D(i["duty_expense_also_booked"]), i["policy"]),
+    },
+    "GV-016": lambda i: (
+        lambda r: r
+        | {
+            "unsellable_cost": r["unsellable_loss"],
+            "saleable_inventory_delta": D(r["saleable_delta"]),
+        }
+    )(_rules().return_cost(i["return_condition"], D(i["unit_cogs"]), i["qty"], D(i["disposal"]))),
+    "GV-138": lambda i: _rules().return_cost(
+        "UNSELLABLE", D(i["unit_cogs"]), i["qty"], D(i["disposal"]), D(i["recovery_pct"])
+    ),
+    "GV-122": lambda i: {
+        "refund_date_policy": _rules().refund_period(
+            date.fromisoformat(i["order_date"]), date.fromisoformat(i["refund_date"])
+        ),
+        "order_date_policy": _rules().refund_period(
+            date.fromisoformat(i["order_date"]), date.fromisoformat(i["refund_date"]), "order_date"
+        ),
+    },
+    "GV-127": lambda i: {
+        "matches": [_rules().match_master([i["master"]], x) for x in i["incoming"]]
     },
     "GV-034": _bridge,
     "GV-098": _cashflow,

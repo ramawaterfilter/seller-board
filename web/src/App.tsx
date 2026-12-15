@@ -9,6 +9,7 @@ import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
 import { AlertRouting, Alerts, Claims, MoneyBack } from './pages/exceptions/Exceptions';
 import { AccountingExport, Cashflow, ReportsCatalogue, Schedules } from './pages/reports/Reports';
+import { Bundles, CostImport, LandedCost, RefundsReport } from './pages/costs/CostTools';
 import { Customers as B2BCustomers, InvoiceEntry } from './pages/b2b/B2B';
 import { Invoices } from './pages/b2b/Invoices';
 import { B2BImport, TaxMasters } from './pages/b2b/Masters';
@@ -175,7 +176,12 @@ export function App() {
       case 'SCR-032':
       case 'SCR-033':
       case 'SCR-135':
-      case 'SCR-136': {
+      case 'SCR-136':
+      case 'SCR-022':
+      case 'SCR-023':
+      case 'SCR-024':
+      case 'SCR-025':
+      case 'SCR-034': {
         if (!has('costing.read', 'costing.write')) return <EmptyState title="Costing access not assigned" detail="Your workspace does not include costing.read permission. Ask your administrator for access." />;
         const costs = { workspace, csrf: common.csrf, preview, onSessionExpired: expireSession,
           readOnly: preview || demo || !has('costing.write') };
@@ -187,6 +193,10 @@ export function App() {
         if (screen === 'SCR-033') return <ShippingProfiles key={workspace} {...costs} />;
         if (screen === 'SCR-135') return <PaymentFees key={workspace} {...costs} />;
         if (screen === 'SCR-136') return <OrderRules key={workspace} {...costs} />;
+        if (screen === 'SCR-022') return <LandedCost key={workspace} {...costs} />;
+        if (screen === 'SCR-023' || screen === 'SCR-025') return <CostImport key={workspace} {...costs} />;
+        if (screen === 'SCR-024') return <Bundles key={workspace} {...costs} />;
+        if (screen === 'SCR-034') return <RefundsReport key={workspace} {...costs} />;
         return <FeeMapping key={workspace} {...costs} />;
       }
       case 'SCR-050':

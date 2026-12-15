@@ -41,7 +41,7 @@ SETTINGS_COLUMNS = (
 )
 STORE_COLUMNS = (
     "id,name,channel,market,currency,timezone,period_start_day,active,"
-    "legal_entity_id,brand_id,revision"
+    "legal_entity_id,brand_id,revision,refund_booking,refunded_cogs_policy,pending_returns_unsellable"
 )
 LEGAL_ENTITY_COLUMNS = "id,name,country,active,revision"
 BRAND_COLUMNS = "id,name,active,revision"
