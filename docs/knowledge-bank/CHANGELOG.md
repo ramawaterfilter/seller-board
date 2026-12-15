@@ -1047,3 +1047,35 @@ Retry was not clicked in the browser (it would call a real Shopify host); covere
 Not built: Parallel run tab (F-B16, CALC-051), lineage explorer and replay window (SCR-114),
 Marketplaces tab (WP-38), Other tab, impact preview before saving, top-bar Help (?) entry.
 Validation errors are 422 VALIDATION_ERROR app-wide (.claude/rules/errors.md says 400).
+
+## 2026-12-15 — replica M11c: parallel run vs the reference tool's exports (WP-34)
+
+Built with two parallel agents (pure domain module; web tab) while the migration, service and
+API were written here; integrated and checked here.
+- Migration 0022_parallel_run (spec §3.10, additive): rep.parallel_run (second-person CHECK on
+  signed_off_by), rep.parallel_run_import (unique per run + sha256), rep.parallel_run_value,
+  rep.parallel_run_tolerance, rep.parallel_run_result (appended per comparison); RLS on all.
+- Domain reporting/domain/parallel_run.py: parse_export (day / month dashboards, observed compat
+  line names only, formula cells refused, both decimal conventions, Indian grouping, empty never
+  0), default_tolerance (spec table), compare (|ours - theirs| <= max(abs, pct x |theirs|);
+  missing on one side is never within), exit_criteria.
+- Service / API reporting/{service,api}/parallel_run.py: /parallel-runs CRUD, /imports
+  (validate_only), /compare, /results, PATCH results (explain), /sign-off (403
+  SECOND_PERSON_REQUIRED, 409 stale, 422 EXIT_CRITERIA_NOT_MET), /parallel-run-tolerances. Ours =
+  profit.service.report.build_book for the store in its own currency (no FX); a period with no
+  ledger rows is a real zero, missing COGS stays null and is not compared unless the export has it.
+  The spec value sellerboard_mirror is stored; the wire uses "mirror" (no vendor name in the UI,
+  web/tests/ip). Non-INR stores use abs 1.00 + default % until workspace tolerances are set.
+- Web pages/settings/ParallelRun.tsx as the third Diagnostics tab; sign-off errors show the
+  server message.
+Checks: backend full run 452 passed + 38 xfailed, coverage 94 % (domain 100 %, service 96 %, api
+82 % in the full run, 100 % alone); parallel-run API + domain 57 passed after the last edit; head
+0022_parallel_run, downgrade / upgrade exit 0; ruff clean; check_register ok; reference_calcs
+155/155; web 118 passed (22 files), build ok. Browser check (synthetic, India store Sep-Oct, as
+configured): month export from our own figures with costs as positive numbers and advertising
+off by 5,000 -> 11 of 12 lines exact, advertising out by 11.56 %; Promo reported as unrecognised;
+explanation recorded; daily export (61 days) via the file picker -> every criterion met; sign-off
+by the creator refused with SECOND_PERSON_REQUIRED.
+Not built: dashboard_by_product / orders / pl_table export kinds, nightly recon job (compare runs
+on upload or on request), PL_MODE_MISMATCH alert, data-quality bar link. Open item: real export
+headers and cost sign convention need a sample export (treat as a DISC item).

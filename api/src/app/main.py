@@ -21,6 +21,7 @@ from app.platform.health import router
 from app.platform.help import router as help_router
 from app.profit.api.refunds import router as refunds_router
 from app.profit.api.routes import router as profit_router
+from app.reporting.api.parallel_run import router as parallel_run_router
 from app.reporting.api.routes import router as reporting_router
 from app.settings import Settings, get_settings
 from app.tax.api.routes import router as tax_router
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(moneyback_router, prefix="/api/v1")
     app.include_router(alerts_router, prefix="/api/v1")
     app.include_router(reporting_router, prefix="/api/v1")
+    app.include_router(parallel_run_router, prefix="/api/v1")
     app.include_router(tax_router, prefix="/api/v1")
     app.include_router(b2b_router, prefix="/api/v1")
     app.include_router(diagnostics_router, prefix="/api/v1")

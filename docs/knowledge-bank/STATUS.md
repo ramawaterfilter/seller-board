@@ -201,6 +201,15 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   Retention (18-120 months), Privacy (export / deletion requests as audit rows, 30-day due
   date), History (audit log); verified in the browser.
 
+- Replica M11c parallel run (2026-12-15, WP-34, F-B16 / REQ-083 / CALC-051): SCR-114
+  Parallel run tab; runs per store and period (mirror | as configured), CSV upload of the
+  reference tool's day / month dashboard exports (validate, then import once by file hash;
+  unknown headers reported, never guessed; positive cost columns negated), comparison with this
+  app's compat P&L in store currency against editable tolerances, explanations that survive
+  re-comparison, exit criteria (two closed months, months / days within, all explained) and
+  second-person sign-off; verified in the browser. BLOCKER-ish: the real export headers and
+  sign convention are UNVERIFIED until a sample export is supplied.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`

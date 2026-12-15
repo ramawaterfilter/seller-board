@@ -6,6 +6,7 @@ import { ViewTabs } from '../../components/ui/ViewTabs';
 import { send } from '../../costsApi';
 import { useApiGet } from '../../profitApi';
 import { useRunner } from '../reports/Reports';
+import { ParallelRun } from './ParallelRun';
 
 /* SCR-114 Diagnostics (admin; REQ-156, REQ-175). Sync-job history and data freshness per store.
    Provider error bodies never reach the browser: a failed job shows its stable error code only.
@@ -20,7 +21,7 @@ interface Source { source: string; last: string | null; age_hours: string | null
 interface Freshness { as_of: string; max_age_hours: number;
   stores: { store_id: string; store_name: string; channel: string; timezone: string; sources: Source[] }[]; workspace: Source[] }
 
-const TABS = ['Sync jobs', 'Freshness'];
+const TABS = ['Sync jobs', 'Freshness', 'Parallel run'];
 const DAYS: [string, string][] = [['1', 'Last 24 hours'], ['7', 'Last 7 days'], ['30', 'Last 30 days']];
 const STATES: [string, string][] = [['', 'All'], ['failed', 'Failed'], ['succeeded', 'Succeeded'], ['running', 'Running'], ['queued', 'Queued']];
 const SOURCE_LABELS: Record<string, string> = { orders: 'Orders', refunds: 'Refunds', fees: 'Fees', ad_spend: 'Ad spend',
@@ -77,7 +78,7 @@ export function Diagnostics(p: Props) {
   const items = jobs.data?.items ?? [];
   return <>
     <ViewTabs tabs={TABS} active={tab} onSelect={setTab} />
-    {tab === TABS[0] ? <>
+    {tab === TABS[2] ? <ParallelRun {...p} /> : tab === TABS[0] ? <>
       {(error || jobs.error) && <ErrorState message={error || jobs.error!} retry={jobs.error ? jobs.retry : undefined} />}
       {notice && <p role="status" className="tiny">{notice}</p>}
       <section className="panel data-table" aria-label="Sync jobs">
