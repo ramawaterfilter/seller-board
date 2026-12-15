@@ -52,11 +52,26 @@ def main():
         root, key, target = credential_paths(args.connector_id)
         if target.exists() and input("Replace existing credentials? Type REPLACE: ") != "REPLACE":
             raise SystemExit("Existing credentials preserved.")
+        if data["auth_mode"] == "client_credentials" and (
+            input("App and store belong to the same Shopify organization? Type YES: ") != "YES"
+        ):
+            # Client credentials only work inside one Dev Dashboard organization; an app that is
+            # installed from elsewhere authenticates with its offline Admin API token instead.
+            if input("Switch this connection to an offline Admin API token? Type SWITCH: ") != (
+                "SWITCH"
+            ):
+                raise SystemExit("Use an offline token for a store in a different organization.")
+            _switch_auth_mode(engine, args.connector_id, row["workspace_id"], "offline_token")
+            data["auth_mode"] = "offline_token"
+            print("Connection switched to offline token; verify it again after saving.")
+        elif data["auth_mode"] == "offline_token" and (
+            input("Use the app's client ID and secret instead of a token? Type CLIENT: ")
+            == "CLIENT"
+        ):
+            _switch_auth_mode(engine, args.connector_id, row["workspace_id"], "client_credentials")
+            data["auth_mode"] = "client_credentials"
+            print("Connection switched to client ID and secret; verify it again after saving.")
         if data["auth_mode"] == "client_credentials":
-            if input("App and store belong to the same Shopify organization? Type YES: ") != "YES":
-                raise SystemExit(
-                    "Use merchant OAuth and an offline token for a different organization."
-                )
             data["client_id"] = getpass.getpass("Shopify app client ID (hidden): ").strip()
             data["client_secret"] = getpass.getpass("Shopify app client secret (hidden): ").strip()
             if not data["client_id"] or not data["client_secret"]:
@@ -81,6 +96,30 @@ def main():
         print("Encrypted credentials saved. Return to Channels and choose Verify connection.")
     finally:
         engine.dispose()
+
+
+def _switch_auth_mode(engine, connector_id, workspace_id, mode: str) -> None:
+    """Change the connection's authentication method (needs verification again), audited."""
+    with engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE ing.connector
+                    SET config = jsonb_set(config, '{auth_mode}', to_jsonb(CAST(:mode AS text))),
+                      status = 'pending_auth', last_error = NULL, revision = revision + 1,
+                      updated_at = now()
+                    WHERE id = :id AND status IN ('pending_auth', 'disconnected', 'revoked')"""),
+            {"id": connector_id, "mode": mode},
+        )
+        conn.execute(
+            text("""INSERT INTO platform.audit_log(workspace_id, actor_kind, action, entity_type,
+                      entity_id, after, trace_id)
+                    VALUES (:ws, 'system', 'connector.auth_mode_switched', 'connector', :id,
+                            CAST(:after AS jsonb), 'local-cli')"""),
+            {
+                "ws": workspace_id,
+                "id": str(connector_id),
+                "after": json.dumps({"auth_mode": mode, "via": "local setup script"}),
+            },
+        )
 
 
 if __name__ == "__main__":

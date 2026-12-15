@@ -133,6 +133,31 @@ def test_revoked_access_maps_to_connector_revoked(monkeypatch, status):
     assert code_of(lambda: client._request("/p", b"", {})) == "CONNECTOR_REVOKED"
 
 
+@pytest.mark.parametrize(
+    ("body", "suffix"),
+    [
+        (
+            b'{"error": "invalid_client", "error_description": "SYNTH provider text"}',
+            "(invalid_client)",
+        ),
+        (
+            b"Oauth error shop_not_permitted: Client credentials cannot be performed",
+            "(shop_not_permitted)",
+        ),
+        (b"<html>not json</html>", "credentials. Check"),
+        (b'{"error": "Not A Code!"}', "credentials. Check"),
+    ],
+)
+def test_refused_token_exchange_is_credentials_rejected(monkeypatch, body, suffix):
+    error = HTTPError("https://x", 400, "err", Message(), io.BytesIO(body))
+    fake_opener(monkeypatch, error)
+    client = ShopifyClient(DOMAIN, OFFLINE)
+    with pytest.raises(AppError) as exc:
+        client._request("/admin/oauth/access_token", b"", {})
+    assert exc.value.code == "SHOPIFY_CREDENTIALS_REJECTED" and exc.value.status == 403
+    assert suffix in exc.value.message and "SYNTH provider text" not in exc.value.message
+
+
 @pytest.mark.parametrize(("header", "expected"), [("7", 7), ("999", 60), ("soon", 2), (None, 2)])
 def test_http_429_carries_bounded_retry_after(monkeypatch, header, expected):
     fake_opener(monkeypatch, http_error(429, header))
@@ -271,6 +296,18 @@ def test_probe_rejects_write_scopes_missing_scopes_and_other_stores(
 
     monkeypatch.setattr(client, "query", fake_query)
     assert code_of(lambda: asyncio.run(client.probe())) == code
+
+
+def test_write_scope_message_names_the_granted_write_scopes(monkeypatch):
+    client = ShopifyClient(DOMAIN, OFFLINE)
+
+    async def fake_query(*_):
+        return probe_result(READ + ["write_products", "write_inventory"], DOMAIN)
+
+    monkeypatch.setattr(client, "query", fake_query)
+    with pytest.raises(AppError) as exc:
+        asyncio.run(client.probe())
+    assert "(write_inventory, write_products)" in exc.value.message
 
 
 def test_probe_returns_shop_and_sorted_scopes(monkeypatch):
