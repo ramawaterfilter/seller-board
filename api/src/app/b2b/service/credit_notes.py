@@ -6,6 +6,7 @@ trigger), GST reversed on the invoice's heads unless it is a commercial (non-GST
 from sqlalchemy import text
 
 from app.b2b.service.common import attach_number, dec, guarded, load
+from app.b2b.service.stock import restock
 from app.errors import AppError
 from app.tax.domain.gst import ZERO, cn_deadline, gst_split, quantise
 
@@ -166,7 +167,8 @@ def post(conn, workspace, user_id, note_id, revision: int, doc_no: str | None) -
                     WHERE id = :id AND workspace_id = :ws"""),
             {"no": number, "m": mode, "u": user_id, "id": note_id, "ws": workspace},
         )
-    return {"id": note_id, "revision": revision + 1, "doc_no": number}
+    stock = restock(conn, workspace, user_id, note, number)
+    return {"id": note_id, "revision": revision + 1, "doc_no": number, "stock": stock}
 
 
 def list_notes(conn, workspace) -> list[dict]:

@@ -169,6 +169,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   orders, CSV import (validate, then drafts only), read-only compliance reminders; verified
   in the browser with two users.
 
+- Replica M8b B2B slice 31b (2026-12-15, WP-31): collections (append-only receipts with
+  TDS and bank charges, FIFO or explicit allocation, reversals, aging buckets, MSME flag from
+  the seller's Udyam status, DSO, ECL), export invoices in foreign currency with LUT / IGST
+  and FX gain at receipt, stock deduction on dispatch (policy switch), commission rules,
+  contribution and price realisation, and B2B in the P&L through b2b.v_posted_sales_fact
+  (intercompany eliminated in the consolidated view; a duplicate override removes the
+  channel order); verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -237,11 +245,9 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M8b (WP-31 slice 31b): Collections / receivables with TDS, aging, MSME, DSO (SCR-125,
-CALC-098), export invoices with FX realisation (CALC-099), stock deduction on dispatch
-(CALC-092/096), commission, price realisation and ECL (SCR-127, CALC-103), B2B contribution
-(CALC-097), price lists, and B2B in the P&L via b2b.v_posted_sales_fact (incl. the
-channel-order exclusion for duplicate overrides). M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
+M9 (real Shopify data, WP-12 / WP-35). WP-31 left: price lists (F-M01), CON-33 lead
+pipeline (31c, conditional), unrealised FX revaluation, TDS certificate reconciliation,
+B2B region detail by state, Playwright e2e. M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
 SCR-117 PWA, SCR-118 explain, QBO / Tally formats (DISC-23), e-mail delivery, worker
 schedules, real payouts and the settlement bridge (M9). M4..M6 are complete apart from
 these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065

@@ -6,6 +6,7 @@ full-value credit note, compliance references recorded once. Nothing is sent any
 
 from sqlalchemy import text
 
+from app.b2b.domain.receivables import add_months
 from app.b2b.service.common import attach_number, guarded, load
 from app.b2b.service.invoices import (
     TOTALS_SET,
@@ -14,6 +15,7 @@ from app.b2b.service.invoices import (
     totals_params,
     write_lines,
 )
+from app.b2b.service.stock import dispatch
 from app.errors import AppError
 from app.tax.service import masters as tax
 
@@ -96,10 +98,19 @@ def approve(conn, workspace, user_id, invoice_id, revision: int) -> dict:
         conn, workspace, inv["doc_date"], lines, inv, inv["supply_type"], True
     )
     lut = None
-    if inv["supply_type"] == "sez_lut":
+    if inv["supply_type"] in ("sez_lut", "export_lut"):
         lut = tax.valid_lut(conn, workspace, inv["legal_entity_id"], inv["doc_date"])
         if lut is None:
             raise AppError(422, "LUT_MISSING", "Record a LUT valid on the invoice date first.")
+    due = None
+    if inv["doc_type"] == "export_invoice":  # CALC-099 realisation deadline (⚠ FEMA months)
+        months = conn.execute(
+            text(
+                "SELECT export_realisation_months FROM tax.entity_setting WHERE legal_entity_id = :e"
+            ),
+            {"e": inv["legal_entity_id"]},
+        ).scalar_one_or_none()
+        due = add_months(inv["doc_date"], months or 9)
     status = check_duplicates(conn, workspace, inv | {"grand_total": totals.grand_total})
     if status == "blocked" and inv["dedup_status"] != "overridden":
         _block(conn, workspace, invoice_id)
@@ -111,16 +122,17 @@ def approve(conn, workspace, user_id, invoice_id, revision: int) -> dict:
         )
     keep = inv["dedup_status"] if inv["dedup_status"] in ("acknowledged", "overridden") else status
     with guarded(conn):
-        write_lines(conn, workspace, invoice_id, lines, rates, ins, totals)
+        write_lines(conn, workspace, invoice_id, lines, rates, ins, totals, inv["currency"])
         conn.execute(
             text(f"""UPDATE b2b.invoice SET {TOTALS_SET}, status = 'approved', checker_id = :u,
-                     approved_at = now(), lut_id = :lut, customer_snapshot = (SELECT jsonb_build_object('legal_name', legal_name, 'gstin', gstin,
+                     approved_at = now(), lut_id = :lut, realisation_due_date = :rdue, customer_snapshot = (SELECT jsonb_build_object('legal_name', legal_name, 'gstin', gstin,
                        'state_code', state_code, 'customer_code', customer_code) FROM b2b.customer WHERE id = :cust), dedup_status = :dd,
                      updated_at = now(), revision = revision + 1 WHERE id = :id AND workspace_id = :ws"""),
             {
                 "u": user_id,
                 "lut": lut,
                 "cust": inv["customer_id"],
+                "rdue": due,
                 "dd": keep,
                 "id": invoice_id,
                 "ws": workspace,
@@ -182,7 +194,8 @@ def post(conn, workspace, user_id, invoice_id, revision: int, doc_no: str | None
                     WHERE id = :id AND workspace_id = :ws"""),
             {"no": number, "m": mode, "u": user_id, "id": invoice_id, "ws": workspace},
         )
-    return {"id": invoice_id, "revision": revision + 1, "doc_no": number}
+    stock = dispatch(conn, workspace, user_id, inv, number)
+    return {"id": invoice_id, "revision": revision + 1, "doc_no": number, "stock": stock}
 
 
 def cancel(
@@ -212,11 +225,21 @@ def compliance_refs(conn, workspace, invoice_id, revision: int, refs: dict) -> d
         raise AppError(
             409, "INVALID_STATE_TRANSITION", "References are recorded on posted invoices."
         )
-    values = {k: refs.get(k) or inv[k] for k in ("irn", "irn_ack_date", "ewb_no", "ewb_date")}
+    keys = (
+        "irn",
+        "irn_ack_date",
+        "ewb_no",
+        "ewb_date",
+        "shipping_bill_no",
+        "shipping_bill_date",
+        "port_code",
+    )
+    values = {k: refs.get(k) or inv[k] for k in keys}
     with guarded(conn):
         conn.execute(
             text("""UPDATE b2b.invoice SET irn = :irn, irn_ack_date = :irn_ack_date, ewb_no = :ewb_no,
-                    ewb_date = :ewb_date, updated_at = now(), revision = revision + 1
+                    ewb_date = :ewb_date, shipping_bill_no = :shipping_bill_no,
+                    shipping_bill_date = :shipping_bill_date, port_code = :port_code, updated_at = now(), revision = revision + 1
                     WHERE id = :id AND workspace_id = :ws"""),
             {"id": invoice_id, "ws": workspace, **values},
         )

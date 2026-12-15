@@ -24,6 +24,9 @@ GUARD_CODES = {  # trigger message -> (status, code, message)
     ),
     "COMPLIANCE_REF_SET_ONCE": (409, "IRN and e-way bill references can be recorded only once."),
     "CN_EXCEEDS_INVOICE": (422, "Credit notes would exceed the invoice line."),
+    "ALLOCATION_EXCEEDS_OUTSTANDING": (422, "The allocation is more than the invoice still owes."),
+    "ALLOCATION_EXCEEDS_RECEIPT": (422, "Allocations are more than the receipt, TDS and charges."),
+    "ALLOCATION_INVOICE_NOT_POSTED": (422, "Receipts are allocated only to posted invoices."),
 }
 
 

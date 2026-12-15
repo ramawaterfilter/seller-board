@@ -16,6 +16,7 @@ from app.tax.domain.gst import supply_type
 
 ZERO = Decimal(0)
 SEZ = {"sez_lut", "sez_igst"}
+EXPORT = {"export_lut", "export_igst"}
 
 
 def _customer(conn, workspace, customer_id) -> dict:
@@ -54,19 +55,38 @@ def _context(conn, workspace, customer: dict, body: dict) -> dict:
             422, "SUPPLIER_STATE_MISSING", "Set the entity's GST state in Tax masters first."
         )
     export_mode = body.get("export_mode")
-    if export_mode not in (None, *SEZ):
-        raise AppError(422, "VALIDATION_ERROR", "Export invoices arrive with slice 31b.")
-    pos = (
-        body.get("place_of_supply") or customer["place_of_supply_default"] or customer["state_code"]
-    )
-    if pos is None:
-        raise AppError(422, "PLACE_OF_SUPPLY_REQUIRED", "Choose the place of supply.")
+    if export_mode not in (None, *SEZ, *EXPORT):
+        raise AppError(422, "VALIDATION_ERROR", "Unknown supply type.")
+    if export_mode in EXPORT:  # CALC-099: foreign currency at the document rate, no place of supply
+        currency = body.get("currency") or customer["currency"]
+        rate = (
+            dec(body["fx_rate"])
+            if body.get("fx_rate")
+            else (Decimal(1) if currency == "INR" else None)
+        )
+        if rate is None or rate <= 0:
+            raise AppError(422, "FX_RATE_REQUIRED", "Enter the rate to INR on the invoice date.")
+        pos, doc_type = None, "export_invoice"
+    else:
+        currency, rate, doc_type = "INR", Decimal(1), "invoice"
+        pos = (
+            body.get("place_of_supply")
+            or customer["place_of_supply_default"]
+            or customer["state_code"]
+        )
+        if pos is None:
+            raise AppError(422, "PLACE_OF_SUPPLY_REQUIRED", "Choose the place of supply.")
+    supply = supply_type(state, pos, export_mode)
     return {
         "legal_entity_id": entity,
         "store_id": store,
         "supplier_state_code": state,
         "place_of_supply": pos,
-        "supply_type": supply_type(state, pos, export_mode),
+        "supply_type": supply,
+        "doc_type": doc_type,
+        "currency": currency,
+        "fx_rate": rate,
+        "lut_mode": supply in ("sez_lut", "export_lut"),
     }
 
 
@@ -112,7 +132,9 @@ def _totals(conn, workspace, doc_date, lines: list[dict], body: dict, supply: st
     return rates, ins, totals
 
 
-def write_lines(conn, workspace, invoice_id, lines, rates, ins, totals) -> None:
+def write_lines(
+    conn, workspace, invoice_id, lines, rates, ins, totals, currency: str = "INR"
+) -> None:
     conn.execute(
         text("DELETE FROM b2b.invoice_line WHERE invoice_id = :id AND workspace_id = :ws"),
         {"id": invoice_id, "ws": workspace},
@@ -124,7 +146,7 @@ def write_lines(conn, workspace, invoice_id, lines, rates, ins, totals) -> None:
               hsn, qty, list_price, disc_pct, invoice_discount_alloc, taxable, hsn_rate_id, gst_rate,
               cgst, sgst, igst, currency, warehouse_id, foc)
             VALUES (:ws, :inv, :n, :v, :d, :hsn, :qty, :lp, :disc, :alloc, :tx, :rid, :rate,
-              :c, :s, :i, 'INR', :wh, :foc)"""),
+              :c, :s, :i, :cur, :wh, :foc)"""),
             {
                 "ws": workspace,
                 "inv": invoice_id,
@@ -142,6 +164,7 @@ def write_lines(conn, workspace, invoice_id, lines, rates, ins, totals) -> None:
                 "c": o.cgst,
                 "s": o.sgst,
                 "i": o.igst,
+                "cur": currency,
                 "wh": ln["warehouse_id"],
                 "foc": i.foc,
             },
@@ -188,7 +211,6 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
         "fb": dec(body.get("freight_borne") or 0),
         "ic": customer["counterparty_legal_entity_id"],
         "is_ic": customer["counterparty_legal_entity_id"] is not None,
-        "lut_mode": ctx["supply_type"] == "sez_lut",
         "rt": body.get("external_ref_type") if ref else None,
         "ref": ref,
         "src": source,
@@ -204,12 +226,12 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
             invoice_id = conn.execute(
                 text("""
                 INSERT INTO b2b.invoice (workspace_id, legal_entity_id, store_id, customer_id, doc_date,
-                  fy, supply_type, supplier_state_code, place_of_supply, export_lut, currency,
+                  fy, doc_type, fx_rate, supply_type, supplier_state_code, place_of_supply, export_lut, currency,
                   salesperson_id, territory_id, credit_terms_days, due_date, invoice_discount,
                   freight_charged, freight_borne, is_intercompany, counterparty_legal_entity_id,
                   external_ref_type, external_ref, source, import_batch_id, maker_id, notes)
-                VALUES (:ws, :legal_entity_id, :store_id, :cust, :d, tax.india_fy(:d), :supply_type,
-                  :supplier_state_code, :place_of_supply, :lut_mode, 'INR', :sp, :ter,
+                VALUES (:ws, :legal_entity_id, :store_id, :cust, :d, tax.india_fy(:d), :doc_type, :fx_rate, :supply_type,
+                  :supplier_state_code, :place_of_supply, :lut_mode, :currency, :sp, :ter,
                   :terms, :due, :disc, :fc_in, :fb, :is_ic, :ic, :rt, :ref, :src, :batch, :u,
                   :notes)
                 RETURNING id"""),
@@ -219,7 +241,7 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
                 text(f"UPDATE b2b.invoice SET {TOTALS_SET} WHERE id = :id"),
                 {"id": invoice_id, **totals_params(totals)},
             )
-            write_lines(conn, workspace, invoice_id, lines, rates, ins, totals)
+            write_lines(conn, workspace, invoice_id, lines, rates, ins, totals, ctx["currency"])
     except IntegrityError as exc:
         if unique_violation(exc):
             raise AppError(
@@ -242,11 +264,12 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
     ref = normalise_ref(body.get("external_ref"))
     try:
         with guarded(conn):
-            write_lines(conn, workspace, invoice_id, lines, rates, ins, totals)
+            write_lines(conn, workspace, invoice_id, lines, rates, ins, totals, ctx["currency"])
             conn.execute(
                 text(f"""
                 UPDATE b2b.invoice SET customer_id = :cust, doc_date = :d, supply_type = :supply_type,
-                  place_of_supply = :place_of_supply, export_lut = :lut_mode,
+                  place_of_supply = :place_of_supply, export_lut = :lut_mode, doc_type = :doc_type,
+                  currency = :currency, fx_rate = :fx_rate,
                   credit_terms_days = :terms, due_date = :due, invoice_discount = :disc,
                   freight_charged = :fc_in, freight_borne = :fb, is_intercompany = :is_ic,
                   counterparty_legal_entity_id = :ic, external_ref_type = :rt, external_ref = :ref,
@@ -265,7 +288,6 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
                     "fb": dec(body.get("freight_borne") or 0),
                     "ic": customer["counterparty_legal_entity_id"],
                     "is_ic": customer["counterparty_legal_entity_id"] is not None,
-                    "lut_mode": ctx["supply_type"] == "sez_lut",
                     "rt": body.get("external_ref_type") if ref else None,
                     "ref": ref,
                     "sp": customer["salesperson_id"],

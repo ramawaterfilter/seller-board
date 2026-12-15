@@ -31,8 +31,8 @@ def seed_b2b(conn, workspace, maker_id, checker_id) -> dict:
     params = {"ws": workspace, "e": entity, "store": store, "mk": maker_id, "ck": checker_id}
     conn.execute(
         text("""INSERT INTO ws.store (id, workspace_id, name, channel, market, currency, timezone,
-                legal_entity_id) VALUES (:store, :ws, 'B2B India (SYNTH)', 'b2b', 'IN', 'INR',
-                'Asia/Kolkata', :e) ON CONFLICT DO NOTHING"""),
+                legal_entity_id, tax_basis) VALUES (:store, :ws, 'B2B India (SYNTH)', 'b2b', 'IN', 'INR',
+                'Asia/Kolkata', :e, 'exclusive') ON CONFLICT DO NOTHING"""),
         params,
     )
     conn.execute(
@@ -50,6 +50,7 @@ def seed_b2b(conn, workspace, maker_id, checker_id) -> dict:
     for doc_type, prefix, mode in (
         ("invoice", "B2B/26-27/", "internal"),
         ("credit_note", "", "external"),
+        ("export_invoice", "EXP/26-27/", "internal"),
     ):
         conn.execute(
             text("""INSERT INTO b2b.doc_series (workspace_id, legal_entity_id, fy, doc_type, prefix,
@@ -95,3 +96,103 @@ def seed_b2b(conn, workspace, maker_id, checker_id) -> dict:
             },
         )
     return {"entity": entity, "store": store, "customers": ids}
+
+
+def seed_b2b_documents(conn, workspace, maker_id, checker_id, today, count: int = 8) -> list:
+    """Posted synthetic invoices over recent weeks of FY 2026-27 (through the same draft ->
+    approve -> post services, maker != checker) and one receipt, so the B2B channel shows in the
+    P&L, collections and performance screens. Idempotent per workspace."""
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from app.b2b.service import invoices, receivables, workflow
+    from app.tax.domain.gst import india_fy
+
+    done = conn.execute(
+        text("SELECT count(*) FROM b2b.invoice WHERE workspace_id = :ws AND source = 'manual'"),
+        {"ws": workspace},
+    ).scalar_one()
+    if done or india_fy(today) != "2026-27":  # number series are seeded for FY 2026-27 only
+        return []
+    fy_start = today.replace(year=2026, month=4, day=1)
+    ids = {
+        r[0]: r[1]
+        for r in conn.execute(
+            text("SELECT variant_sku, id FROM cost.product_variant WHERE workspace_id = :ws"),
+            {"ws": workspace},
+        ).all()
+    }
+    wh = conn.execute(
+        text("SELECT id FROM inv.warehouse WHERE workspace_id = :ws AND code = 'WH-IN-FACTORY'"),
+        {"ws": workspace},
+    ).scalar_one_or_none()
+    if wh is None or not {"SKU-GF-17L", "SKU-CARBON-4", "SKU-CANDLE-2"} <= set(ids):
+        return []
+    made = []
+    for k in range(count):
+        day = max(fy_start, today - timedelta(days=6 * k + 2))
+        code = CUSTOMERS[k % len(CUSTOMERS)][0]
+        lines = [
+            {
+                "variant_id": ids["SKU-GF-17L"],
+                "warehouse_id": wh,
+                "hsn": "842121",
+                "qty": Decimal(4 + k % 5),
+                "list_price": Decimal("4200"),
+                "disc_pct": Decimal("0.05"),
+            }
+        ]
+        if k % 3 == 0:
+            lines.append(
+                {
+                    "variant_id": ids["SKU-CARBON-4"],
+                    "warehouse_id": wh,
+                    "hsn": "842199",
+                    "qty": Decimal(10),
+                    "list_price": Decimal("1300"),
+                    "disc_pct": Decimal("0"),
+                }
+            )
+        if k % 4 == 1:  # a free sample now and then (GV-109 shape)
+            lines.append(
+                {
+                    "variant_id": ids["SKU-CARBON-4"],
+                    "warehouse_id": wh,
+                    "hsn": "842199",
+                    "qty": Decimal(2),
+                    "list_price": Decimal("900"),
+                    "disc_pct": Decimal("0"),
+                    "foc": True,
+                }
+            )
+        inv = invoices.create_draft(
+            conn,
+            workspace,
+            maker_id,
+            {
+                "customer_id": _id(workspace, "customer", code),
+                "doc_date": day,
+                "lines": lines,
+                "freight_charged": Decimal(300) if k % 2 else Decimal(0),
+                "freight_borne": Decimal(450),
+                "external_ref_type": "customer_po",
+                "external_ref": f"SYNTH-PO-{k + 1:03d}",
+            },
+        )
+        workflow.approve(conn, workspace, checker_id, inv["id"], 1)
+        made.append(workflow.post(conn, workspace, checker_id, inv["id"], 2, None)["doc_no"])
+    receivables.record_receipt(
+        conn,
+        workspace,
+        maker_id,
+        {
+            "customer_id": _id(workspace, "customer", "C-001"),
+            "receipt_date": today,
+            "mode": "bank_transfer",
+            "bank_ref": "SYNTH-UTR-0001",
+            "amount_received": Decimal("20000"),
+            "currency": "INR",
+            "fx_rate": Decimal(1),
+        },
+    )
+    return made

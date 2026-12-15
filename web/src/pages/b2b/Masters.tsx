@@ -16,7 +16,8 @@ interface Masters {
   rates: { id: string; hsn_code: string; description: string | null; gst_rate: string; effective_from: string; effective_to: string | null;
     source_note: string; maker_id: string; checker_id: string | null; maker: string; checker: string | null; revision: number }[];
   settings: { legal_entity_id: string; name: string; country: string; state_code: string | null; gstin: string | null; aato_cr: string | null;
-    udyam_registered: boolean | null; ewb_threshold: string; revision: number | null }[];
+    udyam_registered: boolean | null; ewb_threshold: string; tds_194q_rate: string; tds_threshold: string; msme_payment_days: number;
+    export_realisation_months: number; revision: number | null }[];
   luts: { id: string; entity: string; fy: string; lut_ref: string; valid_from: string; valid_to: string }[];
   series: { id: string; entity: string; fy: string; doc_type: string; prefix: string; pad_width: number; next_no: number; numbering_mode: string }[];
 }
@@ -24,19 +25,25 @@ interface Flag { invoice_id: string; doc_no: string; doc_date: string; customer:
 const FLAG: Record<string, string> = { irn_missing: 'IRN not recorded', irn_late: 'IRN past 30 days', ewb_missing: 'E-way bill not recorded', hsn_digits_short: 'HSN digits short' };
 
 function EntitySetting({ s, p, run, busy }: { s: Masters['settings'][number]; p: TaxProps; busy: boolean; run: (a: () => Promise<unknown>) => Promise<boolean> }) {
-  const [f, setF] = useState({ state_code: s.state_code ?? '', gstin: s.gstin ?? '', aato_cr: s.aato_cr ?? '', udyam: s.udyam_registered == null ? '' : String(s.udyam_registered), ewb: s.ewb_threshold });
+  const [f, setF] = useState({ state_code: s.state_code ?? '', gstin: s.gstin ?? '', aato_cr: s.aato_cr ?? '', udyam: s.udyam_registered == null ? '' : String(s.udyam_registered), ewb: s.ewb_threshold,
+    tds: s.tds_194q_rate, tdsThreshold: s.tds_threshold, msme: String(s.msme_payment_days), months: String(s.export_realisation_months) });
   return <form className="batch-form b2b-line" aria-label={`Tax settings for ${s.name}`} onSubmit={e => { e.preventDefault();
     void run(() => send('PUT', `/tax/entity-settings/${s.legal_entity_id}`, p.workspace, p.csrf, { revision: s.revision,
       state_code: f.state_code || null, gstin: f.gstin.toUpperCase() || null, aato_cr: f.aato_cr || null,
-      udyam_registered: f.udyam === '' ? null : f.udyam === 'true', ewb_threshold: f.ewb || null })); }}>
+      udyam_registered: f.udyam === '' ? null : f.udyam === 'true', ewb_threshold: f.ewb || null, tds_194q_rate: f.tds || null,
+      tds_threshold: f.tdsThreshold || null, msme_payment_days: Number(f.msme) || null, export_realisation_months: Number(f.months) || null })); }}>
     <strong className="b2b-entity">{s.name}</strong>
     <label className="topbar-field"><span>GST state code</span><input pattern="^\d{2}$" disabled={!p.canTaxWrite} value={f.state_code} onChange={e => setF({ ...f, state_code: e.target.value.trim() })} /></label>
     <label className="topbar-field"><span>Entity GSTIN</span><input pattern="^[0-9]{2}[A-Za-z0-9]{13}$" disabled={!p.canTaxWrite} value={f.gstin} onChange={e => setF({ ...f, gstin: e.target.value.trim() })} /></label>
-    <label className="topbar-field"><span>AATO (₹ crore)</span><input inputMode="decimal" pattern="^\d{1,8}(\.\d{1,2})?$" placeholder="Unknown" disabled={!p.canTaxWrite}
+    <label className="topbar-field"><span>AATO (₹ crore)</span><input inputMode="decimal" pattern="^\d{1,8}(\.\d{1,4})?$" placeholder="Unknown" disabled={!p.canTaxWrite}
       value={f.aato_cr} onChange={e => setF({ ...f, aato_cr: e.target.value.trim() })} /></label>
     <label className="topbar-field"><span>Udyam registered</span><select disabled={!p.canTaxWrite} value={f.udyam} onChange={e => setF({ ...f, udyam: e.target.value })}>
       <option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option></select></label>
     <label className="topbar-field"><span>E-way bill threshold</span><input inputMode="decimal" pattern={AMOUNT} disabled={!p.canTaxWrite} value={f.ewb} onChange={e => setF({ ...f, ewb: e.target.value.trim() })} /></label>
+    <label className="topbar-field"><span>Buyer TDS rate</span><input pattern="^(0(\.\d{1,6})?|1(\.0{1,6})?)$" disabled={!p.canTaxWrite} value={f.tds} onChange={e => setF({ ...f, tds: e.target.value.trim() })} /></label>
+    <label className="topbar-field"><span>TDS threshold</span><input inputMode="decimal" pattern={AMOUNT} disabled={!p.canTaxWrite} value={f.tdsThreshold} onChange={e => setF({ ...f, tdsThreshold: e.target.value.trim() })} /></label>
+    <label className="topbar-field"><span>MSME payment days</span><input inputMode="numeric" pattern="^\d{1,3}$" disabled={!p.canTaxWrite} value={f.msme} onChange={e => setF({ ...f, msme: e.target.value.trim() })} /></label>
+    <label className="topbar-field"><span>Export realisation (months)</span><input inputMode="numeric" pattern="^\d{1,2}$" disabled={!p.canTaxWrite} value={f.months} onChange={e => setF({ ...f, months: e.target.value.trim() })} /></label>
     {p.canTaxWrite && <button type="submit" className="secondary-button" disabled={busy}>Save</button>}
   </form>;
 }

@@ -914,3 +914,43 @@ Not built (slice 31b / later): receivables, TDS, aging, MSME, DSO, export invoic
 realisation, stock deduction, commission / ECL, contribution, price lists, B2B in the P&L and
 the profit.order_exclusion on override, CON-33 lead pipeline (31c, conditional), Playwright
 e2e. GST rates and thresholds remain UNVERIFIED until CA sign-off.
+
+## 2026-12-15 — replica M8b: B2B slice 31b — collections, export FX, stock, commission, B2B in the P&L (WP-31; REQ-110, REQ-111, REQ-114, REQ-115, REQ-182)
+
+- Migration 0019_b2b_receivables_export (additive): tax.entity_setting gains TDS rate and
+  threshold, MSME payment days and export realisation months (⚠ CA); b2b.policy (DSO window,
+  ECL loss rates, stock-deduction switch); invoice shipping-bill references (set once, guard
+  replaced); b2b.receipt (append-only, reversal rows) and b2b.receipt_allocation (FX gain or
+  loss per allocation; trigger: posted invoices only, never above the receipt or the
+  outstanding); b2b.commission_rule; v_posted_sales_fact gains counterparty and freight rows;
+  b2b.v_channel_order_exclusion; B2B stores tax-exclusive.
+- Domain b2b/domain/receivables.py: incremental TDS, aging buckets, MSME (None = unknown), DSO
+  (1 dp), export FX and deadline, COGS / free goods, contribution, realisation, ECL. Golden
+  adapters GV-109, GV-110, GV-111, GV-112, GV-116 (100 vectors through app code, 44 xfail).
+- Services / API: GET /b2b/receivables (aging, customer DSO / ECL / available credit, expected
+  TDS, export realisation status, receipts), POST /b2b/receipts (FIFO or explicit), POST
+  /b2b/receipts/{id}/reverse (checker), GET / PUT /b2b/policy, GET /b2b/performance (FY to
+  date by default, computed server-side), POST /b2b/commission-rules; export invoices
+  (export_lut / export_igst, currency + document rate, LUT check, realisation deadline);
+  stock movements at posting through inventory.service.movements.
+- Profit: build_book adds posted B2B documents from b2b.v_posted_sales_fact only (sales ex-GST,
+  GST tax-exclusive, credit notes as refunds, free goods as expenses, freight charged and
+  borne, period-method COGS); the consolidated view eliminates intercompany B2B sales; a
+  checker's duplicate override excludes the Shopify draft / Amazon Business order; "all
+  dates" starts at the first B2B document too.
+- Web: pages/b2b/Collections.tsx (SCR-125 collections + policy, SCR-127 performance + rules);
+  export fields on invoice entry; TDS / MSME / FEMA settings on Tax masters.
+Checks: backend full run 365 passed + 44 xfailed, coverage 92 % (before three small fixes);
+after them api/tests/b2b + golden + profit + reporting 164 passed + 44 xfailed and api/tests/b2b
+18 passed with app/b2b + app/tax 94 %; head 0019, downgrade/upgrade exit 0; ruff clean;
+check_register ok; reference_calcs 155/155; web 96 passed (17 files), build ok. Browser check
+(seeded 8 posted invoices + a receipt, removed): collections ECL 1,529.88 = 1,72,634 x 0.5 % +
+66,671 x 1 %; B2B P&L sales 2,59,305 incl. GST, shipping 3,600, COGS 1,47,000, tax 39,555,
+gross profit 69,150, 8 orders; performance net sales 2,19,750 (= P&L ex-GST) and a 2 %
+commission of 4,395.
+Bugs found: the AATO setting was echoed with 4 decimals but validated with 2 (saving the Tax
+masters form would fail); the B2B P&L was empty for "all dates" (start came from ledger orders
+only); B2B freight borne was in gross profit but its line was hidden; intercompany elimination
+must follow the consolidated entity view, not the stores left after a channel filter.
+Not built: price lists, CON-33 drafts (31c), unrealised FX revaluation, TDS certificate
+reconciliation, B2B regions by state (shown as IN), Playwright e2e.

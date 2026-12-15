@@ -36,7 +36,14 @@ APPLIED = """c.workspace_id = {h}.workspace_id AND c.matched_order_id = {h}.id
 COURIER_RTO = f"""EXISTS (SELECT 1 FROM ing.courier_charge c
         WHERE {APPLIED.format(h="h")} AND (c.shipment_status = 'rto' OR c.rto_charge > 0))"""
 RULE = _rule("h")
-EXCLUDED = f"({RULE} OR {COURIER_RTO})"  # sale, tax, COGS, refunds and order count leave
+# CALC-100 override: a posted B2B invoice declared the source of truth for this channel order's
+# reference (Shopify draft order / Amazon Business order) -> the channel order leaves sales.
+B2B_DUPLICATE = """EXISTS (SELECT 1 FROM b2b.v_channel_order_exclusion bx
+        WHERE bx.workspace_id = h.workspace_id AND bx.legal_entity_id = h.legal_entity_id
+          AND bx.external_ref = upper(regexp_replace(h.external_reference, '\\s', '', 'g'))
+          AND ((h.channel = 'shopify' AND h.sales_channel_detail = 'draft_orders')
+               OR (h.channel = 'amazon' AND h.is_business_order)))"""
+EXCLUDED = f"({RULE} OR {COURIER_RTO} OR {B2B_DUPLICATE})"  # sale, tax, COGS, refunds, orders leave
 # Costs of an excluded order are dropped only when no matching rule retains them; RTO
 # orders always keep theirs.
 COSTS_DROPPED = f"({RULE} AND NOT {_rule('h', 'AND x.retain_costs')} AND NOT {COURIER_RTO})"

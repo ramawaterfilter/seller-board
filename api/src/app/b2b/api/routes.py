@@ -8,10 +8,18 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.b2b.service import credit_notes, imports, invoices, masters, workflow
+from app.b2b.service import (
+    credit_notes,
+    imports,
+    invoices,
+    masters,
+    performance,
+    receivables,
+    workflow,
+)
 from app.tax.api.routes import AMOUNT, _read, _write
 from app.workspace.api.deps import database, require_permission, selected_workspace
 from app.workspace.service.rbac import permitted
@@ -86,7 +94,9 @@ class InvoiceBody(Strict):
     customer_id: UUID
     doc_date: date
     place_of_supply: str | None = Field(default=None, pattern=STATE)
-    export_mode: Literal["sez_lut", "sez_igst"] | None = None
+    export_mode: Literal["sez_lut", "sez_igst", "export_lut", "export_igst"] | None = None
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    fx_rate: str | None = Field(default=None, pattern=r"^\d{1,10}(\.\d{1,10})?$")
     invoice_discount: str = Field(default="0", pattern=AMOUNT)
     freight_charged: str = Field(default="0", pattern=AMOUNT)
     freight_borne: str = Field(default="0", pattern=AMOUNT)
@@ -126,6 +136,9 @@ class RefsBody(Strict):
     irn_ack_date: date | None = None
     ewb_no: str | None = Field(default=None, pattern=r"^[0-9]{12}$")
     ewb_date: date | None = None
+    shipping_bill_no: str | None = Field(default=None, pattern=r"^[A-Za-z0-9/-]{1,20}$")
+    shipping_bill_date: date | None = None
+    port_code: str | None = Field(default=None, pattern=r"^[A-Z0-9]{3,10}$")
 
 
 class CnLine(Strict):
@@ -562,4 +575,178 @@ async def import_history(
         request,
         workspace,
         lambda c: {"items": imports.history(c, workspace), "template": imports.TEMPLATE},
+    )
+
+
+# --- slice 31b: collections (SCR-125), performance (SCR-127) ---------------------------------
+class AllocationBody(Strict):
+    invoice_id: UUID
+    amount: str = Field(default="0", pattern=AMOUNT)
+    tds: str = Field(default="0", pattern=AMOUNT)
+    bank_charges: str = Field(default="0", pattern=AMOUNT)
+
+
+class ReceiptBody(Strict):
+    customer_id: UUID
+    receipt_date: date
+    mode: Literal["bank_transfer", "cheque", "upi", "card", "cash", "other"]
+    bank_ref: str | None = Field(default=None, max_length=60)
+    amount_received: str = Field(pattern=AMOUNT)
+    currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")
+    fx_rate: str = Field(default="1", pattern=r"^\d{1,10}(\.\d{1,10})?$")
+    tds_withheld: str = Field(default="0", pattern=AMOUNT)
+    tds_section: str | None = Field(default=None, max_length=20)
+    bank_charges: str = Field(default="0", pattern=AMOUNT)
+    allocations: list[AllocationBody] = Field(default_factory=list, max_length=200)
+
+
+class ReverseBody(Strict):
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class PolicyBody(Strict):
+    revision: int | None = None
+    dso_window_days: int = Field(default=90, ge=1, le=730)
+    ecl_matrix: dict[Literal["0-30", "31-45", "46-60", "61-90", ">90"], str]
+    stock_deduction: bool = False
+
+
+class RuleBody(Strict):
+    legal_entity_id: UUID
+    salesperson_id: UUID | None = None
+    basis: Literal["invoiced", "collected"]
+    rate: str = Field(pattern=PCT)
+    valid_from: date
+    valid_to: date | None = None
+
+
+@router.get("/receivables")
+async def receivables_view(
+    request: Request,
+    as_of: date | None = None,
+    workspace=Depends(selected_workspace),
+    user=Depends(READ),
+):
+    return await _read(
+        request,
+        workspace,
+        lambda c: receivables.aging(c, workspace, as_of)
+        | {"receipts": receivables.list_receipts(c, workspace)},
+    )
+
+
+@router.post("/receipts", status_code=201)
+async def record_receipt(
+    body: ReceiptBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
+):
+    data = body.model_dump()
+    data["allocations"] = [a.model_dump() for a in body.allocations]
+    return await _write(
+        request,
+        workspace,
+        user,
+        lambda c: receivables.record_receipt(c, workspace, user["id"], data),
+        "b2b.receipt_recorded",
+        "b2b_receipt",
+        after={"amount": data["amount_received"], "currency": data["currency"]},
+    )
+
+
+@router.post("/receipts/{receipt_id}/reverse", status_code=201)
+async def reverse_receipt(
+    receipt_id: UUID,
+    body: ReverseBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(APPROVE),
+):
+    return await _write(
+        request,
+        workspace,
+        user,
+        lambda c: receivables.reverse_receipt(c, workspace, user["id"], receipt_id, body.reason),
+        "b2b.receipt_reversed",
+        "b2b_receipt",
+        entity_id=receipt_id,
+        after={"reason": body.reason},
+    )
+
+
+@router.get("/policy")
+async def get_policy(request: Request, workspace=Depends(selected_workspace), user=Depends(READ)):
+    return await _read(request, workspace, lambda c: {"items": receivables.policy(c, workspace)})
+
+
+@router.put("/policy/{entity_id}")
+async def put_policy(
+    entity_id: UUID,
+    body: PolicyBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(APPROVE),
+):
+    import json
+    from decimal import Decimal, InvalidOperation
+
+    try:
+        if any(not (0 <= Decimal(v) <= 1) for v in body.ecl_matrix.values()):
+            raise InvalidOperation
+    except InvalidOperation as exc:
+        from app.errors import AppError
+
+        raise AppError(
+            422, "VALIDATION_ERROR", "Provision rates are fractions between 0 and 1."
+        ) from exc
+    data = body.model_dump() | {"ecl_matrix_json": json.dumps(body.ecl_matrix)}
+    return await _write(
+        request,
+        workspace,
+        user,
+        lambda c: receivables.put_policy(c, workspace, user["id"], entity_id, data),
+        "b2b.policy_updated",
+        "legal_entity",
+        entity_id=entity_id,
+        after={"stock_deduction": body.stock_deduction},
+    )
+
+
+@router.get("/performance")
+async def performance_view(
+    request: Request,
+    start: date | None = Query(default=None, alias="from"),
+    end: date | None = Query(default=None, alias="to"),
+    group: Literal["salesperson", "territory", "customer"] = "salesperson",
+    workspace=Depends(selected_workspace),
+    user=Depends(READ),
+):
+    """Defaults to the Indian financial year to date (India time), computed here, not in the browser."""
+    from app.errors import AppError
+    from app.profit.service.report import today_in
+
+    today = today_in("Asia/Kolkata")
+    end = end or today
+    start = start or date(today.year if today.month >= 4 else today.year - 1, 4, 1)
+    if end < start:
+        raise AppError(422, "VALIDATION_ERROR", "The end date is before the start date.")
+    return await _read(
+        request,
+        workspace,
+        lambda c: performance.performance(c, workspace, start, end, group)
+        | {"rules": performance.list_rules(c, workspace)},
+    )
+
+
+@router.post("/commission-rules", status_code=201)
+async def add_rule(
+    body: RuleBody, request: Request, workspace=Depends(selected_workspace), user=Depends(APPROVE)
+):
+    data = body.model_dump()
+    return await _write(
+        request,
+        workspace,
+        user,
+        lambda c: {"id": performance.add_rule(c, workspace, user["id"], data)},
+        "b2b.commission_rule_added",
+        "commission_rule",
+        after=data,
     )
