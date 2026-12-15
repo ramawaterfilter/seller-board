@@ -1,5 +1,5 @@
 import {
-  Boxes, ClipboardList, Clock, FileDown, FileText, LayoutDashboard, Package, PlugZap, Receipt,
+  Boxes, ClipboardList, Clock, FileDown, FileText, LayoutDashboard, LayoutGrid, Package, PlugZap, Receipt,
   Settings, Store, Table2, TriangleAlert, Truck, UserCog, UserRound, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
@@ -14,6 +14,7 @@ export interface NavGroupDef { label: string; items: NavEntry[] }
 export const NAV_GROUPS: NavGroupDef[] = [
   { label: 'Shopify & B2B', items: [
     { screen: 'SCR-120', label: 'Business overview', icon: LayoutDashboard },
+    { screen: 'SCR-003', label: 'Summary dashboard', icon: LayoutGrid },
     { screen: 'SCR-124', label: 'B2B invoices & credits', icon: FileText },
     { screen: 'SCR-122', label: 'B2B customers', icon: Users },
     { screen: 'SCR-125', label: 'Collections', icon: Clock },

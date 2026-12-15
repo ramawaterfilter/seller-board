@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CircleHelp, Download, Search } from 'lucide-react';
+import { LineageButton } from '../../components/LineageDrawer';
 import { Dialog, EmptyState, ErrorState } from '../../components/ui';
 import { MorePopover } from '../../components/ui/MorePopover';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -65,14 +66,14 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
   const m = summary.data?.metrics;
   const currency = summary.data?.currency ?? '';
   const periodLabel = PERIODS.find(([key]) => key === filter.period)?.[1] ?? filter.period;
-  const kpis: [string, React.ReactNode, string][] = m ? [
-    ['Sales incl. tax', <MoneyText value={m.sales} />, 'Selected dates'],
-    ['Net profit', <MoneyText value={m.net_profit} className="positive-figure" />, 'After recorded costs'],
-    ['NP margin · ex. tax', percent(m.np_margin), 'Profit / ex-tax sales'],
-    ['Orders', m.orders, `${m.units} net units`],
-    ['Blended ROAS', multiple(m.roas), 'Sales incl. tax / advertising'],
-    ['POAS', multiple(m.poas), 'Net profit / advertising'],
-    ['MER', multiple(m.mer), 'D2C only · B2B excluded'],
+  const kpis: [string, React.ReactNode, string, string][] = m ? [
+    ['Sales incl. tax', <MoneyText value={m.sales} />, 'Selected dates', 'sales'],
+    ['Net profit', <MoneyText value={m.net_profit} className="positive-figure" />, 'After recorded costs', 'net_profit'],
+    ['NP margin · ex. tax', percent(m.np_margin), 'Profit / ex-tax sales', 'np_margin'],
+    ['Orders', m.orders, `${m.units} net units`, 'orders'],
+    ['Blended ROAS', multiple(m.roas), 'Sales incl. tax / advertising', 'roas'],
+    ['POAS', multiple(m.poas), 'Net profit / advertising', 'poas'],
+    ['MER', multiple(m.mer), 'D2C only · B2B excluded', 'mer'],
   ] : [];
 
   function exportAs(kind: 'csv' | 'xlsx') {
@@ -93,10 +94,11 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
       detail="Your access, or the entity / channel / store filters, leave no store to report on." />}
 
     <section className="kpi-grid" aria-label="Key figures" aria-busy={summary.loading}>
-      {kpis.map(([label, value, hint]) => <button type="button" className="kpi-card" key={label}
-        onClick={() => m && setDetail({ label, metrics: m })}>
-        <span className="kpi-label">{label}</span><strong>{value}</strong>
-        <span className="tiny muted">{hint}</span></button>)}
+      {kpis.map(([label, value, hint, metric]) => <div className="kpi-item" key={label}>
+        <button type="button" className="kpi-card" onClick={() => m && setDetail({ label, metrics: m })}>
+          <span className="kpi-label">{label}</span><strong>{value}</strong>
+          <span className="tiny muted">{hint}</span></button>
+        <LineageButton metric={metric} label={label} /></div>)}
       {summary.loading && !m && <p role="status" className="tiny">Loading figures…</p>}
     </section>
 
@@ -120,7 +122,8 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
               ['Advertising cost', <MoneyText value={t.ad_cost} />], ['Blended ROAS', multiple(t.roas)],
               ['Gross profit', <MoneyText value={t.gross_profit} />]] as [string, React.ReactNode][]).map(([label, value]) =>
               <div className="metric metric-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
-            <div className="metric metric-row net-profit"><span>Net profit</span><strong><MoneyText value={t.net_profit} /></strong></div>
+            <div className="metric metric-row net-profit"><span>Net profit</span><strong><MoneyText value={t.net_profit} />
+              {tile.key !== 'forecast' && <LineageButton metric="net_profit" label={`Net profit · ${TILE_LABELS[tile.key]}`} period={tile.key} />}</strong></div>
             <Flags flags={t.flags} />
           </div>
           <div className="tile-actions">

@@ -153,6 +153,9 @@ def test_help_catalogue_lists_in_scope_calcs_only(env):
     in_scope = {c["id"] for c in register["calculations"] if c["scope"] == "IN"}
     assert omitted and not omitted & set(ids)
     assert set(ids) == in_scope
+    assert (
+        "sellerboard" not in r.text.lower()
+    )  # no vendor name in the UI (CALC-051 is "Compat-mode …")
 
 
 @pytest.mark.req("REQ-155")

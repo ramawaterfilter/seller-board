@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Building2, ChevronRight, FileSearch, LayoutGrid, LogOut, Search, ShieldCheck, UserRound } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { Brand, Dialog } from '../components/ui';
-import { DataQualityBarSlot } from '../components/ui/DataQualityBarSlot';
+import { DataQualityBar } from '../components/DataQualityBar';
+import { LineageContext } from '../components/LineageDrawer';
 import { ROUTES, type ScreenId } from '../routes';
 import { SCREEN_CONTRACTS } from '../screenContracts.generated';
 import { CommandPalette } from './CommandPalette';
@@ -67,10 +68,11 @@ export function Shell({ screen, filter, setFilter, go, workspace, workspaceName,
   const stores = entityStores.filter(s => !filter.channel || s.channel === filter.channel);
   const currencies = [...new Set([directory.reportingCurrency, ...stores.map(s => s.currency)].filter(Boolean))];
   const filterValue = useMemo(() => ({ filter, setFilter }), [filter, setFilter]);
+  const lineage = useMemo(() => ({ workspace, preview, onSessionExpired, go }), [workspace, preview, onSessionExpired, go]);
   const tabs = screen ? tabsFor(screen) : undefined;
   const meta = screen ? SCREEN_CONTRACTS[screen] : undefined;
 
-  return <FilterContext.Provider value={filterValue}>
+  return <FilterContext.Provider value={filterValue}><LineageContext.Provider value={lineage}>
     <div className="app-shell"><a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar"><Brand />
         <div className="workspace-badge"><span className="workspace-initials" aria-hidden="true">
@@ -158,7 +160,8 @@ export function Shell({ screen, filter, setFilter, go, workspace, workspaceName,
                   {currencies.filter(c => c !== directory.reportingCurrency).map(c => <option key={c} value={c}>{c}</option>)}
                 </select></label>
             </section>}
-            <DataQualityBarSlot note="Source freshness checks arrive with WP-34; each figure shows its own flags" />
+            <DataQualityBar workspace={workspace} preview={preview} onSessionExpired={onSessionExpired} go={go}
+              note="Sign in to a workspace to see source freshness; each figure shows its own flags" />
           </>}
           {children}
           <footer className="app-footer"><span>Rama Commerce Intelligence</span>
@@ -181,5 +184,5 @@ export function Shell({ screen, filter, setFilter, go, workspace, workspaceName,
         </dl>
         <p className="tiny">All requirements remain unaccepted until their work package passes its gates.</p>
       </div></Dialog>}
-  </FilterContext.Provider>;
+  </LineageContext.Provider></FilterContext.Provider>;
 }

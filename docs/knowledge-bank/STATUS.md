@@ -210,6 +210,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   second-person sign-off; verified in the browser. BLOCKER-ish: the real export headers and
   sign convention are UNVERIFIED until a sample export is supplied.
 
+- Replica M12 trust layer (2026-12-16, WP-34 / WP-08; F-B14 REQ-081, F-A05 REQ-005): live
+  SCR-130 data-quality bar on every screen (GET /data-quality: missing COGS, estimated shipping /
+  payment fees, unclassified fees, unmatched courier, unmapped locations, FX missing, estimated
+  ad spend, stale sources; null never 0), SCR-129 lineage drawer behind an info button on KPIs,
+  tiles and P&L rows (GET /explain/{metric}: CALC contract, signed inputs, compat == CM check,
+  source counts, nested to 3 levels), SCR-003 Summary dashboard (/summary: per-store + Total
+  tiles, chart, P&L); calc names shown without the vendor name; verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`

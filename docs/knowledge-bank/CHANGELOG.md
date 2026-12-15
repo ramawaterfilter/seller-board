@@ -1079,3 +1079,30 @@ by the creator refused with SECOND_PERSON_REQUIRED.
 Not built: dashboard_by_product / orders / pl_table export kinds, nightly recon job (compare runs
 on upload or on request), PL_MODE_MISMATCH alert, data-quality bar link. Open item: real export
 headers and cost sign convention need a sample export (treat as a DISC item).
+
+## 2026-12-16 — replica M12: trust layer (data-quality bar, lineage drawer, Summary)
+
+Built with four parallel agents (two backend, two web) and integrated here; no migration.
+- API: reporting/{service,api}/quality.py GET /data-quality (profit filters and scope; checks
+  only when there is an issue; severity order; money as 4-dp strings, signed like the P&L;
+  FX missing nulls every amount); profit/{service,api}/explain.py GET /explain/{metric}
+  (compat / CM, CALC ids checked against the register: COGS is CALC-005 because the book uses
+  the period method; ROAS / POAS / MER added for the KPI cards, MER lists only spend until
+  D2C sales is a metric); platform/help.py calculation() helper and _neutral() so register
+  calc names reach the UI without the vendor name (Help and lineage).
+- Web: components/DataQualityBar.tsx (pill + chips linking to the fix screen, last update
+  per source, polite live region; collapse state is the only localStorage item),
+  components/LineageDrawer.tsx (+ LineageButton on KPIs, tiles, P&L rows), pages/Summary.tsx
+  (SCR-003 in the sidebar after Business overview).
+Checks: backend full run 452 passed + 38 xfailed with 13 b2b setup errors caused by my
+browser-check seed migrating the sandbox DB at the same time (CREATE ROLE race); b2b rerun alone
+18 passed, 94 %; explain / quality 100 % / 99 % / 100 %; ruff clean; check_register ok;
+reference_calcs 155/155; web 142 passed (24 files), build ok; affected tests rerun after the
+browser fixes (12 backend, 40 web). Browser (synthetic, MTD): bar "3 issues" -> Unclassified
+fees 4 (-7,483.53), Missing COGS 1, Estimated ad spend 60; Net profit drawer CALC-051 with "-"
+(COGS missing) and inputs; Gross profit level lists the compat lines in signed order; Summary
+shows Total + 4 stores with EUR / GBP source amounts. Docker Desktop's engine stopped during the
+first run; the user restarted it.
+Not built: Summary tab / selection memory, XLSX export, Refunds / Estimated payout tiles;
+role-based hiding of lineage source rows; worked examples in the drawer; links from source rows.
+Debt: reporting/service/quality.py imports a private helper from app.platform.diagnostics.

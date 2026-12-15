@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Decimal from 'decimal.js';
+import { LineageButton } from '../../components/LineageDrawer';
 import { EmptyState, ErrorState } from '../../components/ui';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { profitPath, useApiGet, type Pnl } from '../../profitApi';
@@ -53,7 +54,8 @@ export function PnL({ workspace, preview, onSessionExpired }: {
       <tbody>{data.rows.map(row => {
         const max = row.values.reduce((m, v) => v ? Decimal.max(m, new Decimal(v.amount).abs()) : m, new Decimal(0));
         return <tr key={row.line} className={TOTAL_LINES.has(row.line) ? 'total-row' : undefined}>
-          <th scope="row">{LINE_LABELS[row.line] ?? row.line}</th>
+          <th scope="row">{LINE_LABELS[row.line] ?? row.line}
+            <LineageButton metric={row.line} label={LINE_LABELS[row.line] ?? row.line} basis={basis} /></th>
           {row.values.map((value, i) => <td key={data.columns[i]}
             className={`numeric${heat ? ` heat-${heatLevel(value, max)}` : ''}`}><MoneyText value={value} /></td>)}
           <td className="numeric strong-cell"><MoneyText value={row.total} /></td>

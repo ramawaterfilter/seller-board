@@ -30,6 +30,7 @@ import { AccountSettings } from './pages/AccountSettings';
 import { MyAccess } from './pages/MyAccess';
 import { Diagnostics } from './pages/settings/Diagnostics';
 import { Help } from './pages/Help';
+import { SummaryDashboard } from './pages/Summary';
 import { Stub } from './pages/Stub';
 import { Shell } from './shell/Shell';
 import { filterQuery, parseFilter, type ReportFilter } from './shell/filters';
@@ -171,6 +172,10 @@ export function App() {
         if (screen === 'SCR-017') return <OrderItems key={workspace} {...profit} />;
         return <Overview key={workspace} {...profit} lockedChannel={screen === 'SCR-090' ? match?.params.channel : undefined} />;
       }
+      case 'SCR-003':
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
+        return <SummaryDashboard key={workspace} workspace={workspace} preview={preview} onSessionExpired={expireSession}
+          onOpenStore={id => navigate(pathFor('SCR-120') + filterQuery({ ...filter, store: id }))} />;
       case 'SCR-020':
       case 'SCR-021':
       case 'SCR-030':
