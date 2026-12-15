@@ -3,11 +3,13 @@ import { ArrowRight, CircleCheck, Link2, Pause, Plus, RefreshCw, ShieldCheck, Sh
 import { api, ApiError, type Grant } from '../api';
 import { EmptyState, ErrorNotice } from '../components/ui';
 import { When } from '../components/When';
+import { ShopifyReporting } from './ShopifyReporting';
 
 interface Connection {
   id: string; shop_domain: string; country: string; auth_mode: 'client_credentials' | 'offline_token';
   status: string; shop_name: string | null; currency: string | null; timezone: string | null;
   scopes: string[]; last_success_at: string | null; last_error: string | null; revision: number;
+  store_id: string | null; sync_due: boolean; normalized_at: string | null;
 }
 interface Job { id: string; state: string; produced_raw_count: number; error_code: string | null; params: { stream?: string } }
 
@@ -22,6 +24,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [adding, setAdding] = useState(false);
+  const [stores, setStores] = useState<{ id: string; name: string; channel: string; market: string; active: boolean }[]>([]);
   const priorJobs = useRef<Record<string, string>>({});
   const canManage = grants.some(g => ['*', 'connectors.manage'].includes(g.function_code) && g.product_scope === '*');
   const headers = { 'X-Workspace-Id': workspace, 'X-CSRF-Token': csrf };
@@ -34,6 +37,8 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
       });
       if (signal?.aborted) return;
       setConnections(result.connections); setDemo(result.demo_mode);
+      const directory = await api<{ stores: typeof stores }>('/stores', { headers: { 'X-Workspace-Id': workspace }, signal });
+      if (!signal?.aborted) setStores(directory.stores);
     } catch (err) {
       if (signal?.aborted) return;
       if (err instanceof ApiError && err.status === 401) onSessionExpired();
@@ -126,14 +131,15 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
           : <div className="connection-grid">{connections.map(c => {
             const job = jobs[c.id]?.[0];
             const running = job && ['queued', 'running'].includes(job.state);
-            return <section className="panel connection-card" key={c.id} aria-labelledby={`store-${c.id}`}><div className="connection-card-heading"><ShoppingBag size={24} /><div><h2 id={`store-${c.id}`}>{c.shop_name || c.shop_domain}</h2><p>{c.shop_domain}</p></div><span className="outline-badge">{c.status === 'connected' ? <CircleCheck size={14} /> : <TriangleAlert size={14} />}{c.status.replaceAll('_', ' ')}</span></div><dl><dt>Country / currency</dt><dd>{c.country} / {c.currency ?? 'Not verified'}</dd><dt>Timezone</dt><dd>{c.timezone ?? 'Not verified'}</dd><dt>Last complete sync</dt><dd><When value={c.last_success_at} tz={c.timezone ?? 'UTC'} /></dd><dt>Order window</dt><dd>Last 60 days · raw import</dd><dt>Authentication</dt><dd>{c.auth_mode === 'client_credentials' ? 'Client credentials' : 'Offline token'}</dd></dl>
+            return <section className="panel connection-card" key={c.id} aria-labelledby={`store-${c.id}`}><div className="connection-card-heading"><ShoppingBag size={24} /><div><h2 id={`store-${c.id}`}>{c.shop_name || c.shop_domain}</h2><p>{c.shop_domain}</p></div><span className="outline-badge">{c.status === 'connected' ? <CircleCheck size={14} /> : <TriangleAlert size={14} />}{c.status.replaceAll('_', ' ')}</span></div><dl><dt>Country / currency</dt><dd>{c.country} / {c.currency ?? 'Not verified'}</dd><dt>Timezone</dt><dd>{c.timezone ?? 'Not verified'}</dd><dt>Last complete sync</dt><dd><When value={c.last_success_at} tz={c.timezone ?? 'UTC'} /></dd><dt>Order window</dt><dd>{c.normalized_at ? 'Since the last sync (by update time)' : 'Last 60 days on the first sync'}</dd><dt>Authentication</dt><dd>{c.auth_mode === 'client_credentials' ? 'Client credentials' : 'Offline token'}</dd></dl>
               <div className="credential-instructions"><strong>Backend credential setup</strong><code>uv run python scripts/setup_shopify_credentials.py {c.id}</code><p className="tiny">Run from the project root. Inputs are hidden and saved encrypted locally.</p></div>
               {c.last_error && <p className="connection-error">Connection issue: {c.last_error}</p>}
               {job && <div className="job-status" role="status"><strong>Latest sync: {job.state}</strong><span>{job.produced_raw_count} new or changed raw records{job.params.stream ? ` · ${job.params.stream}` : ''}</span>{job.error_code && <span>{job.error_code} · Existing imported records are retained.</span>}</div>}
-              <div className="connection-actions"><button className="secondary-button" disabled={disabled || running || c.status === 'paused' || c.status === 'disconnected'} onClick={() => void action(c, 'check')}><Link2 size={16} />{busy === c.id ? 'Please wait…' : 'Verify connection'}</button><button className="primary-button" disabled={disabled || running || c.status !== 'connected'} onClick={() => void action(c, 'sync')}><RefreshCw size={16} />{running ? 'Sync in progress' : 'Sync now'}</button><button className="text-button" disabled={disabled} onClick={() => void action(c, c.status === 'paused' || c.status === 'disconnected' ? 'pending_auth' : 'paused')}><Pause size={15} />{c.status === 'paused' || c.status === 'disconnected' ? 'Re-enable' : 'Pause'}</button><button className="text-button" disabled={disabled || c.status === 'disconnected'} onClick={() => void action(c, 'disconnected')}><Unplug size={15} />Disconnect locally</button></div></section>;
+              <div className="connection-actions"><button className="secondary-button" disabled={disabled || running || c.status === 'paused' || c.status === 'disconnected'} onClick={() => void action(c, 'check')}><Link2 size={16} />{busy === c.id ? 'Please wait…' : 'Verify connection'}</button><button className="primary-button" disabled={disabled || running || c.status !== 'connected'} onClick={() => void action(c, 'sync')}><RefreshCw size={16} />{running ? 'Sync in progress' : 'Sync now'}</button><button className="text-button" disabled={disabled} onClick={() => void action(c, c.status === 'paused' || c.status === 'disconnected' ? 'pending_auth' : 'paused')}><Pause size={15} />{c.status === 'paused' || c.status === 'disconnected' ? 'Re-enable' : 'Pause'}</button><button className="text-button" disabled={disabled || c.status === 'disconnected'} onClick={() => void action(c, 'disconnected')}><Unplug size={15} />Disconnect locally</button></div>
+              <ShopifyReporting c={c} workspace={workspace} csrf={csrf} stores={stores} disabled={disabled} onChanged={() => void reload()} onSessionExpired={onSessionExpired} /></section>;
           })}</div>}
       </>}
-    <div className="info-note"><TriangleAlert size={18} /><span>Manual sync imports products, variants, inventory and recent order records. Profit reporting, fees, full refund accounting, older-order backfills and automatic webhook updates are not implemented yet.</span></div>
+    <div className="info-note"><TriangleAlert size={18} /><span>Syncs import products, variants, inventory, orders, taxes, discounts, shipping and refunds, and bring them into the reports once a store is linked. Not yet: orders older than 60 days (needs Shopify's read_all_orders approval), Shopify Payments payouts and actual gateway fees, sales channel / draft-order detection and ship-to regions. Webhooks mark a store as due; syncs still start here until the background scheduler exists.</span></div>
     {!preview && canManage && <button className="text-button" onClick={() => void reload()} disabled={!!busy}><RefreshCw size={16} />Refresh connections</button>}
   </>;
 }

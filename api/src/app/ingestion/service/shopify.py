@@ -23,48 +23,122 @@ FIELDS = {
         "id",
         "createdAt",
         "updatedAt",
+        "processedAt",
         "cancelledAt",
         "displayFinancialStatus",
         "displayFulfillmentStatus",
+        "currencyCode",
+        "presentmentCurrencyCode",
     ),
     "order_line": ("id", "sku", "quantity"),
 }
+MONEY_FIELDS = (
+    "currentTotalPriceSet",
+    "totalRefundedSet",
+    "originalUnitPriceSet",
+    "discountedTotalSet",
+    "totalPriceSet",
+    "subtotalPriceSet",
+    "totalTaxSet",
+    "currentTotalDiscountsSet",
+    "totalShippingPriceSet",
+)
 
 
-def safe_record(kind: str, node: dict, parent_id: str | None = None) -> dict:
-    """Explicit allow-list at raw-write; never persist an unexpected provider field."""
+def _money(value) -> dict:
+    """A MoneyBag reduced to shop money with a 4-dp string amount (never a float)."""
+    try:
+        money = value["shopMoney"]
+        amount = Decimal(money["amount"])
+        if (
+            not amount.is_finite()
+            or amount.as_tuple().exponent < -4
+            or abs(amount) >= Decimal("1e14")
+        ):
+            raise ValueError("unsupported precision")
+        currency = money["currencyCode"]
+        if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
+            raise ValueError("invalid currency")
+        return {"shopMoney": {"amount": format(amount, ".4f"), "currencyCode": currency}}
+    except (InvalidOperation, ValueError, TypeError, KeyError):
+        raise AppError(
+            502, "SHOPIFY_MONEY_INVALID", "Shopify returned an invalid amount or currency."
+        ) from None
+
+
+def _text(value, limit=120):
+    return value[:limit] if isinstance(value, str) else None
+
+
+def safe_record(kind: str, node: dict, parent_id: str | None = None, salt: str = "") -> dict:
+    """Explicit allow-list at raw-write; never persist an unexpected provider field. Customer
+    identity (Level 1 only) is kept as a salted hash, never the provider id; no name, e-mail,
+    phone or address is requested (Level 2)."""
     result = {key: node.get(key) for key in FIELDS[kind]}
     if not isinstance(result["id"], str):
         raise AppError(502, "SHOPIFY_RESPONSE_INVALID", "A Shopify record has no identifier.")
     for field in ("product", "inventoryItem", "variant"):
         if field in node and node[field] is not None:
             result[field] = {"id": node[field]["id"]}
-    for field in (
-        "currentTotalPriceSet",
-        "totalRefundedSet",
-        "originalUnitPriceSet",
-        "discountedTotalSet",
-    ):
-        if field in node:
-            money = node[field]["shopMoney"]
-            try:
-                amount = Decimal(money["amount"])
-                if (
-                    not amount.is_finite()
-                    or amount.as_tuple().exponent < -4
-                    or abs(amount) >= Decimal("1e14")
-                ):
-                    raise ValueError("unsupported precision")
-                currency = money["currencyCode"]
-                if not isinstance(currency, str) or len(currency) != 3 or not currency.isalpha():
-                    raise ValueError("invalid currency")
-                result[field] = {
-                    "shopMoney": {"amount": format(amount, ".4f"), "currencyCode": currency}
+    for field in MONEY_FIELDS:
+        if node.get(field) is not None:
+            result[field] = _money(node[field])
+    if kind == "order":
+        result["tags"] = [_text(t, 60) for t in node.get("tags") or [] if isinstance(t, str)][:50]
+        customer = (node.get("customer") or {}).get("id")
+        result["customerHash"] = (
+            hashlib.sha256(f"{salt}:{customer}".encode()).hexdigest() if customer else None
+        )
+        result["taxLines"] = [
+            {
+                "title": _text(t.get("title"), 40),
+                "rate": t.get("rate"),
+                "priceSet": _money(t["priceSet"]),
+            }
+            for t in node.get("taxLines") or []
+        ]
+        result["transactions"] = [
+            {
+                "id": t["id"],
+                "kind": t.get("kind"),
+                "status": t.get("status"),
+                "gateway": _text(t.get("gateway"), 80),
+                "processedAt": t.get("processedAt"),
+                "amountSet": _money(t["amountSet"]),
+            }
+            for t in node.get("transactions") or []
+        ]
+        result["refunds"] = []
+        for r in node.get("refunds") or []:
+            items = r.get("refundLineItems") or {}
+            result["refunds"].append(
+                {
+                    "id": r["id"],
+                    "createdAt": r.get("createdAt"),
+                    "totalRefundedSet": _money(r["totalRefundedSet"])
+                    if r.get("totalRefundedSet")
+                    else None,
+                    "truncated": bool((items.get("pageInfo") or {}).get("hasNextPage")),
+                    "refundLineItems": [
+                        {
+                            "quantity": li.get("quantity"),
+                            "restockType": li.get("restockType"),
+                            "lineItem": {"id": (li.get("lineItem") or {}).get("id")},
+                            "subtotalSet": _money(li["subtotalSet"])
+                            if li.get("subtotalSet")
+                            else None,
+                            "totalTaxSet": _money(li["totalTaxSet"])
+                            if li.get("totalTaxSet")
+                            else None,
+                        }
+                        for li in items.get("nodes") or []
+                    ],
                 }
-            except (InvalidOperation, ValueError, TypeError, KeyError):
-                raise AppError(
-                    502, "SHOPIFY_MONEY_INVALID", "Shopify returned an invalid amount or currency."
-                ) from None
+            )
+    if kind == "order_line":
+        result["taxLines"] = [
+            {"priceSet": _money(t["priceSet"])} for t in node.get("taxLines") or []
+        ]
     if kind == "inventory_level":
         result["location"] = {"id": node["location"]["id"], "name": node["location"]["name"]}
         result["quantities"] = [
@@ -130,6 +204,10 @@ def public_connection(row):
         "last_success_at": row["last_success_at"],
         "last_error": row["last_error"],
         "revision": row["revision"],
+        "store_id": row.get("store_id"),
+        "sync_due": row.get("sync_due", False),
+        "sync_cursor": row.get("sync_cursor"),
+        "normalized_at": row.get("normalized_at"),
     }
 
 
@@ -182,7 +260,7 @@ async def record_page(
             raise AppError(409, "CONNECTOR_PAUSED", "Connection is not active.")
         inserted = 0
         for node in nodes:
-            body = safe_record(kind, node, parent_id)
+            body = safe_record(kind, node, parent_id, salt=str(connector_id))
             content = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             digest = hashlib.sha256(content.encode()).hexdigest()
             version = source_version or body.get("updatedAt") or body.get("createdAt")
@@ -263,7 +341,7 @@ async def pages(client, operation, root, variables=None, parent=None):
 
 
 async def run_sync(database, settings, workspace, user, connector_id, job_id, trace):
-    error = None
+    error, newest, summary = None, None, None
     try:
         async with asyncio.timeout(600):
             async with database.transaction(workspace) as session:
@@ -309,12 +387,20 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
                                     node["id"],
                                     source_version=str(job_id),
                                 )
-            since = (datetime.now(UTC) - timedelta(days=60)).date().isoformat()
-            async for nodes in pages(
-                client, queries.ORDERS, "orders", {"query": f"created_at:>={since}"}
-            ):
+            # Incremental by updated_at after the first run; the first run is bounded to the 60
+            # days read_orders allows (read_all_orders approval: DISC-10, BACKFILL_LIMIT).
+            cursor = row.get("sync_cursor")
+            if cursor:
+                search = f"updated_at:>='{cursor.astimezone(UTC).isoformat()}'"
+            else:
+                search = (
+                    f"created_at:>={(datetime.now(UTC) - timedelta(days=60)).date().isoformat()}"
+                )
+            async for nodes in pages(client, queries.ORDERS, "orders", {"query": search}):
                 await record_page(database, workspace, user, connector_id, "order", nodes, job_id)
                 for node in nodes:
+                    stamp = datetime.fromisoformat(node["updatedAt"].replace("Z", "+00:00"))
+                    newest = stamp if newest is None or stamp > newest else newest
                     async for lines in pages(
                         client, queries.LINES, "lineItems", {"id": node["id"]}, "order"
                     ):
@@ -329,6 +415,18 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
                             node["id"],
                             source_version=node["updatedAt"],
                         )
+        async with database.transaction(workspace) as session:
+            await session.execute(
+                text("""UPDATE ing.connector
+                  SET sync_cursor = GREATEST(COALESCE(sync_cursor, :n), :n), sync_due = false
+                  WHERE id = :id AND workspace_id = :ws"""),
+                {
+                    "n": newest or datetime.now(UTC) - timedelta(days=60),
+                    "id": connector_id,
+                    "ws": workspace,
+                },
+            )
+        summary = await normalize_after_sync(database, workspace, connector_id)
     except AppError as exc:
         error = exc.code
     except (TimeoutError, asyncio.CancelledError):
@@ -369,5 +467,18 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
             trace_id=trace,
             entity_type="connector",
             entity_id=str(connector_id),
-            after={"job_id": str(job_id), "error_code": error},
+            after={"job_id": str(job_id), "error_code": error, "normalized": summary is not None},
         )
+
+
+async def normalize_after_sync(database, workspace, connector_id):
+    """Raw -> ledger for a linked connection; an unlinked one keeps its raw for later."""
+    from app.ingestion.service.shopify_normalize import normalize
+
+    try:
+        async with database.transaction(workspace) as session:
+            return await session.run_sync(lambda conn: normalize(conn, workspace, connector_id))
+    except AppError as exc:
+        if exc.code in {"CONNECTOR_NOT_LINKED", "STORE_ENTITY_MISSING", "STORE_CHANNEL_MISMATCH"}:
+            return None
+        raise

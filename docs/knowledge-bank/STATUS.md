@@ -177,6 +177,13 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   (intercompany eliminated in the consolidated view; a duplicate override removes the
   channel order); verified in the browser.
 
+- Replica M9 Shopify into the ledger (2026-12-15, WP-12 / WP-35): validated order / line
+  queries (taxes, discounts, shipping, refunds, transactions, tags, hashed customer id),
+  incremental sync by updated_at, raw -> ledger normalisation (orders, lines, refunds,
+  catalogue + SKU map, inventory snapshots via the location map), store link, per-day
+  raw-vs-ledger reconciliation, HMAC webhooks with GDPR request log; verified in the browser
+  with synthetic raw (no real Shopify access used).
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -245,7 +252,11 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M9 (real Shopify data, WP-12 / WP-35). WP-31 left: price lists (F-M01), CON-33 lead
+M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the
+custom app per store, run scripts/setup_shopify_credentials.py, link each connection to its
+store on Stores & data sources, then Sync. BLOCKERS: DISC-10 (app path, read_all_orders,
+webhook topic names), DISC-11 (Payments payouts query paths, gateway fee actuals), DISC-29
+(sales channel / draft-order fields); no background scheduler yet (sync_due is shown only). WP-31 left: price lists (F-M01), CON-33 lead
 pipeline (31c, conditional), unrealised FX revaluation, TDS certificate reconciliation,
 B2B region detail by state, Playwright e2e. M7 left: account settings tabs, SCR-114 diagnostics, SCR-116 help,
 SCR-117 PWA, SCR-118 explain, QBO / Tally formats (DISC-23), e-mail delivery, worker
