@@ -33,7 +33,7 @@ PASSWORD = "synthetic-password-for-tests"
 DAY = "2026-10-05"
 pytestmark = pytest.mark.db
 GRANTS = {
-    "maker": ("b2b.read", "b2b.write", "tax.master.write", "tax.master.approve"),
+    "maker": ("b2b.read", "b2b.write", "tax.master.write", "tax.master.approve", "profit.read"),
     "checker": (
         "b2b.read",
         "b2b.approve",
@@ -981,3 +981,430 @@ def test_masters_drafts_lut_and_settings_paths(env):
     assert "invoice_key" in call(env, "maker", "GET", "/b2b/import", 200).json()["template"]
     unknown = call(env, "maker", "GET", "/tax/compliance-flags", 200).json()["items"]
     assert all(isinstance(f["flags"], list) for f in unknown)
+
+
+def _customer(env, code, **extra):
+    body = {
+        "legal_entity_id": str(env["entity"]),
+        "customer_code": code,
+        "legal_name": f"Buyer {code}",
+        "customer_type": "institution",
+        "gst_registration_type": "unregistered",
+        "state_code": "27",
+    } | extra
+    return call(env, "maker", "POST", "/b2b/customers", 201, json=body).json()["id"]
+
+
+def _posted(env, customer_id, qty="10", price="1000", **extra):
+    body = (
+        invoice_body(
+            env,
+            invoice_discount="0",
+            lines=[
+                {
+                    "variant_id": env["variant"],
+                    "warehouse_id": env["warehouse"],
+                    "hsn": "8421",
+                    "qty": qty,
+                    "list_price": price,
+                }
+            ],
+        )
+        | {"customer_id": customer_id}
+        | extra
+    )
+    inv = call(env, "maker", "POST", "/b2b/invoices", 201, json=body).json()
+    return inv | approve_and_post(env, inv)
+
+
+def _row(env, inv_id, as_of):
+    out = call(env, "maker", "GET", "/b2b/receivables", 200, params={"as_of": as_of}).json()
+    return out, next(r for r in out["invoices"] if r["id"] == inv_id)
+
+
+@pytest.mark.req("REQ-110")
+def test_receivables_tds_aging_msme_and_reversal(env):
+    cust = _customer(env, "C-030", tds_194q_deductor=True)
+    inv = _posted(env, cust)  # 10 x 1000 + 18 % IGST (MH) = 11,800.00
+    receipt = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/receipts",
+        201,
+        json={
+            "customer_id": cust,
+            "receipt_date": "2026-10-20",
+            "mode": "bank_transfer",
+            "amount_received": "9000",
+            "tds_withheld": "10",
+            "bank_charges": "50",
+            "allocations": [
+                {"invoice_id": inv["id"], "amount": "9000", "tds": "10", "bank_charges": "50"}
+            ],
+        },
+    ).json()
+    out, row = _row(env, inv["id"], "2026-11-25")
+    assert (row["outstanding"], row["age_days"], row["bucket"], row["days_overdue"]) == (
+        "2740.0000",
+        51,
+        "46-60",
+        21,
+    )
+    assert (
+        row["msme_flag"] is None and out["udyam_unknown"] is True
+    )  # seller Udyam unknown -> UNKNOWN, never true
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/receipts",
+        json={
+            "customer_id": cust,
+            "receipt_date": "2026-10-21",
+            "mode": "upi",
+            "amount_received": "5000",
+            "allocations": [{"invoice_id": inv["id"], "amount": "5000"}],
+        },
+    )
+    assert r.status_code == 422 and code(r) == "ALLOCATION_EXCEEDS_OUTSTANDING"
+    fifo = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/receipts",
+        201,
+        json={
+            "customer_id": cust,
+            "receipt_date": "2026-10-22",
+            "mode": "cash",
+            "amount_received": "1000",
+        },
+    ).json()
+    assert fifo["allocations"][0]["invoice_id"] == inv["id"] and fifo["unallocated"] == "0.0000"
+    _, row = _row(env, inv["id"], "2026-11-25")
+    assert row["outstanding"] == "1740.0000"
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/receipts/{receipt['id']}/reverse",
+        201,
+        json={"reason": "cheque bounced"},
+    )
+    r = call(
+        env, "checker", "POST", f"/b2b/receipts/{receipt['id']}/reverse", json={"reason": "again"}
+    )
+    assert r.status_code == 409
+    out, row = _row(env, inv["id"], "2026-11-25")
+    assert row["outstanding"] == "10800.0000"
+    customer = next(c for c in out["customers"] if c["customer_id"] == cust)
+    assert (
+        customer["dso"] is not None
+        and Decimal(customer["ecl"]) > 0
+        and customer["buckets"]["46-60"] == "10800.0000"
+    )
+    settings = call(env, "maker", "GET", "/tax/masters", 200).json()["settings"]
+    india = next(s for s in settings if s["legal_entity_id"] == str(env["entity"]))
+    call(
+        env,
+        "maker",
+        "PUT",
+        f"/tax/entity-settings/{env['entity']}",
+        200,
+        json={
+            "revision": india["revision"],
+            "state_code": "33",
+            "gstin": "33SYNTH0009Z1Z3",
+            "aato_cr": india["aato_cr"],
+            "udyam_registered": True,
+        },
+    )
+    _, row = _row(env, inv["id"], "2026-11-25")
+    assert row["msme_flag"] is True  # 51 days > min(30, 45) and money still owed
+
+
+@pytest.mark.req("REQ-111")
+def test_export_invoice_fx_realisation(env):
+    cust = _customer(
+        env,
+        "C-031",
+        customer_type="dealer",
+        gst_registration_type="overseas",
+        state_code=None,
+        country="US",
+    )
+    lut = call(
+        env,
+        "maker",
+        "POST",
+        "/tax/lut",
+        json={
+            "legal_entity_id": str(env["entity"]),
+            "lut_ref": "SYNTH-LUT-EXP",
+            "valid_from": "2026-04-01",
+            "valid_to": "2027-03-31",
+        },
+    )
+    assert lut.status_code in (201, 409)
+    inv = _posted(
+        env,
+        cust,
+        qty="10",
+        price="1000",
+        export_mode="export_lut",
+        currency="USD",
+        fx_rate="83.5",
+        doc_date="2026-07-10",
+    )
+    d = detail(env, inv["id"])
+    assert (d["doc_type"], d["currency"], d["igst_total"], d["grand_total"]) == (
+        "export_invoice",
+        "USD",
+        "0.0000",
+        "10000.0000",
+    )
+    assert d["realisation_due_date"] == "2027-04-10" and inv["doc_no"].startswith("EXP/26-27/")
+    paid = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/receipts",
+        201,
+        json={
+            "customer_id": cust,
+            "receipt_date": "2026-09-01",
+            "mode": "bank_transfer",
+            "amount_received": "10000",
+            "currency": "USD",
+            "fx_rate": "84.1",
+        },
+    ).json()
+    assert (
+        paid["allocations"][0]["fx_gain_loss"] == "6000.0000"
+    )  # GV-112 through the API, never Sales
+    _, row = _row(env, inv["id"], "2026-09-02")
+    assert row["outstanding"] == "0.0000"
+    rev = detail(env, inv["id"])["revision"]
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/compliance-refs",
+        200,
+        json={
+            "revision": rev,
+            "shipping_bill_no": "SYNTH-SB-1",
+            "shipping_bill_date": "2026-07-12",
+            "port_code": "INMAA1",
+        },
+    )
+
+
+@pytest.mark.req("REQ-114")
+def test_stock_deduction_on_dispatch_and_sellable_return(env):
+    policy = call(env, "maker", "GET", "/b2b/policy", 200).json()["items"]
+    mine = next(p for p in policy if p["legal_entity_id"] == str(env["entity"]))
+    call(
+        env,
+        "checker",
+        "PUT",
+        f"/b2b/policy/{env['entity']}",
+        200,
+        json={
+            "revision": mine["revision"],
+            "dso_window_days": 90,
+            "stock_deduction": True,
+            "ecl_matrix": mine["ecl_matrix"],
+        },
+    )
+    inv = _posted(env, str(env["customers"]["C-001"]), qty="7")
+    line = detail(env, inv["id"])["lines"][0]
+    cn = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/credit-notes",
+        201,
+        json={
+            "invoice_id": inv["id"],
+            "doc_date": DAY,
+            "reason": "sales_return",
+            "restock": True,
+            "lines": [{"invoice_line_id": line["id"], "qty": "2"}],
+        },
+    ).json()
+    a = call(
+        env, "checker", "POST", f"/b2b/credit-notes/{cn['id']}/approve", 200, json={"revision": 1}
+    ).json()
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/credit-notes/{cn['id']}/post",
+        200,
+        json={"revision": a["revision"], "doc_no": "CN-STOCK-1"},
+    )
+    with env["engine"].connect() as c:
+        moves = c.execute(
+            text("""SELECT kind, qty FROM inv.stock_movement WHERE workspace_id = :ws
+                                  AND (reference = :a OR reference = :b) ORDER BY kind"""),
+            {"ws": env["workspace"], "a": f"B2B {inv['doc_no']}", "b": "B2B return CN-STOCK-1"},
+        ).all()
+    assert [tuple(m) for m in moves] == [("adjust", 2), ("removed", 7)]
+    call(
+        env,
+        "checker",
+        "PUT",
+        f"/b2b/policy/{env['entity']}",
+        200,
+        json={
+            "revision": (mine["revision"] or 0) + 1,
+            "dso_window_days": 90,
+            "stock_deduction": False,
+            "ecl_matrix": mine["ecl_matrix"],
+        },
+    )
+
+
+@pytest.mark.req("REQ-115")
+@pytest.mark.req("REQ-182")
+def test_b2b_in_profit_commission_and_elimination(env):
+    window = {"period": "custom", "from": "2026-10-01", "to": "2026-10-31", "currency": "INR"}
+    with env["engine"].connect() as c:
+        expected = c.execute(
+            text("""SELECT sum(taxable * fx_rate), count(DISTINCT doc_id) FILTER (WHERE doc_kind = 'invoice')
+                                     FROM b2b.v_posted_sales_fact WHERE workspace_id = :ws AND day BETWEEN '2026-10-01' AND '2026-10-31'
+                                     AND counterparty_legal_entity_id IS NULL"""),
+            {"ws": env["workspace"]},
+        ).one()
+    m = call(
+        env, "maker", "GET", "/profit/summary", 200, params=window | {"channel": "b2b"}
+    ).json()["metrics"]
+    assert (
+        Decimal(m["net_sales"]["amount"]) == expected[0] and m["orders"] == expected[1]
+    )  # CALC-095 in the P&L
+    whole = call(
+        env,
+        "maker",
+        "GET",
+        "/profit/summary",
+        200,
+        params={"period": "all", "channel": "b2b", "currency": "INR"},
+    ).json()
+    assert whole["metrics"]["orders"] >= expected[1]  # "all" starts at the first B2B document
+    # intercompany: an ordinary sale in the India view, eliminated where both group entities are in view
+    lk = call(env, "maker", "GET", "/b2b/lookups", 200).json()
+    uk = next(e["id"] for e in lk["entities"] if e["id"] != str(env["entity"]))
+    ic = _customer(
+        env,
+        "C-032",
+        customer_type="intercompany",
+        counterparty_legal_entity_id=uk,
+        gst_registration_type="overseas",
+        state_code=None,
+        country="GB",
+    )
+    _posted(env, ic, qty="3", price="2000", export_mode="export_lut", currency="INR")
+    india = call(
+        env, "maker", "GET", "/profit/summary", 200, params=window | {"entity": str(env["entity"])}
+    ).json()["metrics"]
+    group = call(env, "maker", "GET", "/profit/summary", 200, params=window).json()["metrics"]
+    b2b_india = call(
+        env,
+        "maker",
+        "GET",
+        "/profit/summary",
+        200,
+        params=window | {"entity": str(env["entity"]), "channel": "b2b"},
+    ).json()["metrics"]
+    b2b_group = call(
+        env, "maker", "GET", "/profit/summary", 200, params=window | {"channel": "b2b"}
+    ).json()["metrics"]
+    assert Decimal(b2b_india["net_sales"]["amount"]) - Decimal(
+        b2b_group["net_sales"]["amount"]
+    ) == Decimal("6000")
+    assert india["orders"] > 0 and group["orders"] > 0
+    # commission on invoiced net sales (CALC-103) and contribution per salesperson (CALC-097)
+    sp = next(s["id"] for s in lk["salespeople"] if s["code"] == "SP-01")
+    call(
+        env,
+        "checker",
+        "POST",
+        "/b2b/commission-rules",
+        201,
+        json={
+            "legal_entity_id": str(env["entity"]),
+            "salesperson_id": sp,
+            "basis": "invoiced",
+            "rate": "0.02",
+            "valid_from": "2026-04-01",
+        },
+    )
+    perf = call(
+        env,
+        "maker",
+        "GET",
+        "/b2b/performance",
+        200,
+        params={"from": "2026-10-01", "to": "2026-10-31"},
+    ).json()
+    row = next(r for r in perf["items"] if r["label"] == "Salesperson 01")
+    assert Decimal(row["commission"]) == (Decimal(row["net_sales"]) * Decimal("0.02")).quantize(
+        Decimal("0.0001")
+    )
+    assert row["contribution"] is not None and row["realisation"] is not None
+    # a checker override makes the B2B invoice the source of truth: the draft order leaves Shopify sales
+    with env["engine"].begin() as c:
+        c.execute(
+            text("""UPDATE ledger.order_header SET sales_channel_detail = 'draft_orders', external_reference = 'DO-2002'
+            WHERE id = (SELECT id FROM ledger.order_header WHERE workspace_id = :ws AND channel = 'shopify' AND legal_entity_id = :e
+                        AND order_ts >= '2026-10-02' ORDER BY order_ts LIMIT 1)"""),
+            {"ws": env["workspace"], "e": env["entity"]},
+        )
+    before = call(
+        env, "maker", "GET", "/profit/summary", 200, params=window | {"channel": "shopify"}
+    ).json()["metrics"]["orders"]
+    dup = draft(env, external_ref_type="shopify_draft_order", external_ref="DO-2002")
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{dup['id']}/dedup-override",
+        200,
+        json={"revision": 1, "reason": "B2B is the record"},
+    )
+    approve_and_post(env, dup | {"revision": 2})
+    after = call(
+        env, "maker", "GET", "/profit/summary", 200, params=window | {"channel": "shopify"}
+    ).json()["metrics"]["orders"]
+    assert after == before - 1  # a sale is never counted twice
+
+
+@pytest.mark.req("REQ-107")
+def test_demo_seed_posts_documents_through_the_workflow(env):
+    """The demo B2B seed uses the same draft -> approve -> post path (maker != checker)."""
+    from app.b2b.service.demo import seed_b2b_documents
+
+    workspace = uuid4()
+    with env["engine"].begin() as c:
+        c.execute(
+            text("INSERT INTO ws.workspace(id,name,demo_mode) VALUES (:id,'SYNTH b2b seed',false)"),
+            {"id": workspace},
+        )
+        seed_demo(c, workspace, date(2026, 10, 20), days=30)
+        seed_inventory(c, workspace, date(2026, 10, 20), days=30)
+        seed_b2b(c, workspace, env["users"]["maker"], env["users"]["checker"])
+        made = seed_b2b_documents(
+            c, workspace, env["users"]["maker"], env["users"]["checker"], date(2026, 10, 20)
+        )
+        again = seed_b2b_documents(
+            c, workspace, env["users"]["maker"], env["users"]["checker"], date(2026, 10, 20)
+        )
+        posted = c.execute(
+            text("""SELECT count(*), count(*) FILTER (WHERE maker_id <> checker_id)
+                                   FROM b2b.invoice WHERE workspace_id = :ws AND status = 'posted'"""),
+            {"ws": workspace},
+        ).one()
+    assert made == [f"B2B/26-27/{n:04d}" for n in range(1, 9)] and again == []
+    assert tuple(posted) == (8, 8)

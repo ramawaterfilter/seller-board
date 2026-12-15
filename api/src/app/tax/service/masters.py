@@ -24,6 +24,10 @@ SETTING_KEYS = (
     "irn_late_aato_cr",
     "irn_report_days",
     "ewb_threshold",
+    "tds_194q_rate",
+    "tds_threshold",
+    "msme_payment_days",
+    "export_realisation_months",
 )
 
 
@@ -136,7 +140,10 @@ def entity_settings(conn, workspace) -> list[dict]:
                    s.udyam_registered, COALESCE(s.irn_required_aato_cr, 5) AS irn_required_aato_cr,
                    COALESCE(s.irn_late_aato_cr, 10) AS irn_late_aato_cr,
                    COALESCE(s.irn_report_days, 30) AS irn_report_days,
-                   COALESCE(s.ewb_threshold, 50000) AS ewb_threshold, s.revision
+                   COALESCE(s.ewb_threshold, 50000) AS ewb_threshold,
+                   COALESCE(s.tds_194q_rate, 0.001) AS tds_194q_rate, COALESCE(s.tds_threshold, 5000000) AS tds_threshold,
+                   COALESCE(s.msme_payment_days, 45) AS msme_payment_days,
+                   COALESCE(s.export_realisation_months, 9) AS export_realisation_months, s.revision
             FROM ws.legal_entity e
             LEFT JOIN tax.entity_setting s ON s.legal_entity_id = e.id
             WHERE e.workspace_id = :ws AND e.active ORDER BY e.name"""),
@@ -166,10 +173,14 @@ def put_entity_setting(conn, workspace, user_id, entity_id, body: dict) -> dict:
         ("irn_required_aato_cr", "5"),
         ("irn_late_aato_cr", "10"),
         ("ewb_threshold", "50000"),
+        ("tds_194q_rate", "0.001"),
+        ("tds_threshold", "5000000"),
     ):
         raw = values[key] if values[key] is not None else default
         values[key] = None if raw is None else Decimal(str(raw))
     values["irn_report_days"] = values["irn_report_days"] or 30
+    values["msme_payment_days"] = values["msme_payment_days"] or 45
+    values["export_realisation_months"] = values["export_realisation_months"] or 9
     cols = ", ".join(SETTING_KEYS)
     params = ", ".join(f":{k}" for k in SETTING_KEYS)
     updates = ", ".join(f"{k} = EXCLUDED.{k}" for k in SETTING_KEYS)

@@ -416,6 +416,45 @@ def _flags(i):
     )
 
 
+def _recv():
+    from app.b2b.domain import receivables
+
+    return receivables
+
+
+def _receivable(i):
+    r = _recv()
+    tds = r.tds_incremental(
+        D(i["tds_rate"]), D(i["taxable"]), D(i["cum_taxable_fy_before"]), D(i["tds_threshold"])
+    )
+    out = r.receivable(
+        D(i["invoice_total"]),
+        D(i["receipts"]),
+        tds,
+        D(i["credit_notes"]),
+        date.fromisoformat(i["invoice_date"]),
+        date.fromisoformat(i["as_of"]),
+        i["terms_days"],
+        i["udyam_registered"],
+    )
+    return out | {
+        "tds": tds,
+        "age_days": D(out["age_days"]),
+        "days_overdue": D(out["days_overdue"]),
+        "dso": r.dso(out["outstanding"], D(i["credit_sales_period"]), i["window_days"]),
+    }
+
+
+def _export(i):
+    out = _recv().export_fx(
+        D(i["usd"]),
+        D(i["invoice_rate"]),
+        D(i["receipt_rate"]) if i["received"] else None,
+        date.fromisoformat(i["invoice_date"]),
+    )
+    return out | {"realisation_deadline": out["realisation_deadline"].isoformat()}
+
+
 def _claims():
     from app.moneyback.domain import claims
 
@@ -689,6 +728,25 @@ ADAPTERS = {
     },
     "GV-115": _flags,
     "GV-144": _flags,
+    "GV-109": lambda i: _recv().cogs_split(
+        D(i["billed_units"]), D(i["foc_units"]), D(i["unit_cogs"])
+    ),
+    "GV-110": lambda i: _recv().contribution(
+        D(i["net_sales"]),
+        D(i["cogs"]),
+        D(i["freight_borne"]),
+        D(i["schemes"]),
+        D(i["commission_rate"]),
+        D(i["bank_charges"]),
+        D(i["free_goods_expense"]),
+    ),
+    "GV-111": _receivable,
+    "GV-112": _export,
+    "GV-116": lambda i: {
+        "commission": D(i["commission_rate"]) * D(i["collected"]),
+        "realisation": _recv().realisation(D(i["net_price"]), D(i["list_price"])),
+        "ecl": _recv().ecl([(D(a), D(p)) for a, p in i["buckets"]]),
+    },
     "GV-034": _bridge,
     "GV-098": _cashflow,
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},

@@ -140,7 +140,7 @@ export function InvoiceEntry(p: B2BProps & { onSaved: (id: string) => void }) {
   const { busy, error, run } = useRunner(p.onSessionExpired);
   const line = (): LineDraft => ({ variant_id: '', hsn: '', qty: '1', list_price: '', disc_pct: '0', warehouse_id: '', foc: false });
   const [h, setH] = useState({ customer_id: '', doc_date: '', place_of_supply: '', export_mode: '', invoice_discount: '0',
-    freight_charged: '0', freight_borne: '0', external_ref_type: '', external_ref: '', notes: '' });
+    freight_charged: '0', freight_borne: '0', external_ref_type: '', external_ref: '', notes: '', currency: 'USD', fx_rate: '' });
   const [lines, setLines] = useState<LineDraft[]>([line()]);
   if (p.preview) return <Preview />;
   const active = (customers.data?.items ?? []).filter(c => c.status === 'active');
@@ -151,7 +151,8 @@ export function InvoiceEntry(p: B2BProps & { onSaved: (id: string) => void }) {
     void run(async () => {
       const made = await send<{ id: string }>('POST', '/b2b/invoices', p.workspace, p.csrf, {
         customer_id: h.customer_id, doc_date: h.doc_date, place_of_supply: h.place_of_supply || null,
-        export_mode: h.export_mode || null, invoice_discount: h.invoice_discount || '0', freight_charged: h.freight_charged || '0',
+        export_mode: h.export_mode || null, ...(h.export_mode.startsWith('export') ? { currency: h.currency, fx_rate: h.fx_rate } : {}),
+        invoice_discount: h.invoice_discount || '0', freight_charged: h.freight_charged || '0',
         freight_borne: h.freight_borne || '0', external_ref_type: h.external_ref ? h.external_ref_type || 'customer_po' : null,
         external_ref: h.external_ref || null, notes: h.notes || null,
         lines: lines.map(l => ({ ...l, disc_pct: new Decimal(l.disc_pct || '0').div(100).toString() })),
@@ -167,11 +168,17 @@ export function InvoiceEntry(p: B2BProps & { onSaved: (id: string) => void }) {
       onChange={e => setH({ ...h, customer_id: e.target.value, place_of_supply: '' })}><option value="">Choose…</option>
       {active.map(c => <option key={c.id} value={c.id}>{c.legal_name} · {c.customer_code}</option>)}</select></label>
     <label className="topbar-field"><span>Invoice date</span><input type="date" required value={h.doc_date} onChange={e => setH({ ...h, doc_date: e.target.value })} /></label>
-    <label className="topbar-field"><span>Place of supply</span><select value={h.place_of_supply} onChange={e => setH({ ...h, place_of_supply: e.target.value })}>
+    {!h.export_mode.startsWith('export') && <label className="topbar-field"><span>Place of supply</span><select value={h.place_of_supply} onChange={e => setH({ ...h, place_of_supply: e.target.value })}>
       <option value="">{customer?.place_of_supply_default || customer?.state_code ? `Customer default (${customer.place_of_supply_default ?? customer.state_code})` : 'Customer default'}</option>
-      {(lk.data?.states ?? []).map(s => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>
+      {(lk.data?.states ?? []).map(s => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</select></label>}
     <label className="topbar-field"><span>Supply</span><select value={h.export_mode} onChange={e => setH({ ...h, export_mode: e.target.value })}>
-      <option value="">Domestic</option><option value="sez_lut">SEZ under LUT (zero-rated)</option><option value="sez_igst">SEZ with IGST</option></select></label>
+      <option value="">Domestic</option><option value="sez_lut">SEZ under LUT (zero-rated)</option><option value="sez_igst">SEZ with IGST</option>
+      <option value="export_lut">Export under LUT (zero-rated)</option><option value="export_igst">Export with IGST</option></select></label>
+    {h.export_mode.startsWith('export') && <>
+      <label className="topbar-field"><span>Invoice currency</span><select value={h.currency} onChange={e => setH({ ...h, currency: e.target.value })}>
+        {['USD', 'GBP', 'EUR', 'INR'].map(c => <option key={c}>{c}</option>)}</select></label>
+      <label className="topbar-field"><span>Rate to INR on invoice date</span><input required={h.currency !== 'INR'} inputMode="decimal"
+        pattern="^\d{1,10}(\.\d{1,10})?$" value={h.fx_rate} onChange={e => setH({ ...h, fx_rate: e.target.value.trim() })} /></label></>}
     <label className="topbar-field"><span>Reference type</span><select value={h.external_ref_type} onChange={e => setH({ ...h, external_ref_type: e.target.value })}>
       <option value="customer_po">Customer PO</option><option value="shopify_draft_order">Shopify draft order</option>
       <option value="amazon_business_order">Amazon Business order</option><option value="legacy_invoice">Legacy invoice</option><option value="other">Other</option></select></label>

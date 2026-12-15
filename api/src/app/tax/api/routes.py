@@ -79,12 +79,16 @@ class SettingBody(BaseModel):
     revision: int | None = None
     state_code: str | None = Field(default=None, pattern=r"^[0-9]{2}$")
     gstin: str | None = Field(default=None, pattern=r"^[0-9]{2}[A-Z0-9]{13}$")
-    aato_cr: str | None = Field(default=None, pattern=r"^\d{1,8}(\.\d{1,2})?$")
+    aato_cr: str | None = Field(default=None, pattern=r"^\d{1,8}(\.\d{1,4})?$")
     udyam_registered: bool | None = None
-    irn_required_aato_cr: str | None = Field(default=None, pattern=r"^\d{1,8}(\.\d{1,2})?$")
-    irn_late_aato_cr: str | None = Field(default=None, pattern=r"^\d{1,8}(\.\d{1,2})?$")
+    irn_required_aato_cr: str | None = Field(default=None, pattern=r"^\d{1,8}(\.\d{1,4})?$")
+    irn_late_aato_cr: str | None = Field(default=None, pattern=r"^\d{1,8}(\.\d{1,4})?$")
     irn_report_days: int | None = Field(default=None, ge=1, le=365)
     ewb_threshold: str | None = Field(default=None, pattern=AMOUNT)
+    tds_194q_rate: str | None = Field(default=None, pattern=RATE)
+    tds_threshold: str | None = Field(default=None, pattern=AMOUNT)
+    msme_payment_days: int | None = Field(default=None, ge=1, le=365)
+    export_realisation_months: int | None = Field(default=None, ge=1, le=36)
 
 
 class LutBody(BaseModel):

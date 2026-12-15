@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 from app.profit.domain import calcs, pnl
 from app.profit.domain.pnl import Components
+from app.profit.repo import b2b as b2b_read
 from app.profit.repo import read
 
 ZERO = Decimal("0")
@@ -112,12 +113,20 @@ def fx_table(conn, workspace) -> "Fx":
 
 
 def first_day(conn, workspace, stores: list[dict]) -> date | None:
-    return read.first_order_day(conn, workspace, [s["id"] for s in stores]) if stores else None
+    """Earliest sale in scope: ledger orders or posted B2B documents."""
+    if not stores:
+        return None
+    ids = [s["id"] for s in stores]
+    days = [read.first_order_day(conn, workspace, ids), b2b_read.first_day(conn, workspace, ids)]
+    return min((d for d in days if d is not None), default=None)
 
 
 def scope_stores(stores: list[dict], entity: str, channel: str, store: str) -> list[dict]:
+    """Filtered stores; each carries group_view (consolidated entity view: intercompany B2B
+    sales are eliminated, CALC-101)."""
+    group = entity in ("", "consolidated")
     return [
-        s
+        s | {"group_view": group}
         for s in stores
         if (entity in ("", "consolidated") or str(s["legal_entity_id"]) == entity)
         and (not channel or s["channel"] == channel)
@@ -197,12 +206,67 @@ def build_book(
     for row in read.order_counts(conn, workspace, ids, start, end, grain):
         c = Components(orders=int(row["orders"]))
         finish(Cell(by_id[row["store_id"]], row["day"], None, c, detail=row["detail"]))
+    add_b2b(conn, workspace, book, by_id, ids, start, end, convert, grain)
     actuals = courier_actuals(read.courier_actuals(conn, workspace, ids))
     add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert, actuals)
     add_returns(conn, workspace, book, by_id, ids, start, end, convert, actuals)
     add_courier_unallocated(conn, workspace, book, by_id, ids, start, end, convert)
     add_expenses(conn, workspace, book, by_id, start, end, convert)
     return book
+
+
+def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, grain) -> None:
+    """Posted B2B documents (WP-31; CALC-095 / CALC-096 / CALC-101). GST is charged on top, so it
+    is tax-exclusive output tax; credit notes are refunds of principal and tax; free (FOC) units
+    are 'Free goods & samples' (an expense, never Sales or COGS); freight borne is a shipping
+    cost."""
+    b2b = [i for i in ids if by_id[i]["channel"] == "b2b"]
+    if not b2b:
+        return
+    eliminate = any(s.get("group_view") for s in by_id.values())
+    for row in b2b_read.b2b_aggregates(conn, workspace, b2b, start, end, eliminate, grain):
+        store, c, day = by_id[row["store_id"]], Components(), row["day"]
+        cv = lambda v, c=c, day=day: convert(v, "INR", day, c)  # noqa: E731 - amounts are INR here
+        cost = None if row["cost_missing"] else row["cost"]
+        if row["doc_kind"] == "invoice" and row["foc"]:
+            c.variable_expenses = cv(cost) if cost is not None else ZERO
+            if cost is None:
+                c.flags.add("COGS_MISSING")
+        elif row["doc_kind"] == "invoice":
+            c.gross, c.output_tax = cv(row["taxable"]), cv(row["tax"])
+            c.tax_exclusive_sales = c.output_tax
+            c.units = int(row["qty"])
+            c.cogs = None if cost is None else cv(cost)
+        elif row["doc_kind"] == "freight" and row["taxable"] >= 0:
+            c.shipping_charged, c.output_tax = cv(row["taxable"]), cv(row["tax"])
+            c.tax_exclusive_sales = c.output_tax
+            c.shipping_costs = cv(row["freight_borne"])
+            if row["freight_borne"]:
+                book.configured.add("shipping")  # show the line the freight cost lands on
+        else:  # credit notes (and the freight they reverse): refunds of principal and GST
+            c.refunded, c.refunded_tax = cv(-row["taxable"]), cv(-row["tax"])
+            c.tax_exclusive_refunds = c.refunded_tax
+            c.returned_units = int(-row["qty"])
+        book.cells.append(
+            Cell(
+                store,
+                day,
+                row["variant_id"],
+                c,
+                int(row["docs"]) if row["doc_kind"] == "invoice" else 0,
+                row["detail"],
+            )
+        )
+    for row in b2b_read.b2b_doc_counts(conn, workspace, b2b, start, end, eliminate, grain):
+        book.cells.append(
+            Cell(
+                by_id[row["store_id"]],
+                row["day"],
+                None,
+                Components(orders=int(row["orders"])),
+                detail=row["detail"],
+            )
+        )
 
 
 def courier_actuals(rows: list[dict]) -> dict:
