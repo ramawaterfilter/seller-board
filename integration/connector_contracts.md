@@ -121,6 +121,25 @@ and https://shopify.dev/docs/api/admin-graphql/2026-07/queries/inventoryItems .
 Manual import is bounded to 60-day order creation history, with nested pagination;
 bulk/webhook/Payments and scope approvals remain pending. DISC-10/29 stay open.
 
+**Local implementation facts (2026-12-15, replica M9; not acceptance):** the orders and
+order-lines operations were extended with Source fields listed above and re-validated against
+Admin GraphQL **2026-07** with the Shopify dev schema validator: Order `processedAt`,
+`currencyCode`, `presentmentCurrencyCode`, `tags`, `customer { id }` (Level 1; needs
+`read_customers`; stored only as a per-connection salted hash), `totalPriceSet`,
+`subtotalPriceSet`, `totalTaxSet`, `currentTotalDiscountsSet`, `totalShippingPriceSet`,
+`taxLines { title rate priceSet }`, `transactions(first: 10) { id kind status gateway processedAt
+amountSet }`, `refunds(first: 5) { id createdAt totalRefundedSet refundLineItems(first: 10) {
+nodes { quantity restockType lineItem { id } subtotalSet totalTaxSet } pageInfo { hasNextPage } } }`;
+LineItem `taxLines { priceSet }`. Orders page at 10 with `sortKey: UPDATED_AT` to keep a single
+query under the 1,000-point cost cap; later syncs query `updated_at:>=` the stored cursor. A
+truncated refund-line page raises `REFUND_LINES_TRUNCATED` (no guess). Webhook receiver
+`POST /api/v1/webhooks/shopify/{connector_id}` verifies `X-Shopify-Hmac-SHA256` with the app
+client secret, deduplicates by `X-Shopify-Webhook-Id`, stores topic and id only, records the
+documented GDPR topics and treats other topics as "sync due" (exact topic names: still DISC-10).
+Still not implemented and not guessed: sales channel / draft-order fields (DISC-29), ship-to
+region (address is Level 2, not requested), Payments payouts and balance-transaction query paths
+(CON-06, DISC-11), bulk operations, `read_all_orders` backfill (DISC-10).
+
 **Docs (Documented):** access scopes https://shopify.dev/docs/api/usage/access-scopes (S20); Order object https://shopify.dev/docs/api/admin-graphql/latest/objects/Order (S21, version 2026-07); bulk operations https://shopify.dev/docs/api/usage/bulk-operations/queries (S22); webhooks https://shopify.dev/docs/apps/build/webhooks (S23); protected customer data https://shopify.dev/docs/apps/launch/protected-customer-data (S24); versioning https://shopify.dev/docs/api/usage/versioning (S25); rate limits https://shopify.dev/docs/api/usage/limits (S26).
 **Version:** Admin GraphQL **2026-07** (S21). Quarterly releases; stable versions 2025-07 … 2027-01; ≥12 months support; unsupported versions fall forward to the oldest supported (S25). Pin per connector in `ing.connector.api_version`; upgrade review each quarter. REST is legacy (S26) — not used.
 **Auth / scopes:** custom app per store, created **through the currently supported path** (Shopify's app-creation path changed over time; DISC-10 confirms the current custom-app creation path and how `read_all_orders` is approved for it) — five stores (IN, UK, US, FR, DE — assumption: one shop per market, DISC-10). Scopes: `read_orders`, `read_all_orders` (**needed for orders older than 60 days; approval case-by-case** — S20; request path per DISC-10), `read_products`, `read_inventory`, `read_customers`, `read_fulfillments` (+ `read_merchant_managed_fulfillment_orders`/`read_assigned_fulfillment_orders`/`read_third_party_fulfillment_orders` variants, S20), `read_shopify_payments_payouts` and `read_shopify_payments_disputes` (CON-06). No write scopes.

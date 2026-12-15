@@ -470,3 +470,4 @@ td.numeric, th.numeric { white-space: nowrap; }
 @media (max-width: 760px) { .b2b-detail { width: calc(100vw - 48px); } }
 .b2b-entity { flex-basis: 100%; }
 .b2b-table tbody th[scope="row"], .b2b-table tbody td:nth-child(2) { min-width: 150px; }
+.shopify-reporting { display: grid; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 4px; }

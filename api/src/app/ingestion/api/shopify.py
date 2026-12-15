@@ -294,3 +294,203 @@ async def change_state(
             after={"status": body.status},
         )
         return public_connection(await connection(session, workspace, user["id"], connector_id))
+
+
+# --- M9: store link, normalisation, reconciliation, GDPR requests --------------------------
+class StoreLink(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    store_id: UUID
+    revision: int = Field(ge=1)
+
+
+@router.post("/{connector_id}/store")
+async def link_store(
+    connector_id: UUID,
+    body: StoreLink,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(csrf_protected),
+):
+    """Orders normalise into one Shopify store (its legal entity, currency and timezone)."""
+    async with database(request).transaction(workspace) as session:
+        row = await connection(session, workspace, user["id"], connector_id, write=True, lock=True)
+        if row["revision"] != body.revision:
+            raise AppError(
+                409, "REVISION_CONFLICT", "Connection changed. Refresh before trying again."
+            )
+        store = (
+            (
+                await session.execute(
+                    text("""SELECT channel, legal_entity_id, market,
+                          EXISTS (SELECT 1 FROM ing.connector c
+                                  WHERE c.store_id = :s AND c.id <> :id
+                                  AND c.workspace_id = :ws) AS taken
+                        FROM ws.store WHERE id = :s AND workspace_id = :ws AND active"""),
+                    {"s": body.store_id, "ws": workspace, "id": connector_id},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if store is None:
+            raise AppError(404, "NOT_FOUND", "Store was not found.")
+        if store["channel"] != "shopify":
+            raise AppError(422, "STORE_CHANNEL_MISMATCH", "Choose a Shopify store.")
+        if store["legal_entity_id"] is None:
+            raise AppError(422, "STORE_ENTITY_MISSING", "Give the store a legal entity first.")
+        if store["taken"]:
+            raise AppError(409, "STORE_ALREADY_LINKED", "That store already has a connection.")
+        if store["market"] != row["config"]["country"]:
+            raise AppError(
+                422, "STORE_MARKET_MISMATCH", "The store's market differs from the shop's country."
+            )
+        await session.execute(
+            text("""UPDATE ing.connector SET store_id = :s, revision = revision + 1,
+                    updated_at = now()
+                    WHERE id = :id AND workspace_id = :ws"""),
+            {"s": body.store_id, "id": connector_id, "ws": workspace},
+        )
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="shopify.store_linked",
+            trace_id=request.state.trace_id,
+            entity_type="connector",
+            entity_id=str(connector_id),
+            after={"store_id": str(body.store_id)},
+        )
+        return public_connection(await connection(session, workspace, user["id"], connector_id))
+
+
+@router.post("/{connector_id}/normalize")
+async def normalize_now(
+    connector_id: UUID,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(csrf_protected),
+):
+    """Replay the latest raw into the ledger (idempotent; nothing is fetched from Shopify)."""
+    from app.ingestion.service.shopify_normalize import normalize
+
+    async with database(request).transaction(workspace) as session:
+        await connection(session, workspace, user["id"], connector_id, write=True)
+        summary = await session.run_sync(lambda conn: normalize(conn, workspace, connector_id))
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="shopify.normalized",
+            trace_id=request.state.trace_id,
+            entity_type="connector",
+            entity_id=str(connector_id),
+            after={"orders_written": summary["orders"]["orders_written"]},
+        )
+    return summary
+
+
+@router.get("/{connector_id}/reconciliation")
+async def reconciliation(
+    connector_id: UUID,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(current_user),
+):
+    from decimal import Decimal
+
+    from app.ingestion.service.shopify_normalize import reconciliation as recon
+
+    async with database(request).transaction(workspace) as session:
+        row = await connection(session, workspace, user["id"], connector_id)
+        days = await session.run_sync(lambda conn: recon(conn, workspace, connector_id))
+    currency = row["config"].get("currency")
+
+    def amount(value):
+        return (
+            None
+            if value is None
+            else {
+                "amount": format(Decimal(value).quantize(Decimal("0.0001")), "f"),
+                "currency": currency,
+            }
+        )
+
+    return {
+        "days": [
+            d | {"raw_total": amount(d["raw_total"]), "ledger_total": amount(d["ledger_total"])}
+            for d in days
+        ],
+        "summary": row.get("normalize_summary") or {},
+        "normalized_at": row.get("normalized_at"),
+        "sync_due": row.get("sync_due"),
+    }
+
+
+@router.get("/{connector_id}/gdpr")
+async def gdpr_requests(
+    connector_id: UUID,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(current_user),
+):
+    async with database(request).transaction(workspace) as session:
+        await connection(session, workspace, user["id"], connector_id)
+        rows = (
+            (
+                await session.execute(
+                    text("""SELECT id, topic, received_at, due_by, handled_at, notes
+                        FROM ing.gdpr_request WHERE connector_id = :c AND workspace_id = :ws
+                        ORDER BY received_at DESC"""),
+                    {"c": connector_id, "ws": workspace},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return {"items": [dict(r) for r in rows]}
+
+
+class Handled(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    notes: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/{connector_id}/gdpr/{request_id}/handled")
+async def gdpr_handled(
+    connector_id: UUID,
+    request_id: UUID,
+    body: Handled,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(csrf_protected),
+):
+    """Records that a GDPR request was answered (customer data is only ever stored as a hash)."""
+    async with database(request).transaction(workspace) as session:
+        await connection(session, workspace, user["id"], connector_id, write=True)
+        done = (
+            await session.execute(
+                text("""UPDATE ing.gdpr_request SET handled_at = now(), handled_by = :u, notes = :n
+                        WHERE id = :id AND connector_id = :c AND workspace_id = :ws
+                          AND handled_at IS NULL
+                        RETURNING id"""),
+                {
+                    "u": user["id"],
+                    "n": body.notes,
+                    "id": request_id,
+                    "c": connector_id,
+                    "ws": workspace,
+                },
+            )
+        ).scalar_one_or_none()
+        if done is None:
+            raise AppError(404, "NOT_FOUND", "Open request was not found.")
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user["id"],
+            action="shopify.gdpr_handled",
+            trace_id=request.state.trace_id,
+            entity_type="gdpr_request",
+            entity_id=str(request_id),
+        )
+    return {"id": request_id, "handled": True}

@@ -954,3 +954,46 @@ only); B2B freight borne was in gross profit but its line was hidden; intercompa
 must follow the consolidated entity view, not the stores left after a channel filter.
 Not built: price lists, CON-33 drafts (31c), unrealised FX revaluation, TDS certificate
 reconciliation, B2B regions by state (shown as IN), Playwright e2e.
+
+## 2026-12-15 — replica M9: Shopify raw into the ledger, incremental sync, webhooks (WP-12 / WP-35; REQ-123)
+
+- Queries (CON-05, Admin GraphQL 2026-07, re-validated with the Shopify dev schema validator):
+  orders add processedAt, currency codes, tags, customer { id } (Level 1, salted hash only),
+  total / subtotal / tax / discount / shipping money, taxLines, transactions (gateway, kind,
+  status, amount) and refunds with refund lines (restockType, subtotal, tax); lines add tax
+  lines. Page sizes keep one query under the 1,000-point cost cap. Facts recorded in
+  integration/connector_contracts.md (CON-05 local implementation facts).
+- Raw-write allow-list (safe_record) extended; e-mail / address / customer objects never stored.
+- Migration 0020_shopify_normalize: connector sync cursor, sync_due, normalised-at and summary;
+  ing.webhook_receipt (topic + id only), ing.gdpr_request (30-day due date); webhook lookup
+  policy on ing.connector; UPDATE on inv.stock_snapshot for same-day re-counts.
+- Mapping ingestion/domain/shopify_map.py (pure): item price = unit x qty as charged, line
+  discount + order-level discount allocated by line value (CALC-023), line tax from tax lines,
+  shipping and remaining tax on the first line, cancelled status kept, COD from gateway names,
+  refunds per refund line plus an order-level (shipping) remainder, tax-basis aware; flags
+  SKU_MISSING, DISCOUNT_RESTATED, TAX_LINES_EXCEED_TOTAL, REFUND_LINES_TRUNCATED. Unknown on
+  purpose: sales channel (DISC-29), ship-to region (address is Level 2).
+- Service ingestion/service/shopify_normalize.py: latest raw per object -> catalogue (reuse
+  an internal SKU, else product + variant; SKU map with the Shopify variant id), inventory
+  levels -> stock snapshots through inv.location_map, orders and refunds through the ledger
+  writer (revisions; replay is a no-op), reconciliation raw vs ledger per store day.
+- Sync: first run 60 days by created_at (read_all_orders: DISC-10), then updated_at since the
+  cursor; a linked connection normalises automatically after each sync.
+- API: POST /connectors/shopify/{id}/store (same market, one connection per store),
+  /normalize, GET /reconciliation, GET /gdpr, POST /gdpr/{id}/handled; POST
+  /webhooks/shopify/{id} (HMAC with the app client secret, dedupe by webhook id, GDPR topics
+  logged, app/uninstalled -> revoked, others -> sync due).
+- Web: pages/ShopifyReporting.tsx on each store card (link, bring into reports, daily check,
+  privacy requests); page note updated with what is and is not read.
+Checks: backend full run 370 passed + 44 xfailed, coverage 93 % (before the sync test); then
+api/tests/ingestion 67 passed with app/ingestion 88 %; head 0020_shopify_normalize,
+downgrade/upgrade exit 0; ruff clean; check_register ok; reference_calcs 155/155; web 98 passed
+(18 files), build ok. Browser check with synthetic raw (no real Shopify access): linked the
+connection, "Bring into reports" wrote 6 orders, 2 refund rows, 2 SKU links, 1 stock count and
+listed the unmapped "Pop-up shop" location; every day matched raw; P&L sales 13,045.00 (6 x
+2,349.00 - 1,049.00 refund), tax 2,148.00, 6 orders, 18 units, COGS missing until costs exist.
+Bugs found by tests: the ledger revision cause must be 'ingest'; the app role could not update
+a same-day stock snapshot.
+Not built (blockers): Payments payouts / actual gateway fees (DISC-11), read_all_orders
+backfill and bulk operations (DISC-10), sales channel / draft orders (DISC-29), ship-to
+regions (Level 2), a background scheduler for sync_due, order-line removal on restatement.
