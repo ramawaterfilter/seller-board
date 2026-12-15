@@ -1,0 +1,983 @@
+# ruff: noqa: E501
+"""B2B slice 31a against PostgreSQL 16 (WP-31): customers (REQ-106), invoices with maker != checker,
+GST split and numbering (REQ-107), credit notes (REQ-108), import (REQ-109), tax masters and
+compliance flags (REQ-113), posted immutability at the SQL level (REQ-180) and duplicates of
+channel orders (REQ-182). Synthetic data only (SYNTH GSTINs, @example.test users)."""
+
+import os
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from app.b2b.service.demo import seed_b2b
+from app.inventory.service.demo import seed_inventory
+from app.ledger.service.demo_seed import seed_demo
+from app.main import create_app
+from app.settings import Settings
+from app.workspace.service.auth import PASSWORDS
+from app.workspace.service.auth_secrets import AuthSecrets
+from app.workspace.service.totp import totp_code
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+
+ROOT = Path(__file__).resolve().parents[3]
+SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+PASSWORD = "synthetic-password-for-tests"
+DAY = "2026-10-05"
+pytestmark = pytest.mark.db
+GRANTS = {
+    "maker": ("b2b.read", "b2b.write", "tax.master.write", "tax.master.approve"),
+    "checker": (
+        "b2b.read",
+        "b2b.approve",
+        "tax.master.write",
+        "tax.master.approve",
+        "tax.identifier.read",
+    ),
+}
+
+
+@pytest.fixture(scope="module")
+def env():
+    url = os.environ.get("RCI_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("RCI_TEST_DATABASE_URL not configured; needs real PostgreSQL and Redis")
+    assert make_url(url).host in {"localhost", "127.0.0.1"}
+    old = os.environ.get("RCI_DATABASE_URL")
+    os.environ["RCI_DATABASE_URL"] = url
+    try:
+        command.upgrade(Config(str(ROOT / "api/alembic.ini")), "head")
+    finally:
+        if old is None:
+            os.environ.pop("RCI_DATABASE_URL", None)
+        else:
+            os.environ["RCI_DATABASE_URL"] = old
+    engine = create_engine(make_url(url), hide_parameters=True)
+    workspace, role = uuid4(), uuid4()
+    users = {name: uuid4() for name in GRANTS}
+    secrets = AuthSecrets(Fernet.generate_key())
+    with engine.begin() as conn:
+        conn.execute(
+            text("INSERT INTO ws.workspace(id,name,demo_mode) VALUES (:id,'SYNTH b2b',false)"),
+            {"id": workspace},
+        )
+        conn.execute(
+            text("INSERT INTO ws.role(id,workspace_id,name) VALUES (:id,:ws,'b2b')"),
+            {"id": role, "ws": workspace},
+        )
+        for name, uid in users.items():
+            conn.execute(
+                text(
+                    'INSERT INTO ws."user"(id,email,display_name,password_hash) VALUES (:id,:e,:n,:h)'
+                ),
+                {
+                    "id": uid,
+                    "e": f"{name}-{uid}@example.test",
+                    "n": f"SYNTH {name}",
+                    "h": PASSWORDS.hash(PASSWORD),
+                },
+            )
+            conn.execute(
+                text("INSERT INTO ws.mfa_secret(user_id,method,secret_enc) VALUES (:u,'totp',:s)"),
+                {"u": uid, "s": secrets.encrypt(SECRET)},
+            )
+            for function in GRANTS[name]:
+                conn.execute(
+                    text("""INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,function_code,
+                            product_scope,market_scope) VALUES (:ws,:u,:r,:f,'*','*')"""),
+                    {"ws": workspace, "u": uid, "r": role, "f": function},
+                )
+        seed_demo(conn, workspace, date(2026, 10, 20), days=60)
+        seed_inventory(conn, workspace, date(2026, 10, 20), days=60)
+        seeded = seed_b2b(conn, workspace, users["maker"], users["checker"])
+        refs = conn.execute(
+            text("""SELECT (SELECT id FROM cost.product_variant WHERE workspace_id=:ws AND variant_sku='SKU-GF-17L'),
+                           (SELECT id FROM inv.warehouse WHERE workspace_id=:ws AND code='WH-IN-FACTORY')"""),
+            {"ws": workspace},
+        ).one()
+    settings = Settings(
+        _env_file=None,
+        env="test",
+        database_url=url,
+        redis_url=os.environ.get("RCI_REDIS_URL", "redis://127.0.0.1:6379/0"),
+    )
+    app = create_app(settings)
+    app.state.auth_secrets = secrets
+    with TestClient(app, client=(f"SYNTH-{workspace}", 50000)) as client:
+        state = {
+            "client": client,
+            "workspace": workspace,
+            "engine": engine,
+            "users": users,
+            "variant": str(refs[0]),
+            "warehouse": str(refs[1]),
+            **seeded,
+            "headers": {},
+            "who": None,
+        }
+        yield state
+    engine.dispose()
+
+
+def as_user(env, name):
+    """Each user logs in once (TOTP codes are single-use); switching swaps the saved cookies."""
+    if env["who"] == name:
+        return
+    client, sessions = env["client"], env.setdefault("sessions", {})
+    client.cookies.clear()
+    if name not in sessions:
+        challenge = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": f"{name}-{env['users'][name]}@example.test",
+                "password": PASSWORD,
+                "method": "totp",
+            },
+        )
+        verified = client.post(
+            "/api/v1/auth/mfa/verify",
+            json={
+                "challenge_id": challenge.json()["challenge_id"],
+                "code": totp_code(SECRET, int(datetime.now(UTC).timestamp()) // 30),
+            },
+        )
+        assert verified.status_code == 200, verified.text
+        sessions[name] = (dict(client.cookies), verified.json()["csrf_token"])
+    cookies, csrf = sessions[name]
+    for key, value in cookies.items():
+        client.cookies.set(key, value)
+    env["headers"] = {"X-Workspace-Id": str(env["workspace"]), "X-CSRF-Token": csrf}
+    env["who"] = name
+
+
+def call(env, who, method, path, expect=None, **kwargs):
+    as_user(env, who)
+    r = env["client"].request(method, f"/api/v1{path}", headers=env["headers"], **kwargs)
+    if expect is not None:
+        assert r.status_code == expect, r.text
+    return r
+
+
+def code(r):
+    return r.json()["error"]["code"]
+
+
+def invoice_body(env, customer="C-001", **extra):
+    line = {"variant_id": env["variant"], "warehouse_id": env["warehouse"], "hsn": "842121"}
+    return {
+        "customer_id": str(env["customers"][customer]),
+        "doc_date": DAY,
+        "invoice_discount": "1000",
+        "lines": [
+            line | {"qty": "10", "list_price": "1000", "disc_pct": "0.1"},
+            line | {"qty": "5", "list_price": "2000"},
+        ],
+    } | extra
+
+
+def draft(env, **kw):
+    return call(env, "maker", "POST", "/b2b/invoices", 201, json=invoice_body(env, **kw)).json()
+
+
+def approve_and_post(env, inv, doc_no=None):
+    a = call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/approve",
+        200,
+        json={"revision": inv["revision"]},
+    ).json()
+    body = {"revision": a["revision"]} | ({"doc_no": doc_no} if doc_no else {})
+    return call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/post", 200, json=body).json()
+
+
+def detail(env, inv_id):
+    return call(env, "maker", "GET", f"/b2b/invoices/{inv_id}", 200).json()
+
+
+@pytest.mark.req("REQ-107")
+@pytest.mark.req("REQ-180")
+def test_maker_checker_gst_and_internal_numbering(env):
+    inv = draft(env)
+    d = detail(env, inv["id"])
+    assert (
+        d["taxable_total"],
+        d["cgst_total"],
+        d["sgst_total"],
+        d["igst_total"],
+        d["grand_total"],
+    ) == (
+        "18000.0000",
+        "1620.0000",
+        "1620.0000",
+        "0.0000",
+        "21240.0000",
+    )  # GV-105 / GV-106 through the API
+    assert d["supply_type"] == "intra_state" and d["doc_no"] is None
+    r = call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", json={"revision": 0})
+    assert r.status_code == 409 and code(r) == "REVISION_CONFLICT"
+    # the maker has no b2b.approve at all; with it, the service still refuses (403)
+    with env["engine"].begin() as c:
+        c.execute(
+            text("""INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,function_code,product_scope,
+                          market_scope) SELECT workspace_id,user_id,role_id,'b2b.approve','*','*' FROM ws.permission_scope
+                          WHERE user_id=:u LIMIT 1"""),
+            {"u": env["users"]["maker"]},
+        )
+    r = call(env, "maker", "POST", f"/b2b/invoices/{inv['id']}/approve", json={"revision": 1})
+    assert r.status_code == 403 and code(r) == "MAKER_CHECKER_VIOLATION"
+    a = call(
+        env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", 200, json={"revision": 1}
+    ).json()
+    assert detail(env, inv["id"])["checker"] == "SYNTH checker"
+    r = call(
+        env, "maker", "POST", f"/b2b/invoices/{inv['id']}/post", json={"revision": a["revision"]}
+    )
+    assert r.status_code == 403 and code(r) == "MAKER_CHECKER_VIOLATION"
+    r = call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/post",
+        json={"revision": a["revision"], "doc_no": "X1"},
+    )
+    assert r.status_code == 422 and code(r) == "DOC_NO_NOT_ALLOWED"
+    first = call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/post",
+        200,
+        json={"revision": a["revision"]},
+    ).json()
+    draft(env)  # a draft never consumes a number
+    second = approve_and_post(env, draft(env))
+    n1, n2 = int(first["doc_no"][-4:]), int(second["doc_no"][-4:])
+    assert first["doc_no"].startswith("B2B/26-27/") and n2 == n1 + 1
+    # REQ-180 at the SQL level: posted rows and lines never change, cannot be deleted
+    with env["engine"].connect() as c:
+        for sql in (
+            "UPDATE b2b.invoice SET grand_total = 1 WHERE id = :id",
+            "DELETE FROM b2b.invoice WHERE id = :id",
+            "UPDATE b2b.invoice_line SET qty = 1 WHERE invoice_id = :id",
+            "UPDATE b2b.invoice SET checker_id = maker_id WHERE id = :id",
+        ):
+            with pytest.raises(
+                DBAPIError, match="B2B_DOC_IMMUTABLE|MAKER_CHECKER|check constraint"
+            ):
+                with c.begin():
+                    c.execute(text(sql), {"id": inv["id"]})
+        with pytest.raises(DBAPIError, match="permission denied"):
+            with c.begin():
+                c.execute(text("SET LOCAL ROLE app_rw"))
+                c.execute(
+                    text("SELECT set_config('app.workspace_id', :ws, true)"),
+                    {"ws": str(env["workspace"])},
+                )
+                c.execute(text("DELETE FROM b2b.invoice WHERE id = :id"), {"id": inv["id"]})
+    r = call(
+        env, "maker", "PUT", f"/b2b/invoices/{inv['id']}", json=invoice_body(env) | {"revision": 3}
+    )
+    assert r.status_code == 409
+
+
+@pytest.mark.req("REQ-107")
+def test_inter_state_missing_rate_and_rate_change(env):
+    inv = draft(env, customer="C-002")  # Tamil Nadu -> Karnataka
+    d = detail(env, inv["id"])
+    assert (
+        d["supply_type"] == "inter_state"
+        and d["igst_total"] == "3240.0000"
+        and d["cgst_total"] == "0.0000"
+    )
+    body = invoice_body(env)
+    body["lines"][0]["hsn"] = "9999"
+    missing = draft(env, lines=body["lines"])
+    assert detail(env, missing["id"])["rate_missing"] is True
+    r = call(env, "checker", "POST", f"/b2b/invoices/{missing['id']}/approve", json={"revision": 1})
+    assert r.status_code == 422 and code(r) == "HSN_RATE_MISSING"
+    # rate maker-checker: own approval refused, overlap refused
+    rate = call(
+        env,
+        "checker",
+        "POST",
+        "/tax/hsn-rates",
+        201,
+        json={
+            "hsn_code": "842121",
+            "gst_rate": "0.12",
+            "effective_from": "2026-01-01",
+            "source_note": "SYNTH test",
+        },
+    ).json()
+    r = call(env, "checker", "POST", f"/tax/hsn-rates/{rate['id']}/approve", json={"revision": 1})
+    assert r.status_code == 403 and code(r) == "MAKER_CHECKER_VIOLATION"
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/tax/hsn-rates",
+        json={
+            "hsn_code": "842121",
+            "gst_rate": "0.12",
+            "effective_from": "2026-06-01",
+            "source_note": "SYNTH overlap",
+        },
+    )
+    assert r.status_code == 409 and code(r) == "HSN_RATE_OVERLAP"
+    a = call(
+        env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", 200, json={"revision": 1}
+    ).json()
+    # someone other than its maker approves the 6-digit rate: the longer prefix now wins for
+    # this line, so posting refuses until the invoice is re-approved
+    call(env, "maker", "POST", f"/tax/hsn-rates/{rate['id']}/approve", 200, json={"revision": 1})
+    r = call(
+        env, "checker", "POST", f"/b2b/invoices/{inv['id']}/post", json={"revision": a["revision"]}
+    )
+    assert r.status_code == 409 and code(r) == "TAX_RATE_CHANGED"
+
+
+@pytest.mark.req("REQ-108")
+def test_credit_notes_bounds_external_numbers_and_cancellation(env):
+    inv = draft(
+        env,
+        customer="C-003",
+        invoice_discount="0",
+        lines=[
+            {
+                "variant_id": env["variant"],
+                "warehouse_id": env["warehouse"],
+                "hsn": "8421",
+                "qty": "10",
+                "list_price": "1000",
+            }
+        ],
+    )
+    approve_and_post(env, inv)
+    line = detail(env, inv["id"])["lines"][0]
+    cn = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/credit-notes",
+        201,
+        json={
+            "invoice_id": inv["id"],
+            "doc_date": DAY,
+            "reason": "sales_return",
+            "lines": [{"invoice_line_id": line["id"], "qty": "2"}],
+        },
+    ).json()
+    assert cn["grand_total"] == "2360.0000"  # 2 x 1000 + 18 % GST
+    a = call(
+        env, "checker", "POST", f"/b2b/credit-notes/{cn['id']}/approve", 200, json={"revision": 1}
+    ).json()
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/credit-notes",
+        json={
+            "invoice_id": inv["id"],
+            "doc_date": DAY,
+            "reason": "sales_return",
+            "lines": [{"invoice_line_id": line["id"], "qty": "9"}],
+        },
+    )
+    assert r.status_code == 422 and code(r) == "CN_EXCEEDS_INVOICE"  # 2 approved + 9 > 10
+    r = call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/credit-notes/{cn['id']}/post",
+        json={"revision": a["revision"]},
+    )
+    assert r.status_code == 422 and code(r) == "DOC_NO_REQUIRED"
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/credit-notes/{cn['id']}/post",
+        200,
+        json={"revision": a["revision"], "doc_no": "CN-0001"},
+    )
+    # a posted invoice is cancelled only through a posted full-value cancellation note
+    head = detail(env, inv["id"])
+    r = call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/cancel",
+        json={"revision": head["revision"], "reason": "wrong buyer"},
+    )
+    assert r.status_code == 422 and code(r) == "CANCEL_REQUIRES_FULL_CREDIT_NOTE"
+    other = draft(
+        env,
+        customer="C-003",
+        invoice_discount="0",
+        freight_charged="500",
+        lines=[
+            {
+                "variant_id": env["variant"],
+                "warehouse_id": env["warehouse"],
+                "hsn": "8421",
+                "qty": "3",
+                "list_price": "999.99",
+            }
+        ],
+    )
+    approve_and_post(env, other)
+    full = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/credit-notes",
+        201,
+        json={"invoice_id": other["id"], "doc_date": DAY, "reason": "invoice_cancellation"},
+    ).json()
+    a = call(
+        env, "checker", "POST", f"/b2b/credit-notes/{full['id']}/approve", 200, json={"revision": 1}
+    ).json()
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/credit-notes/{full['id']}/post",
+        200,
+        json={"revision": a["revision"], "doc_no": "CN-0002"},
+    )
+    r = call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/credit-notes/{cn['id']}/post",
+        json={"revision": 3, "doc_no": "CN-0002"},
+    )
+    assert r.status_code in (409, 422)
+    head = detail(env, other["id"])
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{other['id']}/cancel",
+        200,
+        json={
+            "revision": head["revision"],
+            "reason": "duplicate order",
+            "credit_note_id": full["id"],
+        },
+    )
+    assert detail(env, other["id"])["status"] == "cancelled"
+    with env["engine"].connect() as c:  # the sales fact nets the cancelled invoice to zero
+        net = c.execute(
+            text("""SELECT sum(taxable) FROM b2b.v_posted_sales_fact
+                                WHERE doc_id = :i OR doc_id = :n"""),
+            {"i": other["id"], "n": full["id"]},
+        ).scalar_one()
+    assert net == Decimal("0")
+
+
+@pytest.mark.req("REQ-182")
+def test_duplicates_of_channel_orders(env):
+    with env["engine"].begin() as c:
+        order = c.execute(
+            text("""UPDATE ledger.order_header SET sales_channel_detail = 'draft_orders',
+            external_reference = 'DO-1001' WHERE id = (SELECT id FROM ledger.order_header WHERE workspace_id = :ws
+            AND channel = 'shopify' AND legal_entity_id = :e ORDER BY order_ts LIMIT 1) RETURNING order_total, order_ts"""),
+            {"ws": env["workspace"], "e": env["entity"]},
+        ).one()
+    inv = draft(env, external_ref_type="shopify_draft_order", external_ref="do-1001")
+    r = call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", json={"revision": 1})
+    assert r.status_code == 422 and code(r) == "B2B_DUPLICATE_OF_CHANNEL_ORDER"
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/invoices",
+        json=invoice_body(env, external_ref_type="shopify_draft_order", external_ref="DO-1001"),
+    )
+    assert r.status_code == 409 and code(r) == "B2B_DUPLICATE_REF"
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/dedup-override",
+        200,
+        json={"revision": 1, "reason": "B2B invoice is the source of truth"},
+    )
+    call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", 200, json={"revision": 2})
+    # amount/date window: same total within 3 days, no reference -> maker must acknowledge
+    near = draft(
+        env,
+        doc_date=order.order_ts.date().isoformat(),
+        invoice_discount="0",
+        lines=[
+            {
+                "variant_id": env["variant"],
+                "warehouse_id": env["warehouse"],
+                "hsn": "8421",
+                "qty": "1",
+                "list_price": str(
+                    (order.order_total / Decimal("1.18")).quantize(Decimal("0.0001"))
+                ),
+            }
+        ],
+    )
+    if order.order_ts.date() >= date(2026, 4, 1):
+        r = call(
+            env, "checker", "POST", f"/b2b/invoices/{near['id']}/approve", json={"revision": 1}
+        )
+        assert r.status_code == 422 and code(r) == "DEDUP_WARNING_UNACKNOWLEDGED"
+        call(
+            env,
+            "maker",
+            "POST",
+            f"/b2b/invoices/{near['id']}/acknowledge",
+            200,
+            json={"revision": 1},
+        )
+        call(
+            env, "checker", "POST", f"/b2b/invoices/{near['id']}/approve", 200, json={"revision": 2}
+        )
+
+
+@pytest.mark.req("REQ-109")
+def test_import_validate_then_commit_drafts_only(env):
+    def count():
+        with env["engine"].connect() as c:
+            return c.execute(
+                text("""SELECT (SELECT count(*) FROM b2b.invoice), (SELECT count(*) FROM b2b.invoice_line),
+                                     (SELECT count(*) FROM b2b.import_batch)""")
+            ).one()
+
+    header = "invoice_key,customer_code,doc_date,place_of_supply,external_ref_type,external_ref,sku,hsn,qty,list_price,disc_pct,warehouse_code,foc,invoice_discount,freight_charged\n"
+    bad = header + (
+        "A,C-001,2026-10-05,33,,,SKU-NOPE,8421,2,100,0,WH-IN-FACTORY,false,0,0\n"
+        "B,C-001,05/10/2026,33,,,SKU-GF-17L,84,x,100,0,WH-IN-FACTORY,false,0,0\n"
+        "C,=cmd(),2026-10-05,33,,,SKU-GF-17L,8421,1,100,0,WH-IN-FACTORY,false,0,0\n"
+        "D,C-001,2026-10-05,33,shopify_draft_order,DO-1001,SKU-GF-17L,8421,1,100,0,WH-IN-FACTORY,false,0,0\n"
+    )
+    before = count()
+    out = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/import",
+        200,
+        json={"mode": "validate_only", "file_name": "bad.csv", "content": bad},
+    ).json()
+    codes = {e["code"] for e in out["errors"]}
+    assert {
+        "UNKNOWN_SKU",
+        "INVALID_DATE",
+        "INVALID_HSN",
+        "INVALID_NUMBER",
+        "FORMULA_REJECTED",
+    } <= codes
+    assert out["duplicates"] and count() == before  # validate_only writes nothing
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/import",
+        json={"mode": "commit", "file_name": "bad.csv", "content": bad},
+    )
+    assert r.status_code == 422 and code(r) == "IMPORT_HAS_ERRORS" and count() == before
+    good = header + (
+        "P,C-002,2026-10-06,29,customer_po,PO-500,SKU-GF-17L,842121,4,4200,0.05,WH-IN-FACTORY,false,0,250\n"
+        "P,C-002,2026-10-06,29,customer_po,PO-500,SKU-GF-17L,842121,1,4200,0,WH-IN-FACTORY,true,0,250\n"
+        "Q,C-001,2026-10-07,33,,,SKU-GF-17L,8421,2,1000,0,WH-IN-FACTORY,false,100,0\n"
+    )
+    out = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/import",
+        200,
+        json={"mode": "commit", "file_name": "good.csv", "content": good},
+    ).json()
+    assert out["documents"] == 2 and out["already_committed"] is False
+    again = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/import",
+        200,
+        json={"mode": "commit", "file_name": "good.csv", "content": good},
+    ).json()
+    assert again["already_committed"] is True
+    after = count()
+    assert after[0] == before[0] + 2 and after[1] == before[1] + 3 and after[2] == before[2] + 1
+    items = call(env, "maker", "GET", "/b2b/invoices", 200, params={"status": "draft"}).json()[
+        "items"
+    ]
+    assert (
+        sum(1 for i in items if i["source"] == "import") == 2
+    )  # drafts only, never approved or posted
+
+
+@pytest.mark.req("REQ-106")
+def test_customers_gstin_rules_and_masking(env):
+    base = {
+        "legal_entity_id": str(env["entity"]),
+        "customer_code": "C-010",
+        "legal_name": "Dealer 0010",
+        "customer_type": "dealer",
+        "state_code": "33",
+        "gstin": "33SYNTH0001A1ZX",
+    }
+    r = call(env, "maker", "POST", "/b2b/customers", json=base)
+    assert r.status_code == 422 and code(r) == "GSTIN_INVALID"  # checksum
+    r = call(env, "maker", "POST", "/b2b/customers", json=base | {"gstin": "29SYNTH0002B1ZC"})
+    assert r.status_code == 422 and code(r) == "GSTIN_INVALID"  # state mismatch
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/customers",
+        json=base
+        | {"customer_type": "intercompany", "gstin": None, "gst_registration_type": "overseas"},
+    )
+    assert r.status_code == 422 and code(r) == "COUNTERPARTY_REQUIRED"
+    created = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/customers",
+        201,
+        json=base | {"gstin": None, "gst_registration_type": "unregistered"},
+    ).json()
+    call(
+        env,
+        "maker",
+        "PATCH",
+        f"/b2b/customers/{created['id']}",
+        200,
+        json={"revision": 1, "credit_terms_days": 15},
+    )
+    masked = call(env, "maker", "GET", "/b2b/customers", 200).json()
+    row = next(c for c in masked["items"] if c["customer_code"] == "C-001")
+    assert masked["unmasked"] is False and row["gstin"].startswith("33") and "•" in row["gstin"]
+    clear = call(env, "checker", "GET", "/b2b/customers", 200).json()
+    assert (
+        next(c for c in clear["items"] if c["customer_code"] == "C-001")["gstin"]
+        == "33SYNTH0001A1ZQ"
+    )
+
+
+@pytest.mark.req("REQ-113")
+def test_compliance_flags_and_set_once_refs(env):
+    settings = call(env, "maker", "GET", "/tax/masters", 200).json()["settings"]
+    india = next(s for s in settings if s["legal_entity_id"] == str(env["entity"]))
+    call(
+        env,
+        "maker",
+        "PUT",
+        f"/tax/entity-settings/{env['entity']}",
+        200,
+        json={
+            "revision": india["revision"],
+            "state_code": "33",
+            "gstin": "33SYNTH0009Z1Z3",
+            "aato_cr": "15",
+        },
+    )
+    inv = draft(
+        env,
+        doc_date="2026-08-01",
+        invoice_discount="0",
+        lines=[
+            {
+                "variant_id": env["variant"],
+                "warehouse_id": env["warehouse"],
+                "hsn": "8421",
+                "qty": "60",
+                "list_price": "1000",
+            }
+        ],
+    )
+    approve_and_post(env, inv)
+    flags = call(
+        env, "maker", "GET", "/tax/compliance-flags", 200, params={"as_of": "2026-09-05"}
+    ).json()["items"]
+    mine = next(f for f in flags if f["invoice_id"] == inv["id"])
+    assert {"irn_missing", "irn_late", "ewb_missing"} <= set(
+        mine["flags"]
+    )  # GV-115 on a posted invoice
+    rev = detail(env, inv["id"])["revision"]
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/compliance-refs",
+        200,
+        json={"revision": rev, "irn": "a" * 64},
+    )
+    r = call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/compliance-refs",
+        json={"revision": rev + 1, "irn": "b" * 64},
+    )
+    assert r.status_code == 409 and code(r) == "COMPLIANCE_REF_SET_ONCE"
+    flags = call(
+        env, "maker", "GET", "/tax/compliance-flags", 200, params={"as_of": "2026-09-05"}
+    ).json()["items"]
+    assert "irn_missing" not in next(f for f in flags if f["invoice_id"] == inv["id"])["flags"]
+
+
+@pytest.mark.req("REQ-106")
+@pytest.mark.req("REQ-113")
+def test_masters_drafts_lut_and_settings_paths(env):
+    lk = call(env, "maker", "GET", "/b2b/lookups", 200).json()
+    assert any(s["doc_type"] == "invoice" for s in lk["series"]) and lk["warehouses"]
+    entity = str(env["entity"])
+    other = next(e["id"] for e in lk["entities"] if e["id"] != entity)
+    call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/territories",
+        201,
+        json={"legal_entity_id": entity, "code": "NORTH", "name": "North"},
+    )
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/territories",
+        json={"legal_entity_id": entity, "code": "NORTH", "name": "North"},
+    )
+    assert r.status_code == 409 and code(r) == "TERRITORY_EXISTS"
+    call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/salespeople",
+        201,
+        json={"legal_entity_id": entity, "code": "SP-02", "name": "Salesperson 02"},
+    )
+    call(
+        env,
+        "maker",
+        "POST",
+        "/tax/doc-series",
+        201,
+        json={
+            "legal_entity_id": entity,
+            "fy": "2027-28",
+            "doc_type": "invoice",
+            "prefix": "B2B/27-28/",
+            "pad_width": 4,
+            "numbering_mode": "internal",
+        },
+    )
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/tax/doc-series",
+        json={"legal_entity_id": entity, "fy": "2027-28", "doc_type": "invoice"},
+    )
+    assert r.status_code == 409 and code(r) == "DOC_SERIES_EXISTS"
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/tax/doc-series",
+        json={
+            "legal_entity_id": entity,
+            "fy": "2028-29",
+            "doc_type": "invoice",
+            "prefix": "ABCDEFGHIJ/",
+            "pad_width": 9,
+        },
+    )
+    assert r.status_code == 422 and code(r) == "DOC_NO_INVALID"
+    # customers: duplicate code, stale revision, on hold blocks drafts, entity without a B2B store
+    cust = call(env, "maker", "GET", "/b2b/customers", 200).json()["items"]
+    c2 = next(c for c in cust if c["customer_code"] == "C-002")
+    r = call(
+        env,
+        "maker",
+        "PATCH",
+        f"/b2b/customers/{c2['id']}",
+        json={"revision": c2["revision"], "customer_code": "C-001"},
+    )
+    assert r.status_code == 409 and code(r) == "CUSTOMER_EXISTS"
+    r = call(
+        env,
+        "maker",
+        "PATCH",
+        f"/b2b/customers/{c2['id']}",
+        json={"revision": 99, "legal_name": "X"},
+    )
+    assert r.status_code == 409 and code(r) == "REVISION_CONFLICT"
+    abroad = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/customers",
+        201,
+        json={
+            "legal_entity_id": other,
+            "customer_code": "C-020",
+            "legal_name": "Overseas 0020",
+            "customer_type": "dealer",
+            "gst_registration_type": "overseas",
+            "country": "GB",
+        },
+    ).json()
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/invoices",
+        json=invoice_body(env) | {"customer_id": abroad["id"]},
+    )
+    assert r.status_code == 422 and code(r) == "B2B_STORE_MISSING"
+    hold = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/customers",
+        201,
+        json={
+            "legal_entity_id": entity,
+            "customer_code": "C-021",
+            "legal_name": "Dealer 0021",
+            "customer_type": "dealer",
+            "gst_registration_type": "unregistered",
+            "state_code": "33",
+        },
+    ).json()
+    call(
+        env,
+        "maker",
+        "PATCH",
+        f"/b2b/customers/{hold['id']}",
+        200,
+        json={"revision": 1, "status": "on_hold"},
+    )
+    r = call(
+        env, "maker", "POST", "/b2b/invoices", json=invoice_body(env) | {"customer_id": hold["id"]}
+    )
+    assert r.status_code == 422 and code(r) == "CUSTOMER_INACTIVE"
+    # drafts: edit, delete; approved -> reopen clears the checker; drafts cancel without a note
+    inv = draft(env)
+    body = invoice_body(env, invoice_discount="0") | {"revision": 1}
+    body["lines"] = body["lines"][:1]
+    call(env, "maker", "PUT", f"/b2b/invoices/{inv['id']}", 200, json=body)
+    assert detail(env, inv["id"])["taxable_total"] == "9000.0000"
+    a = call(
+        env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", 200, json={"revision": 2}
+    ).json()
+    call(
+        env,
+        "maker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/reopen",
+        200,
+        json={"revision": a["revision"]},
+    )
+    again = detail(env, inv["id"])
+    assert again["status"] == "draft" and again["checker_id"] is None
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/cancel",
+        200,
+        json={"revision": again["revision"], "reason": "not needed"},
+    )
+    gone = draft(env)
+    call(env, "maker", "DELETE", f"/b2b/invoices/{gone['id']}", 204, params={"revision": 1})
+    assert call(env, "maker", "GET", f"/b2b/invoices/{gone['id']}").status_code == 404
+    # SEZ under LUT: zero-rated only with a LUT valid on the invoice date
+    sez = draft(env, export_mode="sez_lut")
+    r = call(env, "checker", "POST", f"/b2b/invoices/{sez['id']}/approve", json={"revision": 1})
+    assert r.status_code == 422 and code(r) == "LUT_MISSING"
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/tax/lut",
+        json={
+            "legal_entity_id": entity,
+            "lut_ref": "SYNTH-LUT-1",
+            "valid_from": "2026-04-01",
+            "valid_to": "2026-03-31",
+        },
+    )
+    assert r.status_code == 422
+    call(
+        env,
+        "maker",
+        "POST",
+        "/tax/lut",
+        201,
+        json={
+            "legal_entity_id": entity,
+            "lut_ref": "SYNTH-LUT-1",
+            "valid_from": "2026-04-01",
+            "valid_to": "2027-03-31",
+        },
+    )
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/tax/lut",
+        json={
+            "legal_entity_id": entity,
+            "lut_ref": "SYNTH-LUT-2",
+            "valid_from": "2026-05-01",
+            "valid_to": "2027-03-31",
+        },
+    )
+    assert r.status_code == 409 and code(r) == "LUT_EXISTS"
+    call(env, "checker", "POST", f"/b2b/invoices/{sez['id']}/approve", 200, json={"revision": 1})
+    z = detail(env, sez["id"])
+    assert (
+        z["supply_type"] == "sez_lut"
+        and z["igst_total"] == z["cgst_total"] == "0.0000"
+        and z["grand_total"] == z["taxable_total"]
+    )
+    # settings and seed rates
+    masters = call(env, "maker", "GET", "/tax/masters", 200).json()
+    india = next(s for s in masters["settings"] if s["legal_entity_id"] == entity)
+    r = call(
+        env,
+        "maker",
+        "PUT",
+        f"/tax/entity-settings/{entity}",
+        json={"revision": india["revision"], "state_code": "33", "gstin": "33SYNTH0009Z1Z4"},
+    )
+    assert r.status_code == 422 and code(r) == "GSTIN_INVALID"
+    r = call(
+        env,
+        "maker",
+        "PUT",
+        f"/tax/entity-settings/{entity}",
+        json={"revision": 0, "state_code": "33"},
+    )
+    assert r.status_code == 409
+    r = call(env, "maker", "PUT", f"/tax/entity-settings/{uuid4()}", json={"state_code": "33"})
+    assert r.status_code == 404
+    first = call(env, "maker", "POST", "/tax/hsn-rates/seed", 201).json()["proposed"]
+    assert (
+        call(env, "maker", "POST", "/tax/hsn-rates/seed", 201).json()["proposed"] == 0
+        and first >= 0
+    )
+    assert "invoice_key" in call(env, "maker", "GET", "/b2b/import", 200).json()["template"]
+    unknown = call(env, "maker", "GET", "/tax/compliance-flags", 200).json()["items"]
+    assert all(isinstance(f["flags"], list) for f in unknown)

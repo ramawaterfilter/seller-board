@@ -9,6 +9,9 @@ import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
 import { AlertRouting, Alerts, Claims, MoneyBack } from './pages/exceptions/Exceptions';
 import { AccountingExport, Cashflow, ReportsCatalogue, Schedules } from './pages/reports/Reports';
+import { Customers as B2BCustomers, InvoiceEntry } from './pages/b2b/B2B';
+import { Invoices } from './pages/b2b/Invoices';
+import { B2BImport, TaxMasters } from './pages/b2b/Masters';
 import { Inbound, InventoryPlanner, ProductSettings, PurchaseOrders, StockHistory, Suppliers } from './pages/inventory/Inventory';
 import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages/customers/Customers';
 import { OrderItems } from './pages/profit/OrderItems';
@@ -229,6 +232,21 @@ export function App() {
         if (screen === 'SCR-073') return <Claims key={workspace} {...base} readOnly={mbRO} />;
         const group = screen === 'SCR-070' ? 'lost-damaged' : screen === 'SCR-071' ? 'returns' : 'fee-changes';
         return <MoneyBack key={`${workspace}:${screen}`} {...base} readOnly={mbRO} group={group} />;
+      }
+      case 'SCR-122':
+      case 'SCR-123':
+      case 'SCR-124':
+      case 'SCR-126':
+      case 'SCR-128': {
+        if (!has('b2b.read')) return <EmptyState title="B2B access not assigned" detail="B2B screens need the b2b.read permission. Ask your administrator for access." />;
+        const b2b = { workspace, preview, onSessionExpired: expireSession, csrf: common.csrf,
+          canWrite: !preview && !demo && has('b2b.write'), canApprove: !preview && !demo && has('b2b.approve') };
+        if (screen === 'SCR-122') return <B2BCustomers key={workspace} {...b2b} />;
+        if (screen === 'SCR-123') return <InvoiceEntry key={workspace} {...b2b} onSaved={() => go('SCR-124')} />;
+        if (screen === 'SCR-126') return <B2BImport key={workspace} {...b2b} />;
+        if (screen === 'SCR-128') return <TaxMasters key={workspace} {...b2b}
+          canTaxWrite={!preview && !demo && has('tax.master.write')} canTaxApprove={!preview && !demo && has('tax.master.approve')} />;
+        return <Invoices key={workspace} {...b2b} />;
       }
       case 'SCR-110':
       case 'SCR-111':

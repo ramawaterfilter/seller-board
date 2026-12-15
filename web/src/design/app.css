@@ -460,3 +460,13 @@ td.numeric, th.numeric { white-space: nowrap; }
 .trend-table th[scope="row"] { min-width: 12rem; }
 .sparkline { width: 6.5rem; height: 1.5rem; color: var(--accent); display: block; }
 .inline-qty { width: 4.5rem; margin-left: 0.5rem; }
+
+/* B2B invoice entry (M8): one bordered row per line inside the form. */
+.b2b-lines { flex-basis: 100%; border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+.b2b-line { margin: 0; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.b2b-line .inline-check { flex: 0 0 auto; }
+/* The expanded invoice sits in a wide table cell: keep it in view while the table scrolls. */
+.b2b-detail { position: sticky; left: 12px; width: min(880px, calc(100vw - 340px)); display: grid; gap: 10px; padding: 6px 0; }
+@media (max-width: 760px) { .b2b-detail { width: calc(100vw - 48px); } }
+.b2b-entity { flex-basis: 100%; }
+.b2b-table tbody th[scope="row"], .b2b-table tbody td:nth-child(2) { min-width: 150px; }

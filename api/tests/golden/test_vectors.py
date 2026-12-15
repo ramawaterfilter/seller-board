@@ -370,6 +370,52 @@ def _reconcile(i):
     }
 
 
+def _b2b():
+    from app.b2b.domain import documents
+
+    return documents
+
+
+def _gst():
+    from app.tax.domain import gst
+
+    return gst
+
+
+def _split(c):
+    supply = (
+        "export_lut"
+        if c["export_lut"]
+        else _gst().supply_type(c["supplier_state"], c["pos_state"], None)
+    )
+    cgst, sgst, igst = _gst().gst_split(D(c["taxable"]), D(c["rate"]), supply)
+    return {
+        "cgst": cgst,
+        "sgst": sgst,
+        "igst": igst,
+        "invoice_total": D(c["taxable"]) + cgst + sgst + igst,
+    }
+
+
+def _taxable(i):
+    lines = [_b2b().LineIn(D(x["qty"]), D(x["list"]), D(x["disc"]), D(0)) for x in i["lines"]]
+    return {
+        "line_values": _b2b().line_values(lines),
+        "taxable": _b2b().taxable(lines, D(i["invoice_discount"]))[1],
+    }
+
+
+def _flags(i):
+    return _gst().compliance_flags(
+        D(i["aato_cr"]),
+        i["irn"],
+        date.fromisoformat(i["doc_date"]),
+        date.fromisoformat(i["as_of"]),
+        D(i["consignment_value"]),
+        D(i["ewb_threshold"]),
+    )
+
+
 def _claims():
     from app.moneyback.domain import claims
 
@@ -628,6 +674,21 @@ ADAPTERS = {
             i["lost"], i["damaged"], i["found"], i["reimbursed"], D(i["unit_cogs"])
         )
     ),
+    "GV-105": _taxable,
+    "GV-106": _split,
+    "GV-107": lambda i: {"results": [_split(c) for c in i["cases"]]},
+    "GV-108": lambda i: {
+        "net_sales": _b2b().net_sales(
+            D(i["taxable"]), D(i["freight_charged_taxable"]), D(i["credit_note_taxable"])
+        )
+    },
+    "GV-113": lambda i: {
+        "status": _b2b().dedup_status(
+            i["b2b_ref"], set(i["shopify_draft_refs"]), set(i["amazon_business_refs"])
+        )
+    },
+    "GV-115": _flags,
+    "GV-144": _flags,
     "GV-034": _bridge,
     "GV-098": _cashflow,
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
