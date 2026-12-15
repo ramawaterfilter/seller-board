@@ -4,6 +4,10 @@ import {
 } from 'lucide-react';
 import { api, ApiError, type Grant } from '../api';
 import { EmptyState, ErrorNotice } from '../components/ui';
+import {
+  AccountTabList, CalcTab, HistoryTab, PrivacyTab, RetentionTab, TaxTab,
+  type AccountTab, type TabStore, type Write,
+} from './settings/AccountTabs';
 
 interface WorkspaceSettings {
   id: string;
@@ -14,9 +18,10 @@ interface WorkspaceSettings {
   period_start_day: number;
   fiscal_year_start_month: number;
   demo_mode: boolean;
+  retention_months?: number | null;
   revision: number;
 }
-interface DirectoryStore {
+interface DirectoryStore extends TabStore {
   id: string;
   name: string;
   channel: string;
@@ -67,7 +72,11 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
   const [editing, setEditing] = useState<DirectoryStore | null>(null);
   const [addingEntry, setAddingEntry] = useState<EntryKind | null>(null);
   const [editingEntry, setEditingEntry] = useState<{ kind: EntryKind; entry: DirectoryEntry } | null>(null);
-  const canManage = grants.some(g => ['*', 'users.manage'].includes(g.function_code) && g.product_scope === '*');
+  const [tab, setTab] = useState<AccountTab>('entity');
+  const granted = (code: string) =>
+    grants.some(g => ['*', code].includes(g.function_code) && g.product_scope === '*');
+  const canManage = granted('users.manage');
+  const canCost = granted('costing.write');
   const headers = { 'X-Workspace-Id': workspace, 'X-CSRF-Token': csrf };
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -95,13 +104,24 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
     return () => abort.abort();
   }, [reload]);
 
-  function failure(err: unknown, fallback: string) {
+  const failure = useCallback((err: unknown, fallback: string) => {
     if (err instanceof ApiError && err.status === 401) onSessionExpired();
     else if (err instanceof ApiError && err.status === 409) {
       setNotice('Something changed on the server first. The latest values were reloaded — check them and try again.');
       void reload();
     } else setError(err instanceof Error ? err.message : fallback);
-  }
+  }, [onSessionExpired, reload]);
+
+  const write: Write = async (method, path, body, success, reloadAfter = true) => {
+    setBusy(path); setError(''); setNotice('');
+    try {
+      await api(path, { method, headers, body: JSON.stringify(body) });
+      setNotice(`${success} The change is recorded in the audit log.`);
+      if (reloadAfter) await reload();
+      return true;
+    } catch (err) { failure(err, 'Could not save the change.'); return false; }
+    finally { setBusy(''); }
+  };
 
   async function saveSettings(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -275,6 +295,18 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
     <datalist id="tz-options">{timezones.map(zone => <option key={zone} value={zone} />)}</datalist>
     {loading && !settings ? <p role="status" className="panel loading-panel">Loading account settings…</p>
       : settings && <>
+        <AccountTabList active={tab} onSelect={setTab} />
+        <div role="tabpanel" id={`acct-panel-${tab}`} aria-labelledby={`acct-tab-${tab}`}>
+        {tab === 'tax' && <TaxTab stores={stores} write={write}
+          disabled={settings.demo_mode || !canManage || !!busy} />}
+        {tab === 'calc' && <CalcTab stores={stores} write={write}
+          disabled={settings.demo_mode || !canCost || !!busy} />}
+        {tab === 'retention' && <RetentionTab revision={settings.revision} months={settings.retention_months}
+          write={write} disabled={settings.demo_mode || !canManage || !!busy} />}
+        {tab === 'privacy' && <PrivacyTab workspace={workspace} tz={settings.timezone} write={write} fail={failure}
+          disabled={settings.demo_mode || !canManage || !!busy} />}
+        {tab === 'history' && <HistoryTab workspace={workspace} tz={settings.timezone} fail={failure} />}
+        {tab === 'entity' && <>
         {(adding || editing) && canManage && <section className="panel connection-form" aria-labelledby="store-form-heading">
           <h2 id="store-form-heading">{editing ? `Edit ${editing.name}` : 'Add a store'}</h2>
           <form key={editing?.id ?? 'new'} onSubmit={saveStore}>
@@ -374,6 +406,9 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
         <div className="info-note"><TriangleAlert size={18} /><span>Stores and directory entries are
           evidence: archive with active status instead of deleting. Warehouses arrive with the
           inventory slice of the entity model.</span></div>
+        <p className="tiny">The Marketplaces tab arrives with the marketplace master (WP-38).</p>
+        </>}
+        </div>
       </>}
   </>;
 }

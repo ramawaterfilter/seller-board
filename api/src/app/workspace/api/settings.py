@@ -21,6 +21,7 @@ WORKSPACE_FIELDS = (
     "timezone",
     "period_start_day",
     "fiscal_year_start_month",
+    "retention_months",
 )
 STORE_FIELDS = (
     "name",
@@ -32,16 +33,18 @@ STORE_FIELDS = (
     "active",
     "legal_entity_id",
     "brand_id",
+    "tax_basis",
 )
 LEGAL_ENTITY_FIELDS = ("name", "country", "active")
 BRAND_FIELDS = ("name", "active")
 SETTINGS_COLUMNS = (
     "id,name,reporting_currency,fx_policy,timezone,period_start_day,"
-    "fiscal_year_start_month,demo_mode,revision"
+    "fiscal_year_start_month,retention_months,demo_mode,revision"
 )
 STORE_COLUMNS = (
     "id,name,channel,market,currency,timezone,period_start_day,active,"
-    "legal_entity_id,brand_id,revision,refund_booking,refunded_cogs_policy,pending_returns_unsellable"
+    "legal_entity_id,brand_id,revision,refund_booking,refunded_cogs_policy,pending_returns_unsellable,"
+    "tax_basis,shipping_policy"
 )
 LEGAL_ENTITY_COLUMNS = "id,name,country,active,revision"
 BRAND_COLUMNS = "id,name,active,revision"
@@ -84,6 +87,8 @@ class SettingsBody(BaseModel):
     timezone: str | None = Field(default=None, min_length=1, max_length=64)
     period_start_day: int | None = Field(default=None, ge=1, le=31)
     fiscal_year_start_month: int | None = Field(default=None, ge=1, le=12)
+    # REQ-008: data retention 18-120 months; the PII window (<= 30 days) is fixed, not a setting.
+    retention_months: int | None = Field(default=None, ge=18, le=120)
 
     @field_validator("name")
     @classmethod
@@ -139,6 +144,7 @@ class StorePatchBody(BaseModel):
     active: bool | None = None
     legal_entity_id: UUID | None = None
     brand_id: UUID | None = None
+    tax_basis: Literal["inclusive", "exclusive"] | None = None  # REQ-040
 
     @field_validator("name")
     @classmethod

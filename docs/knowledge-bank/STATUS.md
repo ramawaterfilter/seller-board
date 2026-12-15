@@ -193,6 +193,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   recovery %, pending counted unsellable) and refund booking month (refund or order date);
   verified in the browser.
 
+- Replica M11b Diagnostics, Help and Account settings tabs (2026-12-15, WP-06 / WP-08 /
+  WP-04 / WP-03): SCR-114 sync jobs (error code only, retry) and CALC-013 freshness per store
+  feed (orders, fees, ad spend, connector) and FX (FRESH / STALE / MISSING, never 0); SCR-116
+  glossary + every in-scope calculation from the register with #CALC-xxx deep links; SCR-101
+  tabs Entity & market, Tax (tax basis), Calculation logic (shipping, refund booking / COGS),
+  Retention (18-120 months), Privacy (export / deletion requests as audit rows, 30-day due
+  date), History (audit log); verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -261,13 +269,13 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M11b (SCR-114 diagnostics, SCR-116 help, SCR-101 account settings tabs). M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the
+M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the
 custom app per store, run scripts/setup_shopify_credentials.py, link each connection to its
 store on Stores & data sources, then Sync. BLOCKERS: DISC-10 (app path, read_all_orders,
 webhook topic names), DISC-11 (Payments payouts query paths, gateway fee actuals), DISC-29
 (sales channel / draft-order fields); no background scheduler yet (sync_due is shown only). WP-31 left: price lists (F-M01), CON-33 lead
 pipeline (31c, conditional), unrealised FX revaluation, TDS certificate reconciliation,
-B2B region detail by state, Playwright e2e. M7 left (M11b): account settings tabs, SCR-114 diagnostics, SCR-116 help,
+B2B region detail by state, Playwright e2e. M7 left:
 SCR-117 PWA, SCR-118 explain, QBO / Tally formats (DISC-23), e-mail delivery, worker
 schedules, real payouts and the settlement bridge (M9). M4..M6 are complete apart from
 these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065

@@ -1023,3 +1023,27 @@ elements 90,000 + 5,000 + 3,000 over 100 units = 980 (estimate); import flagged 
 and a formula cell, applied one valid row once; a feed at 127.0.0.1 was refused; refunds report
 showed a pending return as a 560 loss and as 560 restored after switching to every item.
 Not built: background scheduler for feeds, Google Sheets API (published CSV only).
+
+## 2026-12-15 — replica M11b: Diagnostics, Help and Account settings tabs (WP-06, WP-08, WP-04)
+
+Built with four parallel agents on disjoint files (two backend, two web), integrated here.
+- API (no migration): app/platform/diagnostics.py — GET /diagnostics/jobs (redacted: error code
+  only), GET /diagnostics/freshness (calcs.freshness, CALC-013 / GV-046; date sources count to
+  the end of the day in the store timezone; refunds are not a feed and are not checked),
+  GET /audit-log (paged, actor e-mail), GET/POST /privacy-requests (audit rows only, due in
+  30 days); admin only (users.manage). app/platform/help.py — GET /help/calculations (in-scope
+  register calcs; 503 HELP_CATALOGUE_UNAVAILABLE without the register file). Settings:
+  retention_months 18-120, tax_basis patchable on stores, shipping_policy readable.
+- Web: pages/settings/Diagnostics.tsx (Sync jobs | Freshness), pages/Help.tsx (glossary in
+  original wording + calculations, search, #CALC-xxx focus), AccountSettings tabs with
+  pages/settings/AccountTabs.tsx.
+Checks: backend full run 395 passed + 38 xfailed, coverage 94 % (diagnostics 80 % in the full
+run, 100 % alone; help 100 %; settings 90 %); head 0021_cogs_completion (no migration); ruff
+clean; check_register ok; reference_calcs 155/155; web 114 passed (21 files), build ok. Browser
+check (synthetic): failed job shows SHOPIFY_UNAUTHORIZED only; freshness per store with
+Missing connector sync and stale FX; Help lists 100 calcs, no omitted ids, #CALC-014 focused;
+retention 60 -> 24 shown in History; UK tax basis -> exclusive; export request due in 30 days.
+Retry was not clicked in the browser (it would call a real Shopify host); covered by tests.
+Not built: Parallel run tab (F-B16, CALC-051), lineage explorer and replay window (SCR-114),
+Marketplaces tab (WP-38), Other tab, impact preview before saving, top-bar Help (?) entry.
+Validation errors are 422 VALIDATION_ERROR app-wide (.claude/rules/errors.md says 400).

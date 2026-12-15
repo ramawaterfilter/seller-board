@@ -28,6 +28,8 @@ import { Channels } from './pages/Channels';
 import { Users } from './pages/Users';
 import { AccountSettings } from './pages/AccountSettings';
 import { MyAccess } from './pages/MyAccess';
+import { Diagnostics } from './pages/settings/Diagnostics';
+import { Help } from './pages/Help';
 import { Stub } from './pages/Stub';
 import { Shell } from './shell/Shell';
 import { filterQuery, parseFilter, type ReportFilter } from './shell/filters';
@@ -279,6 +281,8 @@ export function App() {
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;
       case 'SCR-115': return <Users key={workspace} {...common} />;
+      case 'SCR-114': return <Diagnostics key={workspace} {...common} />;
+      case 'SCR-116': return <Help key={workspace} {...common} />;
       default: return <Stub screenId={screen} />;
     }
   }
