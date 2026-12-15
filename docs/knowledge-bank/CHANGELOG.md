@@ -784,3 +784,45 @@ the factory loss (-3, seeded) and the UK candle receipt recorded today but not y
 3PL count (-40, timing) remain, as expected.
 Not built: SCR-065 sourcing scan, F-G06 prep centre, F-G11 Walmart WFS (R2), stock age
 (needs lots), real stock import (M9).
+
+## 2026-12-15 — replica M6c: alerts engine and Money Back (WP-16 / WP-17; REQ-064..067, 069, 070, 104)
+
+- Migration 0016_moneyback_alerts: schemas mb and alert; mb.reimbursement_candidate
+  (stable source_key, counterparty, claimable, deadline, estimate + currency, status),
+  mb.claim (case reference, policy version, evidence and appeal notes, deadline, status
+  filed / appealed / partial / realized / rejected / withdrawn), mb.claim_credit (no
+  UPDATE grant), alert.alert_rule (priority, params, dedup TTL, escalation, channels,
+  recipients, exclusions), alert.alert (unique open dedup hash). RLS.
+- Domain: moneyback/domain/claims.py CALC-044 realization, 068 gap, 069 fee overcharge,
+  070 refund without return (45..105 days), 071 lost / damaged at COGS; alerts/domain/
+  engine.py rule catalogue, CALC-043 dedup hash and TTL, escalation. 6 golden vectors added
+  (86 through app code; harness compares `rate` at 4 dp).
+- Money Back scan (POST /moneyback/scan): warehouse losses and damaged units over the
+  60-day window from the inventory reconciliation (own factory = internal write-off,
+  not claimable), refunds with the return still pending, courier lines billed above
+  1.10 x declared weight. Upserts by source key; claimed / ignored candidates freeze;
+  expired past deadline. Synthetic seed: a quarter of refunds now wait for the return
+  (separate random stream). API: candidates by group, ignore, file claim (manual record),
+  claims list with totals, status changes (appeal only after rejection), credits.
+- Alerts (POST /alerts/run, GET /alerts, resolve, resolve-all, GET / PATCH /alert-rules):
+  OOS_SOON, REORDER_DUE, SHIPMENT_DEVIATION, COGS_MISSING, UNCLASSIFIED_FEE,
+  AD_SPEND_MISSING, AD_SPEND_SPIKE (spend only), SOURCE_STALE, COURIER_UNMATCHED; dedup
+  within the rule TTL (also against recently resolved alerts); conditions that clear
+  resolve automatically; exclusions per rule; e-mail recorded as not configured.
+- Web: pages/exceptions/Exceptions.tsx (SCR-076 alerts with auto-run, SCR-077 routing,
+  SCR-070 / 071 / 072 candidates with claim form, SCR-073 claims with credits / appeal).
+- Tests: 4 PostgreSQL API tests (scan vs SQL window count and amounts, internal write-off,
+  idempotent scan, claim lifecycle 40 % -> realized with appeal, ignore not reopened,
+  alerts dedup / resolve / TTL / auto-clear via exclusion, rule validation; "today" pinned
+  to the seed); 5 page tests incl. axe.
+Checks: backend 329 passed + 58 xfailed, coverage 92 % (alerts / Money Back 89-100 %); head
+0016_moneyback_alerts, upgrade/downgrade/upgrade exit 0; ruff clean; check_register ok;
+reference_calcs 155/155; web 80 passed, build ok. Browser check (seeded year, removed):
+opening Exceptions ran the checks (14 inventory alerts, 7 major); the returns scan found 1
+refund without return, matching the database count for the 45..105-day window; UI claim
+($20.33) and a $8.13 credit -> partial, 40.0 %, $12.20 open.
+Bug found by the tests: the refund scan filtered with the database clock instead of the
+scan day (fixed: local refund day between today-105 and today).
+Not built: Amazon FBA candidates and fee changes (CON-01), evidence packs / files, e-mail
+sender, scheduled runs (worker, M9), F-H11 low-inventory-level fee alert (FBA). Credits are
+tracked on claims, not booked into the P&L.

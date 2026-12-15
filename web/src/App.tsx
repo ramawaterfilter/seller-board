@@ -7,6 +7,7 @@ import { Login } from './pages/Login';
 import { Overview } from './pages/profit/Overview';
 import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
+import { AlertRouting, Alerts, Claims, MoneyBack } from './pages/exceptions/Exceptions';
 import { Inbound, InventoryPlanner, ProductSettings, PurchaseOrders, StockHistory, Suppliers } from './pages/inventory/Inventory';
 import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages/customers/Customers';
 import { OrderItems } from './pages/profit/OrderItems';
@@ -211,6 +212,22 @@ export function App() {
         if (screen === 'SCR-137') return <ProductSettings key={`${workspace}:${match?.params.id}`} {...write}
           variantId={match?.params.id ?? ''} />;
         return <InventoryPlanner key={workspace} {...inv} onOpenSettings={openSettings} />;
+      }
+      case 'SCR-076':
+      case 'SCR-077':
+      case 'SCR-070':
+      case 'SCR-071':
+      case 'SCR-072':
+      case 'SCR-073': {
+        if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Exceptions need profit.read permission. Ask your administrator for access." />;
+        const base = { workspace, preview, onSessionExpired: expireSession, csrf: common.csrf };
+        const alertsRO = preview || demo || !has('alerts.manage');
+        const mbRO = preview || demo || !has('moneyback.write');
+        if (screen === 'SCR-076') return <Alerts key={workspace} {...base} readOnly={alertsRO} />;
+        if (screen === 'SCR-077') return <AlertRouting key={workspace} {...base} readOnly={alertsRO} />;
+        if (screen === 'SCR-073') return <Claims key={workspace} {...base} readOnly={mbRO} />;
+        const group = screen === 'SCR-070' ? 'lost-damaged' : screen === 'SCR-071' ? 'returns' : 'fee-changes';
+        return <MoneyBack key={`${workspace}:${screen}`} {...base} readOnly={mbRO} group={group} />;
       }
       case 'SCR-100': return <Channels key={workspace} {...common} />;
       case 'SCR-101': return <AccountSettings key={workspace} {...common} />;

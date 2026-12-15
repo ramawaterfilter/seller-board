@@ -150,6 +150,12 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   purchase orders (receive, close -> landed-cost COGS batches), inbound, stock history and
   reconciliation; backend 319 passed, coverage 92 %; verified in the browser.
 
+- Replica M6c exceptions & Money Back (2026-12-15, WP-16 / WP-17): alerts engine (9 rule
+  types, CALC-043 dedup, auto-clear, escalation, routing; in-app delivery, e-mail stored
+  as not configured), Money Back candidates from own data (warehouse losses / damaged
+  stock, refunds without return, courier weight overcharges), manual claims with credits,
+  appeals and realization; backend 329 passed, coverage 92 %; verified in the browser.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -218,14 +224,11 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
-M6c exceptions & Money Back (WP-16 alerts engine / WP-17 reimbursements). M4, M5, M6a and
-M6b are complete apart from the blockers below; subscription contracts (F-F04 CONDITIONAL)
-need an app of record. WP-15 left: reseller sourcing scan (SCR-065), prep-centre
-auto-reduction (F-G06), Walmart WFS (F-G11, R2), real stock import (Shopify inventory
-levels -> inv.stock_snapshot, M9).
-Needs approval when reached: react-router (or keep a ROUTES lookup), Hypothesis,
-openpyxl, arq, Playwright. CC-001 decisions pending (Owner/CCB). Commit the current
-uncommitted work (migrations 0004-0006, users/settings, WP-02) before parallel work.
+M7 (reports & exports, cashflow, account settings tabs) or M8 (B2B, WP-31). M4..M6 are
+complete apart from these gaps: subscription contracts (F-F04, app of record); WP-15 SCR-065
+sourcing, F-G06 prep centre, F-G11 WFS, real stock import (M9); WP-16 Amazon FBA candidates
+and fee changes (CON-01) and evidence packs; WP-17 e-mail sender, scheduled runs (worker,
+M9), F-H11 FBA low-inventory fee alert; CON-32 blockers below.
 
 Earlier plan:
 

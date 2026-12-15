@@ -405,7 +405,7 @@ def _facts(m: Market, seed: int, start: date, end: date):
                         refunded_line.item_tax,
                         Decimal("0"),
                         "Customer return",
-                        "SELLABLE" if rng.random() < 0.7 else "UNSELLABLE",
+                        _returned("SELLABLE" if rng.random() < 0.7 else "UNSELLABLE", order_id),
                     )
         yield SpendDay(
             "meta_ads",
@@ -425,6 +425,13 @@ def _facts(m: Market, seed: int, start: date, end: date):
                 -Decimal(rng.randint(500, 5000)) / 100,
                 m.currency,
             )
+
+
+def _returned(condition: str, order_id: str) -> str:
+    """A quarter of synthetic refunds are still waiting for the item to come back (PENDING):
+    Money Back's refund-without-return check (CALC-070) needs them. Separate generator, so
+    the main random stream is unchanged."""
+    return "PENDING" if random.Random(f"return:{order_id}").random() < 0.25 else condition
 
 
 def _cod_tags(order_id: str) -> tuple[str, ...]:

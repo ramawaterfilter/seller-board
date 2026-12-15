@@ -32,6 +32,7 @@ RATIO_KEYS = {
     "margin",
     "mean_of_row_margins_WRONG",
     "roi",
+    "rate",
     "repurchase_rate",
     "tacos",
     "poas",
@@ -369,6 +370,40 @@ def _reconcile(i):
     }
 
 
+def _claims():
+    from app.moneyback.domain import claims
+
+    return claims
+
+
+def _alert_dedup(i):
+    from datetime import datetime
+
+    from app.alerts.domain import engine
+
+    findings = [
+        {
+            "hash": engine.dedup_hash(a["type"], {"sku": a["sku"]}),
+            "ts": datetime.fromisoformat(a["ts"].replace("Z", "+00:00")),
+        }
+        for a in i["alerts"]
+    ]
+    return {"emitted": D(len(engine.dedup(findings, {}, i["ttl_hours"])))}
+
+
+def _refund_no_return(i):
+    candidate, amount, _ = _claims().refund_without_return(
+        date.fromisoformat(i["refund_date"]),
+        date.fromisoformat(i["as_of"]),
+        i["return_received"],
+        i["reimbursed"],
+        D(i["amount"]),
+        i["policy_days"],
+        i["lookback_days"],
+    )
+    return {"candidate": candidate, "amount": amount}
+
+
 def _customers():
     from app.customers.domain import ltv
 
@@ -548,6 +583,29 @@ ADAPTERS = {
             k: D(v) for k, v in _inventory().pool_units(i["records"], i["mapping"]).items()
         }
     },
+    "GV-044": _alert_dedup,
+    "GV-050": lambda i: _claims().realization(
+        D(i["candidate"]), [D(r["amt"]) for r in i["realized"]]
+    ),
+    "GV-092": lambda i: {
+        "gap": _claims().reimbursement_gap(
+            D(i["unit_cogs"]), D(i["reimbursement_per_unit"]), i["units"]
+        )
+    },
+    "GV-094": lambda i: {
+        "overcharges": [
+            _claims().fee_overcharge(
+                D(c["new_fee"]), D(c["ref_fee"]), c["units"], D(i["tolerance"])
+            )
+            for c in i["cases"]
+        ]
+    },
+    "GV-095": _refund_no_return,
+    "GV-096": lambda i: (lambda r: {"units": D(r["units"]), "value": r["value"]})(
+        _claims().lost_damaged(
+            i["lost"], i["damaged"], i["found"], i["reimbursed"], D(i["unit_cogs"])
+        )
+    ),
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])
