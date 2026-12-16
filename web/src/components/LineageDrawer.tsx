@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, Copy, Info, X } from 'lucide-react';
-import { Flags } from '../pages/profit/format';
+import { Flags } from './molecules/Flags';
 import { MoneyText } from './atoms/Money';
 import { multiple, percent } from '../utils/format';
 import { profitPath, useApiGet, type MoneyValue } from '../profitApi';

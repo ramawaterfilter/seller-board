@@ -132,7 +132,6 @@ const ALLOWED: Record<string, number> = {
   'raw-control-in-page:pages/Summary.tsx': 4,
   'raw-control-in-page:pages/Targets.tsx': 12,
   'raw-control-in-page:pages/Users.tsx': 15,
-  // visual-class-in-page baseline (rule added 2026-12-16 with the costs migration)
   'visual-class-in-page:pages/AccountSettings.tsx': 44,
   'visual-class-in-page:pages/b2b/B2B.tsx': 87,
   'visual-class-in-page:pages/b2b/Collections.tsx': 143,
@@ -146,7 +145,6 @@ const ALLOWED: Record<string, number> = {
   'visual-class-in-page:pages/Login.tsx': 20,
   'visual-class-in-page:pages/MyAccess.tsx': 10,
   'visual-class-in-page:pages/profit/Chart.tsx': 20,
-  'visual-class-in-page:pages/profit/format.tsx': 1,
   'visual-class-in-page:pages/profit/Mix.tsx': 69,
   'visual-class-in-page:pages/profit/OrderItems.tsx': 26,
   'visual-class-in-page:pages/profit/Overview.tsx': 57,
