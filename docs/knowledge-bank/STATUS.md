@@ -302,18 +302,18 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16), branch
-wp-03/architecture-phase-1. Done: guards + rulebooks (phase 0 / B0), Tailwind on tokens (phase 1),
-API B1 (shared HTTP deps in app/platform/http), and web phase 2 + first page group: atoms
-(Button, IconButton, Input, Select, Textarea, Checkbox, Badge, Money, Text), molecules (Field,
-Panel, Notice, StatCard), organism DataTable, templates (EmptyState, ErrorState); helpers moved
-to utils/format, hooks/useRunner, services/http (downloadFile); no cross-page imports left; the
-whole costs group (13 screens) lives in pages/costs/<Screen>/<Screen>.Layout.tsx with tests next
-to it. Guard rule visual-class-in-page (screens use layout classes only) added with a legacy
-baseline. Next: migrate the next groups (profit, b2b, settings/reports, inventory/customers/
-exceptions) the same way, plus ConfirmDelete molecule and useRunner onConflict; API B2 (split
-costing/api/routes.py). Follow-ups found: forms default currency to INR (hard-coded, pre-existing);
-refunds report shows Shopify order GIDs instead of order names (pre-existing). Owner decisions open:
-uppercase eyebrow labels, "Welcome back" headline, colour-coded period tiles.
+wp-03/architecture-phase-1 (pushed). Done: guards + rulebooks, Tailwind on tokens, API B1, and the
+web screen migration: 52 screens in pages/<group>/<Screen>/<Screen>.Layout.tsx (costs, profit, b2b,
+settings, channels, reports, inventory, customers, exceptions) built from components/{atoms,
+molecules,organisms,templates}; App.tsx imports the folders; no shims, no cross-page imports.
+Guard allow-list left: Login.tsx (held for owner copy decisions), Stub.tsx, api.ts fetch,
+App.tsx / DataQualityBar storage. Next: web phase 4 (move api.ts / profitApi.ts / costsApi.ts into
+services/<context>, storage into services/storage), shell -> templates/AppShell, then phase 6
+(delete legacy components/ui and app.css, enable Preflight); API B2 (split costing/api/routes.py).
+Follow-ups: forms default currency to INR (pre-existing); refunds report shows Shopify order GIDs
+(pre-existing); a second access save at 05:00 UTC added '*' to user.finance in Phoenix Water UK
+(audited, not made by the agent; owner to confirm). Owner decisions open: uppercase eyebrow labels
+(several already dropped on migrated screens), "Welcome back" headline, colour-coded period tiles.
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
 M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the

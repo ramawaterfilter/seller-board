@@ -1226,3 +1226,22 @@ check_register exit 0. mypy not installed in the venv (NOT RUN).
   baseline; allow-list 56 -> 31 entries before the new rule's baseline; costs group has none.
 Checks: web 57 files / 199 tests pass, tsc -b clean, build ok; browser: Products, Import / export,
 Expenses, Refunds, Shipping profiles on the UK workspace (dark, desktop).
+
+## 2026-12-16 — web: every screen group migrated to the atomic layout
+
+- Shared prep (committed separately): ConfirmDelete molecule, Panel as form, useRunner reloads
+  on 409; Flags molecule, utils/pnl, utils/geo out of pages/profit.
+- Five parallel agents migrated profit (9 screens), b2b (7), settings (5 incl. Parts for account
+  tabs and parallel run), channels (1 + Parts/ShopifyReporting) and reports (4), inventory (6),
+  customers (4), exceptions (4). New shared components from that work: molecules Tabs,
+  ToggleGroup, ShareBar, MetricTile, TargetRule; organisms ReportTable, RegionTileMap (barrels,
+  registry and catalogue updated here). 14 re-export shims removed; App.tsx imports screen
+  folders directly. Old per-group test files moved into <Screen>.Tests.tsx (names / REQ ids kept).
+- Fixes during integration: Panel header/footer are divs (in a form they became duplicate
+  banner/contentinfo landmarks); Tabs points only the selected tab at its panel; StatCard actions
+  slot (Overview lineage / details buttons inside the card); SVG allow-list and ASSETS.md paths.
+- Visible: titled panels, Badges for statuses, StatCards for KPIs, sentence-case headings
+  (several uppercase eyebrows dropped), delete confirmation on schedules and cash entries.
+Checks: web 92 files / 223 tests pass, tsc -b clean, build ok; browser on the UK workspace:
+Business overview, B2B invoices, Users & access, Stores & data sources (dark, desktop).
+Guard allow-list: 6 entries left (Login, Stub, api.ts fetch, two storage reads).

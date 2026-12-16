@@ -31,14 +31,20 @@ Status: `legacy` = in `src/components/ui/` or `src/components/`, not yet moved t
 | StatusBadge | tone + icon + text (never colour alone) | legacy | `ui/StatusBadge.tsx` |
 | ChannelChips | channel filter chips | legacy | `ui/ChannelChips.tsx` |
 | EntitySwitch | entity / consolidated switch | legacy | `ui/EntitySwitch.tsx` |
+| Tabs | accessible tab list (roles, aria-controls / ids, keyboard) | ready | `molecules/Tabs` (legacy `ui/ViewTabs.tsx` still on profit tabs) |
 | ViewTabs | local view tabs | legacy | `ui/ViewTabs.tsx` |
 | ColumnPicker | choose table columns | legacy | `ui/ColumnPicker.tsx` |
 | GroupBy | group-by dimension picker | legacy | `ui/GroupBy.tsx` |
 | MorePopover | "More" P&L popover on a tile | legacy | `ui/MorePopover.tsx` |
-| Panel | titled card section: description, actions, footer, flush body | ready | `molecules/Panel` |
+| Panel | titled card section: description, actions, footer, flush body; `onSubmit` renders a form | ready | `molecules/Panel` |
 | Notice | inline message, icon + text, alert for danger | ready | `molecules/Notice` |
 | StatCard | label + figure + one quiet detail line (no sparklines) | ready | `molecules/StatCard` |
-| ConfirmDelete | button that asks before deleting (copied 4× in costs screens) | planned | per-screen copies |
+| MetricTile / MetricLine | period tile with figure lines (Overview, Summary) | ready | `molecules/MetricTile` |
+| TargetRule / TargetStatus | target vs actual rule and status | ready | `molecules/TargetRule` |
+| ToggleGroup | pressed-button group for a view switch (aria-pressed) | ready | `molecules/ToggleGroup` |
+| ShareBar | one stacked bar of shares, chart tokens | ready | `molecules/ShareBar` |
+| ConfirmDelete | delete only after a second click, with cancel; names "Delete <name>" / "Confirm delete" | ready | `molecules/ConfirmDelete` |
+| Flags | data-quality flags on a figure as quiet badges | ready | `molecules/Flags` |
 | Pagination | page navigation | planned | – |
 | FilePicker | choose a CSV / file | planned | – |
 | SearchBox | input with search action | planned | – |
@@ -48,6 +54,8 @@ Status: `legacy` = in `src/components/ui/` or `src/components/`, not yet moved t
 | Name | Purpose | Status | Today |
 |---|---|---|---|
 | DataTable | columns config, row header, right-aligned tabular numbers, loading and empty rows | ready (no sort / column picker yet) | `organisms/DataTable` |
+| ReportTable | DataTable plus total / muted rows, heat tints and a detail row (P&L, trends, mix) | ready | `organisms/ReportTable` |
+| RegionTileMap | equal-tile region cartogram with heat tints, unknown outlined | ready | `organisms/RegionTileMap` |
 | FilterBar | screen filters row | planned | – |
 | PeriodTiles / Tile | period KPI tiles | legacy | `ui/PeriodTiles.tsx`, `ui/Tile.tsx` |
 | Heatmap | P&L heatmap | legacy | `ui/Heatmap.tsx` |
@@ -59,9 +67,11 @@ Status: `legacy` = in `src/components/ui/` or `src/components/`, not yet moved t
 
 ## Screens migrated (pages/<group>/X/X.Layout.tsx)
 
-Costs group (2026-12-16): Products, CogsBatches, LandedCost, CostImport (+ recurring feeds), Bundles,
-Expenses (indirect + variable), FeeMapping, ShippingProfiles (+ Parts/ReturnProfiles), PaymentFees,
-OrderRules, RefundsReport, Courier. All other screens are still legacy.
+All groups migrated 2026-12-16 except Login (owner decisions on its copy pending):
+costs (13 screens), profit (Overview, PnL, Chart, OrderItems, Regions, Trends, Mix, Summary, Targets),
+b2b (B2BCustomers, InvoiceEntry, Invoices, B2BImport, TaxMasters, CollectionsList, Performance),
+settings (AccountSettings, Users, MyAccess, Help, Diagnostics), channels (Channels), reports
+(ReportsCatalogue, Schedules, Cashflow, AccountingExport), inventory (6), customers (4), exceptions (4).
 
 ## Templates
 

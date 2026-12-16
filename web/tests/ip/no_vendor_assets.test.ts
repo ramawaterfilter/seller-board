@@ -13,8 +13,8 @@ const CODE = /\.(ts|tsx|css|html)$/;
 
 // Files allowed to contain original SVG (each registered in web/src/design/ASSETS.md).
 const SVG_ALLOWLIST: string[] = [
-  'src/pages/profit/Chart.tsx', // data-driven chart marks, no artwork (ASSETS.md)
-  'src/pages/profit/Trends.tsx', // data-driven sparkline polyline, no artwork (ASSETS.md)
+  'src/pages/profit/Chart/Chart.Layout.tsx', // data-driven chart marks, no artwork (ASSETS.md)
+  'src/pages/profit/Trends/Parts/Sparkline/Sparkline.Component.tsx', // data-driven sparkline polyline, no artwork (ASSETS.md)
 ];
 
 function walk(dir: string): string[] {

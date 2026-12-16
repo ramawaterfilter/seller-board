@@ -9,7 +9,7 @@ describe('molecules/Panel', () => {
     const region = screen.getByRole('region', { name: 'Import product costs' });
     expect(region.querySelector('h2')?.textContent).toBe('Import product costs');
     expect(screen.getByRole('button', { name: 'Export' })).toBeTruthy();
-    expect(screen.getByText('Rows match by SKU').tagName).toBe('FOOTER');
+    expect(screen.getByText('Rows match by SKU')).toBeTruthy();
   });
   it('renders as a named form when onSubmit is given', () => {
     const onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
@@ -17,5 +17,6 @@ describe('molecules/Panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(screen.getByRole('form', { name: 'Add profile' })).toBeTruthy();
     expect(onSubmit).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('banner')).toBeNull();
   });
 });

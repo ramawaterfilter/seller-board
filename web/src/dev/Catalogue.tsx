@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Download, Trash2, Upload } from 'lucide-react';
 import { Badge, Button, Checkbox, IconButton, Input, MoneyText, Select, Text, Textarea } from '../components/atoms';
-import { Field, Notice, Panel, StatCard } from '../components/molecules';
+import { ConfirmDelete, Field, Flags, Notice, Panel, ShareBar, StatCard, Tabs, ToggleGroup } from '../components/molecules';
 import { DataTable } from '../components/organisms';
 import { EmptyState, ErrorState } from '../components/templates';
 import { Button as LegacyButton, Money, StaleBadge, StatusBadge, When } from '../components/ui';
@@ -34,6 +34,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function Catalogue() {
+  const [tab, setTab] = useState<'entity' | 'tax' | 'retention'>('entity');
+  const [view, setView] = useState<'compat' | 'cm'>('compat');
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? 'dark');
   const pick = (next: string) => { document.documentElement.dataset.theme = next; setTheme(next); };
   return <main className="mx-auto flex max-w-6xl flex-col gap-4 bg-bg p-6 font-ui text-md text-text">
@@ -98,6 +100,15 @@ export function Catalogue() {
         <StatCard label="Sellable returns" value="28.6%" detail="2 restocked" />
         <StatCard label="Refunded · GBP" value={<MoneyText value={{ amount: '928.8500', currency: 'GBP' }} />} detail="COGS restored —" />
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <ConfirmDelete name="Royal Mail profile" onConfirm={() => undefined} />
+        <Flags flags={['COGS_MISSING', 'AD_SPEND_ESTIMATE']} />
+      </div>
+      <Tabs label="Account settings" idPrefix="cat" active={tab} onSelect={setTab}
+        tabs={[{ id: 'entity', label: 'Entity & market' }, { id: 'tax', label: 'Tax' }, { id: 'retention', label: 'Retention' }]} />
+      <ToggleGroup label="P&L view" value={view} onChange={setView} options={[['compat', 'Compat mode'], ['cm', 'Contribution']]} />
+      <ShareBar segments={[{ key: 'shopify', percent: 62 }, { key: 'b2b', percent: 30 }, { key: 'other', percent: 8 }]} />
+      <div role="tabpanel" id={`cat-panel-${tab}`} aria-labelledby={`cat-tab-${tab}`}><Text tone="muted">Panel for {tab}</Text></div>
       <div className="flex flex-col gap-2">
         <Notice>Read only: downloads work; saving needs costing write access</Notice>
         <Notice tone="warning">41 products sold without a cost batch</Notice>

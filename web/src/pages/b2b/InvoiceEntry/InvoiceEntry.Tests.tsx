@@ -1,0 +1,78 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import axe from 'axe-core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { InvoiceEntry } from '.';
+
+const DOMESTIC = {
+  lookups: { user_id: 'u-maker', entities: [{ id: 'e-in', name: 'Rama Pure Water India (SYNTH)', country: 'IN', state_code: '33', b2b_store_id: 's1' }],
+    states: [{ code: '33', name: 'Tamil Nadu' }, { code: '29', name: 'Karnataka' }], territories: [], salespeople: [],
+    warehouses: [{ id: 'w1', code: 'WH-IN-FACTORY', name: 'Factory' }], variants: [{ id: 'v1', sku: 'SKU-GF-17L', title: 'Gravity Filter' }], series: [] },
+  customers: { unmasked: false, items: [{ id: 'c1', legal_name: 'Distributor 0001', customer_code: 'C-001', status: 'active', state_code: '33', place_of_supply_default: '33' }] },
+};
+const EXPORT = {
+  lookups: { user_id: 'u1', entities: [{ id: 'e-in', name: 'India', country: 'IN', state_code: '33', b2b_store_id: 's1' }], states: [],
+    territories: [], salespeople: [], warehouses: [{ id: 'w1', code: 'WH-IN-FACTORY', name: 'F' }], variants: [{ id: 'v1', sku: 'SKU-GF-17L', title: 'Filter' }], series: [] },
+  customers: { unmasked: true, items: [{ id: 'c1', legal_name: 'Institution 0003', customer_code: 'C-003', status: 'active', state_code: '27', place_of_supply_default: '27' }] },
+};
+let data = DOMESTIC;
+const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+  const u = String(url);
+  if ((init?.method ?? 'GET') !== 'GET') return new Response(JSON.stringify({ id: 'new', revision: 1 }), { status: 201 });
+  const body = u.includes('/b2b/lookups') ? data.lookups : u.includes('/b2b/customers') ? data.customers : {};
+  return new Response(JSON.stringify(body), { status: 200 });
+});
+beforeEach(() => { fetchMock.mockClear(); vi.stubGlobal('fetch', fetchMock); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+const props = { workspace: 'ws-1', preview: false, onSessionExpired: () => undefined, csrf: 'c', canWrite: true, canApprove: true };
+const writes = () => fetchMock.mock.calls.filter(([, i]) => i?.method === 'POST').map(([u, i]) => [String(u), JSON.parse(String(i?.body ?? '{}'))]);
+const noViolations = async (el: Element) => expect((await axe.run(el)).violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
+
+describe('REQ-107 invoice entry (SCR-123)', () => {
+  beforeEach(() => { data = DOMESTIC; });
+  it('saves a draft with decimal-string lines and the discount as a fraction', async () => {
+    const saved = vi.fn();
+    const { container } = render(<InvoiceEntry {...props} onSaved={saved} />);
+    await screen.findByRole('option', { name: /Distributor 0001/ });
+    await screen.findByRole('option', { name: /SKU-GF-17L/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Customer' }), { target: { value: 'c1' } });
+    fireEvent.change(screen.getByLabelText('Invoice date'), { target: { value: '2026-10-05' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Product' }), { target: { value: 'v1' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'HSN' }), { target: { value: '842121' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Qty' }), { target: { value: '10' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'List price' }), { target: { value: '1000' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Discount %' }), { target: { value: '12.5' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Warehouse' }), { target: { value: 'w1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('new'));
+    const [, body] = writes()[0];
+    expect(body.lines[0]).toEqual({ variant_id: 'v1', hsn: '842121', qty: '10', list_price: '1000', disc_pct: '0.125', warehouse_id: 'w1', foc: false });
+    expect(body).toMatchObject({ customer_id: 'c1', doc_date: '2026-10-05', place_of_supply: null, external_ref: null });
+    await noViolations(container);
+  });
+
+  it('shows the read-only note instead of the form without the maker role', () => {
+    render(<InvoiceEntry {...props} canWrite={false} onSaved={() => undefined} />);
+    expect(screen.getByText(/Read only here/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
+  });
+});
+
+describe('REQ-111 export invoice entry (SCR-123)', () => {
+  beforeEach(() => { data = EXPORT; });
+  it('sends the currency and document rate for an export under LUT, without a place of supply', async () => {
+    render(<InvoiceEntry {...props} onSaved={() => undefined} />);
+    await screen.findByRole('option', { name: /Institution 0003/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Supply' }), { target: { value: 'export_lut' } });
+    expect(screen.queryByRole('combobox', { name: 'Place of supply' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Customer' }), { target: { value: 'c1' } });
+    fireEvent.change(screen.getByLabelText('Invoice date'), { target: { value: '2026-07-10' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Rate to INR on invoice date' }), { target: { value: '83.5' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Product' }), { target: { value: 'v1' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'HSN' }), { target: { value: '8421' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'List price' }), { target: { value: '1000' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Warehouse' }), { target: { value: 'w1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][1]).toMatchObject({ export_mode: 'export_lut', currency: 'USD', fx_rate: '83.5', place_of_supply: null });
+  });
+});
