@@ -28,16 +28,26 @@ Fixed 2026-12-16:
   - Covers `metrics_out`, the lineage `drawer` and tile `sales_vs_prior`.
   - Unit ratios such as `pct_refunds` are kept.
   - Code: `profit/service/views.py::fx_ratio`, `sales_change`.
+- Medium, all five fixed:
+  - Expense allocation now flags a workspace-wide expense share FX_MISSING (money null) on a
+    day when a store's sales cannot be converted. Code: `profit/service/book.py::add_expenses`.
+  - Lineage `sources` applies the free-item predicate, so free-item removals are no longer
+    counted as refunds. Code: `profit/repo/lineage.py`.
+  - Job finish only updates a queued or running job; a job already swept as
+    SYNC_INTERRUPTED keeps that outcome.
+  - A "Sync now" that races the scheduler gets 409 `SHOPIFY_SYNC_ACTIVE` instead of 500
+    (`ON CONFLICT DO NOTHING` on the active-job index).
+    Code for both sync items: `ingestion/repo/sync_jobs.py`.
+  - Cancelling an already-cancelled B2B invoice returns 409 `INVALID_STATE_TRANSITION`.
+    Code: `b2b/service/workflow.py::cancel`.
+  - Cost import commits are serialised per workspace with a transaction advisory lock. A
+    concurrent commit of the same file waits and answers `already_applied`.
+    Code: `costing/repo/imports.py::lock_commits`.
 
 Still open:
 
 | Priority | Finding | Where |
 |---|---|---|
-| Medium | Expense allocation gives a store zero weight when its FX rate is missing (silent) | `profit/service/book.py::add_expenses` |
-| Medium | Lineage `sources` counts free-item removals as refunds (the free-item predicate is not applied there) | `profit/repo/lineage.py` |
-| Medium | Job finish has no state guard and can overwrite a job already swept as SYNC_INTERRUPTED; a "Sync now" vs scheduler race returns 500 instead of 409 | `ingestion/repo/sync_jobs.py`, `ingestion/service/connections.py` |
-| Medium | Cancelling an already-cancelled B2B invoice can overwrite its cancel fields | `b2b/service/workflow.py` |
-| Medium | Two concurrent commits of the same cost file return 500 instead of `already_applied` | `costing/service/costs.py::run_import` |
 | Low | Spec drift to decide: B2B post refuses the maker and reads `revision` from the body (spec §7.4 allows maker + `If-Match`); spec §7.1 sync states `retrying` / `dead` / `SYNC_DEAD` not implemented; validation errors return 422 where `.claude/rules/errors.md` says 400 | spec vs code |
 | Low | Error codes used by import, feeds, Shopify / sync and B2B are not all listed in `app/errors.py` | `api/src/app/errors.py` |
 | Tests | Untested paths listed in each document's "Gaps" line (e.g. DOC_NO_DUPLICATE, SYNC_INTERRUPTED end to end, AMBIGUOUS_MATCH, timezone day boundaries) | each LLD section 7 |

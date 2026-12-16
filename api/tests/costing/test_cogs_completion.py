@@ -374,6 +374,47 @@ def test_cost_import_keeps_one_batch_per_product_and_date(env):
     assert {d.isoformat(): n for d, n in dates} == {"2027-01-05": 1, "2027-01-07": 1}
 
 
+def test_concurrent_commits_of_one_file_apply_it_once(env):
+    """Two commits of the same file at once: the second waits for the first and answers
+    already_applied instead of a 500 from the unique file hash (LLD finding)."""
+    import threading
+
+    from app.costing.service import costs
+
+    content = "sku,receipt_date,unit_cost,currency\nSKU-CARBON-4,2027-03-03,77.25,INR\n"
+    first_done, release = threading.Event(), threading.Event()
+    results: dict = {}
+
+    def commit(name, hold):
+        with env["engine"].begin() as conn:
+            results[name] = costs.run_import(conn, env["ws"], None, "race.csv", content, "commit")
+            if hold:
+                first_done.set()
+                release.wait(10)  # keep the first transaction (and its lock) open
+
+    a = threading.Thread(target=commit, args=("a", True))
+    a.start()
+    assert first_done.wait(10)
+    b = threading.Thread(target=commit, args=("b", False))
+    b.start()
+    b.join(0.5)
+    assert b.is_alive()  # waiting on the first commit, not racing it
+    release.set()
+    a.join(10)
+    b.join(10)
+    assert results["a"]["already_applied"] is False and results["a"]["batches"] == 1
+    assert results["b"]["already_applied"] is True and results["b"]["batches"] == 1
+    with env["engine"].connect() as conn:
+        assert (
+            conn.execute(
+                text("""SELECT count(*) FROM cost.cost_batch WHERE variant_id = :v
+                          AND receipt_date = '2027-03-03' AND deleted_at IS NULL"""),
+                {"v": env["variants"]["SKU-CARBON-4"]},
+            ).scalar_one()
+            == 1
+        )
+
+
 def test_existing_same_date_batches_resolve_to_the_latest_entered(env):
     """Duplicates already in the table (from before the import check) are resolved the same way
     everywhere: latest start date, then most recently entered (created_at, id)."""

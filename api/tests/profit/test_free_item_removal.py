@@ -135,3 +135,15 @@ def test_the_free_removal_stays_in_the_ledger(db):
             {"id": db["ids"]["free"]},
         ).scalar_one()
     assert kept == 1  # evidence is never deleted; only the projection leaves it out
+
+
+@pytest.mark.req("REQ-081")
+def test_lineage_sources_do_not_count_the_free_removal(db):
+    from app.profit.repo import lineage
+
+    period = (date(2026, 10, 1), date(2026, 11, 30))
+    with db["engine"].connect() as c:
+        listed = refunds.refund_rows(c, db["ws"], [db["store"]], *period)
+        counted = lineage.sources(c, db["ws"], [{"id": db["store"]}], *period)["refunds"]
+    # the drawer counts the same refund rows the report lists: the exchange, not the free gift
+    assert counted == len({r["id"] for r in listed})

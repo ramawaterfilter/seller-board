@@ -476,6 +476,16 @@ def test_credit_notes_bounds_external_numbers_and_cancellation(env):
         },
     )
     assert detail(env, other["id"])["status"] == "cancelled"
+    done = detail(env, other["id"])
+    r = call(  # a second cancel never overwrites who cancelled, when and why
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{other['id']}/cancel",
+        json={"revision": done["revision"], "reason": "again", "credit_note_id": full["id"]},
+    )
+    assert r.status_code == 409 and code(r) == "INVALID_STATE_TRANSITION"
+    assert detail(env, other["id"]) == done
     with env["engine"].connect() as c:  # the sales fact nets the cancelled invoice to zero
         net = c.execute(
             text("""SELECT sum(taxable) FROM b2b.v_posted_sales_fact

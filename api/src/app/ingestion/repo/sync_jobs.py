@@ -57,15 +57,25 @@ async def has_active(session, connector_id) -> bool:
     ).scalar_one()
 
 
-async def insert_manual(session, job_id, workspace, connector_id, trace, user: str) -> None:
-    await session.execute(
-        text(
-            "INSERT INTO ing.sync_job(id,workspace_id,connector_id,trace_id,params) "
-            "VALUES (:id,:ws,:connector,:trace,"
-            "jsonb_build_object('requested_by',CAST(:user AS text),'trigger','manual'))"
-        ),
-        {"id": job_id, "ws": workspace, "connector": connector_id, "trace": trace, "user": user},
-    )
+async def insert_manual(session, job_id, workspace, connector_id, trace, user: str):
+    """-> job id, or None when a scheduled sync was queued meanwhile (ux_shopify_sync_active)."""
+    return (
+        await session.execute(
+            text(
+                "INSERT INTO ing.sync_job(id,workspace_id,connector_id,trace_id,params) "
+                "VALUES (:id,:ws,:connector,:trace,"
+                "jsonb_build_object('requested_by',CAST(:user AS text),'trigger','manual')) "
+                "ON CONFLICT DO NOTHING RETURNING id"
+            ),
+            {
+                "id": job_id,
+                "ws": workspace,
+                "connector": connector_id,
+                "trace": trace,
+                "user": user,
+            },
+        )
+    ).scalar_one_or_none()
 
 
 async def insert_scheduled(session, job_id, workspace, connector_id, trace, user: str):
@@ -113,9 +123,10 @@ async def add_produced(session, workspace, job_id, count: int, stream: str) -> N
 
 
 async def finish(session, workspace, job_id, state: str, error: str | None) -> None:
+    """Only an open job; one already swept as SYNC_INTERRUPTED keeps that outcome."""
     await session.execute(
         text("""UPDATE ing.sync_job SET state=:state,finished_at=now(),error_code=:err
-          WHERE id=:id AND workspace_id=:ws"""),
+          WHERE id=:id AND workspace_id=:ws AND state IN ('queued','running')"""),
         {"state": state, "err": error, "id": job_id, "ws": workspace},
     )
 

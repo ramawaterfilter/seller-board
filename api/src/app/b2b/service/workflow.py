@@ -135,6 +135,8 @@ def cancel(
     conn, workspace, user_id, invoice_id, revision: int, reason: str, credit_note_id=None
 ) -> dict:
     inv = load(conn, workspace, "invoice", invoice_id, revision)
+    if inv["status"] == "cancelled":
+        raise AppError(409, "INVALID_STATE_TRANSITION", "This invoice is already cancelled.")
     if inv["status"] == "posted" and credit_note_id is None:
         raise AppError(
             422,

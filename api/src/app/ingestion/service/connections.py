@@ -122,11 +122,12 @@ async def start_sync(db, settings, workspace, actor, trace_id, connector_id, run
         await sync_jobs.fail_interrupted(
             session, connector_id, timedelta(seconds=max(900, settings.sync_timeout_seconds + 300))
         )
-        if await sync_jobs.has_active(session, connector_id):
-            raise AppError(409, "SHOPIFY_SYNC_ACTIVE", "This store already has a sync in progress.")
-        await sync_jobs.insert_manual(
+        # The scheduler can queue between the check and the insert; the unique active-job index
+        # then skips the insert and the answer is the same 409.
+        if await sync_jobs.has_active(session, connector_id) or not await sync_jobs.insert_manual(
             session, job_id, workspace, connector_id, trace_id, str(actor)
-        )
+        ):
+            raise AppError(409, "SHOPIFY_SYNC_ACTIVE", "This store already has a sync in progress.")
         await _audit(
             session,
             workspace,

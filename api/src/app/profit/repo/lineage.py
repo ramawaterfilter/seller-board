@@ -44,8 +44,10 @@ def sources(conn, workspace, stores: list[dict], start: date, end: date) -> dict
              WHERE l.order_id IN (SELECT h.id {orders})) AS order_lines,
           (SELECT count(*) FROM ledger.refund_event r JOIN ws.store s ON s.id = r.store_id
              LEFT JOIN ledger.order_header h ON h.id = r.order_id
+             LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
              WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores)
-               AND {refund_day} BETWEEN :from AND :to AND NOT {read.EXCLUDED}) AS refunds,
+               AND {refund_day} BETWEEN :from AND :to AND NOT {read.EXCLUDED}
+               AND NOT {read.FREE_ITEM_REMOVAL}) AS refunds,
           (SELECT count(*) FROM ledger.fee_event f JOIN ws.store s ON s.id = f.store_id
              LEFT JOIN ledger.order_header h ON h.id = f.order_id
              WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores)

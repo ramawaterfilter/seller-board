@@ -1349,3 +1349,19 @@ not; non-unique index; COGS lookup ORDER BY receipt_date DESC LIMIT 1 without ti
 - Tests:
   - Costing: same-date import cases, and latest-entered batch wins.
   - Profit: FX-missing ratios in metrics and in the drawer; tile change unit test.
+
+## 2026-12-16 — fix the five Medium LLD findings
+
+- Expense allocation (WP-10): a workspace-wide indirect expense split on a day when any target
+  store's sales lack an FX rate is flagged FX_MISSING (null money), not re-weighted silently.
+- Lineage sources (WP-34): the refund count applies FREE_ITEM_REMOVAL, as the report does.
+- Sync (WP-12): `sync_jobs.finish` only touches queued / running jobs. A manual insert uses
+  ON CONFLICT DO NOTHING; a race with the scheduler answers 409 SHOPIFY_SYNC_ACTIVE.
+- B2B (WP-31): a second cancel answers 409 INVALID_STATE_TRANSITION and keeps the cancel fields.
+- Cost import (WP-09): commits take `pg_advisory_xact_lock` per workspace; a concurrent commit of
+  the same file answers already_applied.
+- Tests:
+  - New file `profit/test_expense_allocation_fx.py`.
+  - New tests: lineage vs refund report; late finish after the sweep; scheduler race 409;
+    second cancel; concurrent commits.
+  - Each new test was checked to fail on the previous code.

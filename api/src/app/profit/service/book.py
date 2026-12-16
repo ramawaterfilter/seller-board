@@ -170,11 +170,14 @@ def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: dat
         return
     all_stores = read.active_store_ids(conn, workspace)
     weights: dict[tuple, Decimal] = defaultdict(lambda: ZERO)
+    unweighable: set = set()  # days where a store's sales share is unknown (no FX rate)
     for row in read.daily_store_sales(conn, workspace, start, end):
         probe = Components()
         weights[(row["store_id"], row["day"])] += convert(
             row["sales"], row["currency"], row["day"], probe
         )
+        if "FX_MISSING" in probe.flags:
+            unweighable.add(row["day"])
     per_store_day: dict[tuple, Components] = defaultdict(Components)
     for cell in book.cells:
         key = (cell.store["id"], cell.day)
@@ -197,6 +200,8 @@ def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: dat
                 if not amount:
                     continue
                 targets = [rule["store_id"]] if rule["store_id"] else all_stores
+                if len(targets) > 1 and day in unweighable:
+                    c.flags.add("FX_MISSING")  # the split is unknown: shares go null, not 0
                 shares = [max(weights[(s, day)], ZERO) for s in targets]
                 if not any(shares):
                     shares = [Decimal(1)] * len(targets)

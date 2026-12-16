@@ -196,6 +196,26 @@ def test_stale_running_job_swept_to_interrupted(env, db):
     assert call(db, "SELECT ing.fail_stale_sync_jobs(interval '0') AS n")[0]["n"] == 0
 
 
+def test_finish_keeps_a_job_already_swept_as_interrupted(env, db):
+    from app.ingestion.repo import sync_jobs
+
+    swept = job(
+        env, connector(env), state="running", started_at=datetime.now(UTC) - timedelta(minutes=30)
+    )
+    call(db, "SELECT ing.fail_stale_sync_jobs(make_interval(secs => 900)) AS n")
+
+    async def late_finish():
+        try:
+            async with db.transaction(env["ws"]) as session:
+                await sync_jobs.finish(session, env["ws"], swept, "succeeded", None)
+        finally:
+            await db.engine.dispose()
+
+    asyncio.run(late_finish())  # the run that outlived its deadline reports in late
+    row = job_row(env, swept)
+    assert (row["state"], row["error_code"]) == ("failed", "SYNC_INTERRUPTED")
+
+
 def test_scheduler_picks_only_due_connectors(env, db):
     now = datetime.now(UTC)
     old = now - timedelta(hours=7)

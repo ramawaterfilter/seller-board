@@ -194,6 +194,26 @@ def test_worker_mode_only_queues_and_blocks_a_second_request(env, probes, monkey
     assert probes == []
 
 
+def test_scheduler_race_answers_409_not_500(env, probes, monkeypatch):
+    from app.ingestion.repo import sync_jobs
+
+    cid = connector(env)
+    with env["engine"].begin() as c:  # the scheduler queued after the active-job check
+        c.execute(
+            text("""INSERT INTO ing.sync_job(workspace_id,connector_id,job_type,trace_id)
+                    VALUES (:ws,:c,'shopify.scheduled','synthetic-trace')"""),
+            {"ws": env["ws"], "c": cid},
+        )
+
+    async def not_yet(session, connector_id):
+        return False
+
+    monkeypatch.setattr(sync_jobs, "has_active", not_yet)
+    r = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SHOPIFY_SYNC_ACTIVE", r.text
+    assert probes == []
+
+
 def test_jobs_without_trigger_report_null(env):
     cid = connector(env)
     with env["engine"].begin() as c:
