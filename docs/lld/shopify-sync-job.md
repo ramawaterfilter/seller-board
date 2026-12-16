@@ -10,7 +10,7 @@ CON-05. Operator view: `docs/runbooks/local-shopify.md` §2 and §6.
 | Trigger | HTTP `POST /api/v1/connectors/shopify/{connector_id}/sync` ("Sync now", 202); sync worker schedule tick (`app.ingestion.worker::schedule`, every 300 s looks up connectors due per `sync_interval_minutes`, default 360 = 6 h); a Shopify webhook that sets `ing.connector.sync_due` makes a connector due on the next tick. Worker CLI: `uv run python scripts/run_sync_worker.py [--once] [--poll-seconds N]` |
 | Contexts | ingestion `ing` (owner), ledger `ledger` (via `app.ledger.service.writer`), costing `cost` and inventory `inv` (catalogue / snapshots written by `ingestion/repo/normalize.py`), workspace `ws` (RBAC, store), platform `platform` (audit) |
 | Register IDs | REQ-123 (Shopify sync, worker; test markers), CON-05 (Shopify Admin GraphQL, read), CALC-092 (inventory pools in `shopify_normalize.py::inventory`); work packages WP-12 (sync, worker), WP-35 (normaliser) |
-| Last verified against code | `9eb3efa, 2026-12-16` |
+| Last verified against code | `9eb3efa`, 2026-12-16; tests and fixes 2026-12-17 |
 
 Settings (`api/src/app/settings.py`, env prefix `RCI_`): `sync_runner` `inline` (default) or
 `worker`; `sync_interval_minutes` 360 (15..10080); `sync_timeout_seconds` 600 (60..21600);
@@ -335,12 +335,38 @@ decorator), except `test_map_order_cod_cancelled_refunds_and_missing_sku`, which
 | `api/tests/ingestion/test_shopify_connector.py::test_pages_follow_cursors_and_reject_stuck_pagination` | `pages`, `SHOPIFY_CURSOR_INVALID` |
 | `api/tests/ingestion/test_shopify_connector.py::test_public_connection_exposes_metadata_only` | no secret in the connection view |
 
-Gaps (no test yet): no `api/tests/contract/CON-05/` cassettes exist (the directory
-`api/tests/contract/` is absent, so no recorded-response contract test for this connector);
-`run_sync` timeout / cancel -> `SYNC_INTERRUPTED`; `CONNECTOR_PAUSED` mid-sync; `SHOPIFY_SYNC_LIMIT`
-(2000 pages); cursor not advanced on failure; `record_sync_error` turning `CONNECTOR_REVOKED` into
-`status='revoked'` end to end; `start_sync` -> `fail_interrupted` on a stale queued job; `NOT_FOUND`
-/ `DEMO_READ_ONLY` on the sync route in these files; the manual-vs-scheduled insert race (500
-instead of 409); `finish` overwriting a swept job (no compare-and-set). Code divergences to raise
-with the owner: spec §7.1 `retrying` / `dead` / `SYNC_DEAD` not implemented; `cancelled` unused;
-`SHOPIFY_*` / `SYNC_*` codes are not enumerated in `api/src/app/errors.py`.
+Gaps closed 2026-12-17 (`api/tests/ingestion/test_sync_queue.py` unless noted):
+- Timeout / cancel -> `SYNC_INTERRUPTED`: `test_interrupted_sync_records_sync_interrupted`. Inline
+  runs fail; worker runs retry, and the job is listed as `retrying`.
+- Paused, killed, disconnected, kill switch, revoked or pending_auth between the probe and the
+  write, and paused between pages: `test_connection_paused_mid_sync_stops_it`.
+  - It found a bug: a revoke between the probe and the write was overwritten to `connected`.
+  - Fixed: `run_sync` now stops on any status other than `connected`.
+- `test_shopify_connector.py`:
+  - `test_pages_stop_at_the_manual_sync_limit`: 2000 pages, then `SHOPIFY_SYNC_LIMIT`.
+  - `test_pages_reject_a_repeated_cursor`: `SHOPIFY_CURSOR_INVALID`.
+- Cursor not advanced on failure (both runners): `test_failed_sync_keeps_the_cursor`.
+- `CONNECTOR_REVOKED` end to end (HTTP 401 -> `status='revoked'`, no retry, then Sync now 409):
+  `test_revoked_access_mid_sync_revokes_the_connection`.
+- Sync now when there is a stale job:
+  - `test_sync_now_fails_a_stale_job_and_queues_a_new_one`
+  - `test_sync_now_keeps_a_job_inside_its_deadline`
+- Route errors:
+  - `test_sync_route_hides_unknown_and_other_workspace_connections` (404)
+  - `test_sync_route_is_read_only_in_a_demo_workspace` (403)
+- Covered with the 2026-12-16/17 fixes:
+  - the scheduler race;
+  - `finish` after a sweep;
+  - retries, `dead` and `SYNC_DEAD` (`test_sync_worker.py`, `test_sync_retry_policy.py`).
+- CON-05 contract:
+  - Cassette `api/tests/contract/CON-05/cassettes/sync_small_shop.json`, replayed through the
+    real client by `api/tests/contract/CON-05/test_con05_contract.py`. It checks raw rows, the
+    cursor, and the ledger and stock for a linked store.
+  - `api/tests/contract/scan_cassettes.py` with `test_scan_cassettes.py`.
+
+Still open:
+- The cassette scanner on its default targets flags three placeholder lines in existing docs.
+  It is not wired into CI or pre-commit yet. The lines:
+  - `docs/03_UI_UX_Atlas.md:2050`, a subdomain of `example.test`;
+  - `docs/05_Engineering_Specification.md:236` and `docs/runbooks/local-shopify.md:136`,
+    placeholder `*.myshopify.com` domains.

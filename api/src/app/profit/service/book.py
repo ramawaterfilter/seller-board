@@ -120,7 +120,7 @@ def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, 
         cv = lambda v, c=c, day=day: convert(v, "INR", day, c)  # noqa: E731 - amounts are INR here
         cost = None if row["cost_missing"] else row["cost"]
         if row["doc_kind"] == "invoice" and row["foc"]:
-            c.variable_expenses = cv(cost) if cost is not None else ZERO
+            c.variable_expenses = cv(cost) if cost is not None else None  # GV-018: unknown
             if cost is None:
                 c.flags.add("COGS_MISSING")
         elif row["doc_kind"] == "invoice":

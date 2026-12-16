@@ -382,15 +382,8 @@ class PausingShop(EmptyShop):
         ("probe", "status='disconnected'"),
         ("probe", "kill_switch=true"),
         ("query", "status='paused'"),
-        pytest.param(
-            "probe",
-            "status='revoked'",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="BUG: run_sync's mid-sync guard omits 'revoked'/'pending_auth' and "
-                "update_config then rewrites status='connected'",
-            ),
-        ),
+        ("probe", "status='revoked'"),  # an uninstall webhook between probe and write
+        ("probe", "status='pending_auth'"),
     ],
 )
 def test_connection_paused_mid_sync_stops_it(env, monkeypatch, when, change):

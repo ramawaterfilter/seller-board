@@ -204,16 +204,6 @@ def test_b2b_foc_with_unknown_cost_is_flagged_cogs_missing(db):
     assert Decimal(m["net_sales"]["amount"]) == Decimal("8400")  # 2 x 4200; FOC not in Sales
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "BUG: profit/service/book.py::add_b2b sets variable_expenses = ZERO (not None) for B2B "
-        "FOC units with unknown cost and only adds COGS_MISSING; Components.variable_expenses is "
-        "never None and pnl.compat_lines / cm_lines / metrics sum it as 0, and "
-        "report_query.money only nulls on value None or FX_MISSING, so 'expenses' goes out as "
-        "'0.0000' and net_profit as a number (GV-018: missing cost -> null, never a silent zero)"
-    ),
-)
 @pytest.mark.req("REQ-112")
 def test_b2b_foc_with_unknown_cost_is_null_on_the_wire_never_zero(db):
     body = _day(db, views.summary, FOC_DAY, **FOC)

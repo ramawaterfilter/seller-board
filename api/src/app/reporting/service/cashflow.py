@@ -77,7 +77,7 @@ def monthly(conn, workspace, stores, currency: str, start: date, end: date, toda
             + (c.pick_pack or ZERO)
             + (c.return_costs or ZERO)
             + c.indirect_expenses
-            + c.variable_expenses
+            + (c.variable_expenses or ZERO)
         )
 
     def convert(amount, cur, day):

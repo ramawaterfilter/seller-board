@@ -1398,3 +1398,35 @@ architecture guard, tsc -b, vitest, build, check_register, reference_calcs).
   - New alert rule `SYNC_DEAD` (RB-02).
   - Sync now cancels a waiting retry.
   - Channels shows "retrying" with its time, and "dead".
+
+## 2026-12-17 — cover the LLD test gaps
+
+Four parallel agents, each in its own worktree with its own Postgres, wrote tests only. The work
+was then cherry-picked here:
+
+| Area | Tests added |
+|---|---|
+| Sync job | 9 gaps |
+| Cost import | 9 gaps |
+| Profit book | 3 tests |
+| B2B post | 6 gaps |
+
+New infrastructure:
+- `api/tests/contract/CON-05/`: a synthetic cassette replayed through the real `ShopifyClient`.
+- `api/tests/contract/scan_cassettes.py`, with its own test.
+
+Bugs the tests found, fixed here:
+- WP-08: `book.add_b2b` set an unknown free-of-charge cost to 0. `Components.variable_expenses`
+  can now be null, and expenses, net profit and ROI go out null (GV-018). Cashflow treats an
+  unknown cost as 0 cash, as it already does for shipping.
+- WP-12: `run_sync` let a revoke between the probe and the config write be overwritten to
+  `connected`; it now stops on any status other than `connected`.
+
+Docs:
+- LLD "Gaps" sections replaced by the tests that close them.
+- `b2b-post.md` updated for the maker-post rule.
+- `profit-book-build.md` updated for 400 validation.
+- Open items:
+  - the cost import code gaps;
+  - the scanner flags three doc placeholders;
+  - Today / MTD need a clock seam to be tested.

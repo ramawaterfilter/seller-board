@@ -60,8 +60,13 @@ Fixed 2026-12-16:
     `ErrorDetail.code` enum. `api/tests/platform/test_error_codes.py` fails on a raised code
     that is missing.
 
-Still open:
+- Test gaps closed 2026-12-17:
+  - Every "Gaps" item in the four LLDs now has a test. Each LLD's section 7 lists them.
+  - The new tests found two bugs, both fixed:
+    - A B2B free sample with unknown cost was reported as 0 instead of null.
+    - A connection revoked mid-sync was set back to `connected`.
 
-| Priority | Finding | Where |
-|---|---|---|
-| Tests | Untested paths listed in each document's "Gaps" line (e.g. DOC_NO_DUPLICATE, SYNC_INTERRUPTED end to end, AMBIGUOUS_MATCH, timezone day boundaries) | each LLD section 7 |
+Still open (behaviour, not findings above): cost import uses its own matching instead of
+`match_master`, has no EAN / UPC keys, does not persist feed row errors and has no closed-period
+guard; Today / MTD are not pinned by a clock seam; the cassette scanner flags three doc
+placeholders (see `shopify-sync-job.md` section 7).

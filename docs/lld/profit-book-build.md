@@ -9,14 +9,14 @@ opened. Spec: `docs/05_Engineering_Specification.md` §6.2 (profit endpoints) an
 | Trigger | HTTP `GET /api/v1/profit/summary`, `/profit/tiles`, `/profit/pnl`, `/profit/products` (also `/profit/regions`, `/profit/order-items`, `/profit/trends` and `/explain/{metric}`, which build the same book) |
 | Contexts | `profit` (owner); reads `ws`, `ledger`, `cost`, `ads`, `ing`, and `b2b` only through `b2b.v_posted_sales_fact`; `platform` (HTTP deps, `Filters`, wire format) |
 | Register IDs | CALC-002, CALC-004, CALC-005, CALC-009, CALC-010, CALC-011, CALC-013, CALC-014, CALC-020, CALC-021, CALC-022, CALC-023, CALC-024, CALC-026, CALC-045, CALC-050, CALC-051, CALC-052, CALC-077, CALC-079, CALC-082, CALC-090, CALC-091, CALC-095, CALC-096, CALC-099, CALC-100, CALC-101, CALC-104, CALC-105, CALC-108, CALC-111; GV-011, GV-017, GV-018, GV-074, GV-114, GV-117, GV-135, GV-137, GV-149; REQ-013, REQ-014, REQ-015, REQ-016, REQ-031, REQ-079, REQ-081, REQ-118, REQ-178; SCR-129 (lineage drawer) |
-| Last verified against code | `9eb3efa`, 2026-12-16 |
+| Last verified against code | `9eb3efa`, 2026-12-16; tests and fixes 2026-12-17 |
 
 All paths below are relative to `api/src/app/`.
 
 ## 1. Module call graph
 ```
 profit/api/routes.py::summary | tiles | pnl_table | product_rows
-  (Depends: platform/http/report_query.py::Filters.__init__  -> 422 VALIDATION_ERROR on bad input
+  (Depends: platform/http/report_query.py::Filters.__init__  -> 400 VALIDATION_ERROR on bad input
             platform/http/deps.py::current_user               -> 401 AUTH_REQUIRED
             platform/http/deps.py::selected_workspace         -> 404 NOT_FOUND if not a member)
   -> profit/api/common.py::run
@@ -78,7 +78,7 @@ sequenceDiagram
     participant D as domain/pnl + calcs
     participant DB as Postgres
     C->>A: GET /profit/summary?entity&channel&store&period&from&to&currency
-    A->>A: Filters.__init__ (422 VALIDATION_ERROR), current_user (401), selected_workspace (404)
+    A->>A: Filters.__init__ (400 VALIDATION_ERROR), current_user (401), selected_workspace (404)
     A->>V: run(): one read transaction, app.workspace_id set
     V->>RP: context(entity, channel, store, currency)
     RP->>R: workspace_settings, visible_stores (permission_scope profit.read x market)
@@ -192,20 +192,20 @@ No writes, no audit rows.
 | Compat vs CM net profit | `domain/pnl.py::same_at_storage_precision`, `metrics` | compared at 4 dp; mismatch flags `PL_MODE_MISMATCH` (GV-074) |
 | Timezone day boundaries | `repo/read.py::LOCAL_DAY`, `service/periods.py::today_in`, `report.py::context` | every timestamp bucketed on `(ts AT TIME ZONE store.timezone)::date`; Today / MTD from the single store's tz, else the workspace tz |
 | Refund booking day | `repo/read.py::refund_aggregates` | refund date or, by store setting, order date (CALC-082) |
-| Daily P&L too long | `service/views.py::pnl_table` | more than 93 days at `grain=day` -> 422 `VALIDATION_ERROR` |
+| Daily P&L too long | `service/views.py::pnl_table` | more than 93 days at `grain=day` -> 400 `VALIDATION_ERROR` |
 | YoY on 29 Feb | `service/periods.py::compare_range` | maps to 28 Feb (REQ-118) |
 | Closed periods | none in this flow | profit reads `ws.period` nowhere; the book is recomputed from the ledger, so period-close immutability is enforced upstream, not here |
 
 ## 6. Errors
 | Code | Status | When |
 |---|---|---|
-| `VALIDATION_ERROR` | 422 | `Filters.__init__`: unknown `period`, `currency` not `[A-Z]{3}`, `custom` without `from <= to`; `views.pnl_table`: daily grain over 93 days; `routes.trends`: unknown metric; FastAPI request validation (`app/errors.py`) |
+| `VALIDATION_ERROR` | 400 | `Filters.__init__`: unknown `period`, `currency` not `[A-Z]{3}`, `custom` without `from <= to`; `views.pnl_table`: daily grain over 93 days; `routes.trends`: unknown metric; FastAPI request validation (`app/errors.py`) |
 | `AUTH_REQUIRED` | 401 | `workspace/service/session.py::authenticated_user`: no or invalid session |
 | `NOT_FOUND` | 404 | `deps.selected_workspace`: caller not a member; `api/explain.py::explain_metric`: unknown metric |
 | `INTERNAL_ERROR` | 500 | unhandled exception; generic message only |
 
-Note: `.claude/rules/errors.md` maps validation to 400; the code returns 422 `VALIDATION_ERROR`
-(asserted by `test_errors_use_the_envelope`).
+Validation answers 400 `VALIDATION_ERROR` as `.claude/rules/errors.md` maps it (since 2026-12-17;
+asserted by `test_errors_use_the_envelope`).
 
 ## 7. Tests that cover it
 | Test | Covers |
@@ -239,17 +239,23 @@ Note: `.claude/rules/errors.md` maps validation to 400; the code returns 422 `VA
 | `api/tests/ingestion/test_courier_api.py::test_actual_replaces_estimate_and_rto_and_unmatched`, `test_unbalanced_invoice_is_held_duplicates_and_pii`, `test_actuals_without_profiles_are_partial_not_unknown` | courier actuals vs estimates, `COURIER_UNMATCHED`, held invoices, `COURIER_PARTIAL` (CALC-105) |
 | `api/tests/golden/test_vectors.py::test_golden_vector` (GV-011, GV-017, GV-018, GV-074, GV-114, GV-117, GV-135, GV-137, GV-149 among others), `test_in_scope_vector_count`, `test_invariant_compat_equals_cm_net_profit` | domain calcs; 111 passed / 33 xfailed at HEAD (as reported for `9eb3efa`; not re-run for this document) |
 
-Gaps (no test yet, or behaviour found in code):
-- Ratios are not nulled on `FX_MISSING`: `views.py::metrics_out` and `explain.py::drawer` pass
-  ratios through `report_query.ratio`, which ignores flags, so margins / ROAS can be computed
-  from a book where unconverted amounts are placeholder 0; the same holds for
-  `sales_vs_prior.pct` in `views.py::tiles`. `test_missing_fx_rate_nulls_money` checks only
-  `sales`.
-- `repo/lineage.py::sources` counts refunds without the `FREE_ITEM_REMOVAL` predicate, so the
-  drawer's refund count can exceed the rows the book uses; untested.
-- `book.py::add_expenses` converts allocation weights with a throw-away `Components`, so a
-  store whose sales lack an FX rate gets weight 0 silently; untested.
-- B2B free-of-charge units with unknown cost add 0 plus `COGS_MISSING` (money not nulled);
-  no test asserts it.
-- No test pins a timezone day boundary in `LOCAL_DAY` bucketing (an order near local
-  midnight landing on the store-local day rather than the UTC day).
+Gaps closed 2026-12-16/17:
+- FX_MISSING ratios: `test_profit_api.py::test_missing_fx_rate_nulls_money`,
+  `test_missing_fx_rate_nulls_the_tile_change`, and
+  `test_explain.py::test_missing_fx_rate_nulls_money_ratios_in_the_drawer`.
+- Lineage free-item refunds: `test_free_item_removal.py::test_lineage_sources_do_not_count_the_free_removal`.
+- Expense allocation with a missing FX rate: `test_expense_allocation_fx.py`.
+- B2B free-of-charge units with unknown cost (`test_book_gaps.py`):
+  - `test_b2b_foc_with_unknown_cost_is_flagged_cogs_missing`
+  - `test_b2b_foc_with_unknown_cost_is_null_on_the_wire_never_zero`
+  - These found a bug: the cost went out as `0`.
+  - Fixed: `Components.variable_expenses` may now be null, `add_b2b` sets null, and expenses,
+    net profit and ROI come out null (GV-018).
+- Store-timezone day boundary (Asia/Kolkata and America/New_York):
+  `test_book_gaps.py::test_order_near_local_midnight_lands_on_the_store_local_day`.
+- Also pinned:
+  - `test_daily_pnl_is_limited_to_93_days`: 400, per `.claude/rules/errors.md`;
+  - `test_yoy_maps_29_february_to_28_february`.
+
+Still open: Today / MTD via `periods.today_in` read the real clock and are not pinned (needs a
+clock seam).

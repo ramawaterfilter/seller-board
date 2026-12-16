@@ -9,7 +9,7 @@ Rules: root `AGENTS.md` rule 17, `.claude/rules/errors.md`. Context README: `api
 | Trigger | HTTP, all under `/api/v1/b2b`: `POST /invoices`, `PUT /invoices/{id}`, `DELETE /invoices/{id}`, `POST /invoices/{id}/{approve,acknowledge,dedup-override,reopen,post,cancel,compliance-refs}`, `POST /credit-notes`, `POST /credit-notes/{id}/{approve,post}`. No arq task, scheduler or connector calls approve or post. |
 | Contexts | `b2b` (owner), `tax` (HSN rates, LUT, GST split), `inventory` (stock movements), `platform` (transaction, audit), read by `profit` |
 | Register IDs | WP-31; F-M02, F-M03, F-M09; REQ-107, REQ-108, REQ-180, REQ-182 (also REQ-110, REQ-114, REQ-115 downstream); CALC-023, CALC-093, CALC-094, CALC-095, CALC-096, CALC-100; GV-105, GV-106, GV-107, GV-108, GV-109, GV-113; SCR-123, SCR-124, SCR-125 |
-| Last verified against code | `9eb3efa`, 2026-12-16 |
+| Last verified against code | `9eb3efa`, 2026-12-16; tests and fixes 2026-12-17 |
 
 **Not in this flow (does not exist):** no IRN / e-invoice generation, no e-way bill, no GST
 filing, no call to any GST, IRP or e-way bill portal. `workflow.py::compliance_refs` only
@@ -153,7 +153,7 @@ sequenceDiagram
     K->>A: POST /invoices/{id}/post {revision, doc_no?}
     A->>W: run_write(workflow.post)
     Note over W,DB: BEGIN: invoice row lock, then series row lock
-    S->>C: load + _not_maker (403) + status approved (409)
+    S->>C: load + status approved (409); maker or checker may post (spec §7.4)
     S->>S: _totals(required=True); compare hsn_rate_id per line and grand_total
     alt rate or totals changed since approval
         A-->>K: 409 TAX_RATE_CHANGED (reopen, re-approve)
@@ -192,7 +192,7 @@ draft --update_draft / acknowledge / override (revision+1)--> draft
 draft --delete_draft (soft: deleted_at)--> draft [hidden; deleted_at only allowed while draft]
 draft --approve [checker != maker, rates, LUT, dedup]--> approved
 approved --reopen [trigger clears checker_id, approved_at]--> draft
-approved --post [checker != maker, totals unchanged, number attached]--> posted
+approved --post [approved by checker != maker; maker or checker posts; totals unchanged, number attached]--> posted
 draft | approved --cancel [invoice: no credit note needed]--> cancelled
 posted --cancel [invoice only; posted full-value invoice_cancellation note]--> cancelled
 posted --compliance_refs [set once]--> posted
@@ -207,13 +207,13 @@ posted --compliance_refs [set once]--> posted
 | `draft` | `workflow.override` (checker) | not maker; check is `blocked` | `draft` | `dedup_status` = overridden, `dedup_override_reason/by`; audit with reason |
 | `draft` | `workflow.approve` | not maker; approved HSN rate per line; LUT for `*_lut`; dedup clear / acknowledged / overridden | `approved` | quantised lines and totals, `checker_id`, `customer_snapshot`, `lut_id`, `realisation_due_date`; audit `b2b.invoice_approved` |
 | `approved` | `workflow.reopen` | status approved | `draft` | trigger sets `checker_id`, `approved_at` NULL; audit `b2b.invoice_reopened` |
-| `approved` | `workflow.post` | not maker; same `hsn_rate_id` and `grand_total`; CGST = SGST; dedup; number attached | `posted` | `doc_no`, `numbering_mode`, `posted_at/by`; `b2b.doc_number_registry` (+ `b2b.doc_series.next_no`); `inv` movement if policy on; audit `b2b.invoice_posted` |
+| `approved` | `workflow.post` | maker or checker (spec §7.4); same `hsn_rate_id` and `grand_total`; CGST = SGST; dedup; number attached | `posted` | `doc_no`, `numbering_mode`, `posted_at/by`; `b2b.doc_number_registry` (+ `b2b.doc_series.next_no`); `inv` movement if policy on; audit `b2b.invoice_posted` |
 | `draft`, `approved` | `workflow.cancel` | none in service; trigger allows | `cancelled` | `cancelled_at/by`, `cancel_reason`; no number consumed |
 | `posted` | `workflow.cancel` | `credit_note_id` given (else 422); trigger: that note is posted, `reason = invoice_cancellation`, same invoice, `grand_total` equal | `cancelled` | `cancel_credit_note_id`; audit `b2b.invoice_cancelled` |
 | `posted` | `workflow.compliance_refs` | status posted; each ref settable once (trigger `COMPLIANCE_REF_SET_ONCE`) | `posted` | `irn`, `ewb_no`, shipping bill, `port_code` columns; audit `b2b.invoice_refs_recorded` |
 | (new) credit note | `credit_notes.create` | invoice posted; note date >= invoice date; per line Σ(qty, taxable) <= invoice line | `draft` | `b2b.credit_note`, `b2b.credit_note_line` (`gst_deadline` from `cn_deadline`) |
 | `draft` note | `credit_notes.approve` | not maker; draft | `approved` | trigger `tg_cn_bounds` re-checks `CN_EXCEEDS_INVOICE` |
-| `approved` note | `credit_notes.post` | not maker; approved; number attached | `posted` | `doc_no`; `restock` of SELLABLE lines if policy on |
+| `approved` note | `credit_notes.post` | maker or checker (spec §7.4); approved; number attached | `posted` | `doc_no`; `restock` of SELLABLE lines if policy on |
 
 Terminal states: `posted` (credit note), `cancelled` (invoice and credit note).
 States that can never be left: `cancelled` (no transition out in `tg_doc_guard`); a posted
@@ -267,7 +267,7 @@ posted credit notes reduce the outstanding; allocations to non-posted invoices f
 | Case | Where handled (module:function) | Behaviour |
 |---|---|---|
 | Stale revision / concurrent edit | `service/common.py::load` | row lock `FOR UPDATE`, then 409 `REVISION_CONFLICT`; revision comes in the body, not `If-Match` |
-| Maker approves, posts or overrides own document | `service/workflow.py::_not_maker`, `service/credit_notes.py::approve/post`; DB `tg_doc_guard` and CHECK `checker_id <> maker_id` | 403 `MAKER_CHECKER_VIOLATION` |
+| Maker approves or overrides own document | `service/workflow.py::_not_maker`, `service/credit_notes.py::approve/post`; DB `tg_doc_guard` and CHECK `checker_id <> maker_id` | 403 `MAKER_CHECKER_VIOLATION` |
 | Draft line without an approved rate | `service/common.py::line_rates(required=False)` | draft saved with rate 0, `detail()` returns `rate_missing = true` |
 | No approved, effective rate at approval / post | `service/common.py::line_rates(required=True)` | 422 `HSN_RATE_MISSING`, never a default rate |
 | A longer-prefix or new rate approved between approve and post | `service/workflow.py::post` (`hsn_rate_id` compare) | 409 `TAX_RATE_CHANGED`; reopen and re-approve |
@@ -304,7 +304,7 @@ All raised as `app.errors.AppError` and rendered in the envelope
 | Code | Status | When |
 |---|---|---|
 | `REVISION_CONFLICT` | 409 | body `revision` differs from the locked row |
-| `MAKER_CHECKER_VIOLATION` | 403 | maker approves, posts or overrides; DB trigger backstop |
+| `MAKER_CHECKER_VIOLATION` | 403 | maker approves or overrides; DB trigger backstop |
 | `DEMO_READ_ONLY` | 403 | any write in a demo workspace |
 | `NOT_FOUND` | 404 | document or customer missing, soft-deleted or in another workspace (RLS) |
 | `INVALID_STATE_TRANSITION` | 409 | wrong source status for approve / post / reopen / acknowledge / override / refs; trigger |
@@ -328,7 +328,7 @@ All raised as `app.errors.AppError` and rendered in the envelope
 ## 7. Tests that cover it
 | Test | Covers |
 |---|---|
-| `api/tests/b2b/test_b2b_api.py::test_maker_checker_gst_and_internal_numbering` (REQ-107, REQ-180) | GV-105 / GV-106 totals via API; `REVISION_CONFLICT`; maker approve and post -> 403; `DOC_NO_NOT_ALLOWED`; internal gap-free numbering (a draft consumes no number); SQL-level UPDATE / DELETE of posted rows and lines refused; `app_rw` DELETE permission denied; PUT after post -> 409 |
+| `api/tests/b2b/test_b2b_api.py::test_maker_checker_gst_and_internal_numbering` (REQ-107, REQ-180) | GV-105 / GV-106 totals via API; `REVISION_CONFLICT`; maker approve -> 403, maker posts after approval (spec §7.4); `DOC_NO_NOT_ALLOWED`; internal gap-free numbering (a draft consumes no number); SQL-level UPDATE / DELETE of posted rows and lines refused; `app_rw` DELETE permission denied; PUT after post -> 409 |
 | `api/tests/b2b/test_b2b_api.py::test_inter_state_missing_rate_and_rate_change` (REQ-107) | IGST inter-state (GV-107); draft `rate_missing`; approve -> 422 `HSN_RATE_MISSING`; rate maker-checker; post after a new approved rate -> 409 `TAX_RATE_CHANGED` |
 | `api/tests/b2b/test_b2b_api.py::test_credit_notes_bounds_external_numbers_and_cancellation` (REQ-108) | credit note GST reversal; `CN_EXCEEDS_INVOICE`; external series `DOC_NO_REQUIRED`; `CANCEL_REQUIRES_FULL_CREDIT_NOTE`; full cancellation note then cancel; `v_posted_sales_fact` nets a cancelled invoice to zero |
 | `api/tests/b2b/test_b2b_api.py::test_duplicates_of_channel_orders` (REQ-182) | `B2B_DUPLICATE_OF_CHANNEL_ORDER`; `B2B_DUPLICATE_REF`; checker override then approve; `DEDUP_WARNING_UNACKNOWLEDGED` then maker `acknowledge` |
@@ -348,22 +348,21 @@ All raised as `app.errors.AppError` and rendered in the envelope
 | `web/src/pages/b2b/Invoices/Invoices.Tests.tsx` — `REQ-107 / REQ-108 / REQ-180 invoices (SCR-124)`: "never offers approval to the maker; a checker approves and posts with the revision", "drafts a credit note from a posted invoice", "shows posted documents read-only to a viewer: no write or approval actions" | maker != checker in the UI, revision sent, credit note entry, read-only posted |
 | `web/src/pages/b2b/CollectionsList/CollectionsList.Tests.tsx` — `REQ-110 / REQ-111 collections (SCR-125)` | receipts against posted invoices |
 
-Gaps (no test yet):
-- `DOC_NO_DUPLICATE` (409) and `DOC_SERIES_MISSING` (422) at posting; `DOC_NO_INVALID` at posting
-  (only covered at series creation).
-- Internal-number skip loop when an imported document already holds the next number.
-- Fractional quantities with stock deduction (`skipped` count) and cancelling a posted invoice
-  (no automatic stock reversal; untested and undocumented as intended behaviour).
-- Credit-note maker approve / post -> 403 (only invoice maker-checker is tested via API).
-- `PLACE_OF_SUPPLY_REQUIRED`, `FX_RATE_REQUIRED`, `LINES_REQUIRED`, `DISCOUNT_EXCEEDS_VALUE`,
-  `SUPPLIER_STATE_MISSING` have no API test.
-- No concurrency test for two posts on the same series (relies on the `doc_series` row lock).
-- Code observation, not a test gap only: `workflow.py::cancel` has no status check and
-  `tg_doc_guard` allows `cancelled -> cancelled` with the cancel columns in the allow-list, so a
-  second `/cancel` on a cancelled invoice can overwrite `cancel_reason`, `cancelled_at` and
-  `cancel_credit_note_id`.
-- Divergence from spec §7.4: the spec allows the maker to post after approval and names
-  `If-Match`; the code refuses the maker at post (403) and checks the body `revision`.
-- `app/errors.py` holds no code enum; the B2B codes above are not registered there or in an
-  OpenAPI enum as `.claude/rules/errors.md` asks.
-- No IRN / e-invoice, e-way bill or GST filing exists, so none is tested.
+Gaps closed 2026-12-17 (`api/tests/b2b/test_b2b_post_gaps.py`):
+- `DOC_SERIES_MISSING`, `DOC_NO_INVALID` and `DOC_NO_DUPLICATE` at posting, for invoices and
+  credit notes. They share one number registry per entity x FY.
+- The internal-number skip over an already registered number.
+- A fractional quantity is skipped by stock dispatch. A cancelled posted invoice does not
+  reverse stock; stock comes back only through a credit note with restock.
+- Credit notes: the maker cannot approve (403); the maker may post after approval (spec §7.4).
+- Each with its triggering input: `PLACE_OF_SUPPLY_REQUIRED`, `FX_RATE_REQUIRED`,
+  `DISCOUNT_EXCEEDS_VALUE`, `LINES_REQUIRED` (credit note), `SUPPLIER_STATE_MISSING`.
+- Two concurrent posts on one internal series get consecutive, distinct numbers.
+- Also resolved:
+  - A second cancel is now 409 (`test_b2b_api.py`).
+  - Per spec §7.4 the maker may post after approval, and `If-Match` is accepted.
+  - Codes are registered in `app/errors.py::ERROR_CODES`.
+
+Still open: `LINES_REQUIRED` on invoices cannot be reached through the API, because the request
+schema requires at least one line and answers 400 first. `invoices.py::_lines` keeps it for
+imports.

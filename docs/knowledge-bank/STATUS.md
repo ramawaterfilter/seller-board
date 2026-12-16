@@ -326,7 +326,9 @@ B4 DONE: docs/lld/{shopify-sync-job,cost-import,profit-book-build,b2b-post}.md +
 docs/lld/README.md. Both High findings FIXED 2026-12-16 (cost import one batch per product and date:
 DUPLICATE_ROW / BATCH_EXISTS / unchanged; latest-batch tie-break created_at, id; FX_MISSING money
 ratios null). All five Medium findings FIXED 2026-12-16 too; both Low findings FIXED 2026-12-17 (owner
-decisions in DECISIONS.md); only the per-LLD test gaps remain.
+decisions in DECISIONS.md). All LLD test gaps covered 2026-12-17 (two bugs found and fixed:
+B2B FOC unknown cost now null; mid-sync revoke no longer reset to connected). CON-05 contract
+cassette + api/tests/contract/scan_cassettes.py exist (scanner not in CI yet: 3 doc placeholders).
 Cross-context table
 writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
 ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading

@@ -9,7 +9,7 @@ Context notes: `api/src/app/costing/README.md`.
 | Trigger | HTTP: `GET /api/v1/cost-export`, `GET /api/v1/cost-import` (history), `POST /api/v1/cost-import` (`mode=validate_only` then `mode=commit`), `GET/POST /api/v1/cogs-feeds`, `PATCH /api/v1/cogs-feeds/{feed_id}`, `POST /api/v1/cogs-feeds/{feed_id}/run`. Caller: Products & COGS -> Import / export screen `web/src/pages/costs/CostImport/CostImport.Layout.tsx::CostImport`. No scheduler or arq task: feeds run only on "Run now". |
 | Contexts | `costing` (owner), `platform` (audit, HTTP guards, RLS transaction), `profit` (reads `cost.cost_batch` on query) |
 | Register IDs | WP-09; F-C06 / REQ-026 / SCR-023 (import / export); F-C07 / REQ-027 / SCR-025 (recurring feed); CALC-087 (identifier matching, GV-127); CALC-005 (bundle batches refreshed after import) |
-| Last verified against code | `9eb3efa`, 2026-12-16 |
+| Last verified against code | `9eb3efa`, 2026-12-16; tests and fixes 2026-12-17 |
 
 ## 1. Module call graph
 ```
@@ -232,13 +232,22 @@ Row-level codes returned in the 200 `errors[]` list (not HTTP statuses): `FORMUL
 | `api/tests/golden/test_vectors.py` (GV-127) | CALC-087 via `domain/rules.py::match_master` (not the function the import calls) |
 | `web/src/pages/costs/CostImport/CostImport.Tests.tsx` › "REQ-026 / REQ-027 cost import and feeds (SCR-023 / SCR-025)" › "applies only after a clean validation of the same content" | Apply disabled after a validation with problems, enabled after a clean one; add-feed POST; axe clean |
 
-Gaps (no test yet): `AMBIGUOUS_MATCH`, `INVALID_CURRENCY`, `IMPORT_COLUMNS`, 5,000-row and 1 MB
-upload limits, 200-error cap, Shopify variant gid / channel SKU matching, "validate_only writes
-no audit" assertion, imported batch reaching the profit P&L (receipt_date <= sale date), bundle
-refresh triggered by an import, concurrent duplicate commit (currently a 500, not
-`already_applied`), duplicate SKU+date rows inside a file or against an existing batch (no
-guard at all). Code gaps found: the import matches with its own set logic in `run_import`
-rather than `domain/rules.py::match_master`, and `repo/imports.py::identifiers` has no EAN / UPC
-keys that §3.6 lists; the import and feed codes above are not declared in `app/errors.py` (it
-holds no code registry); feed row errors are not persisted, only the top-level code; no
-closed-period guard (CALC-024).
+Gaps closed 2026-12-17 (`api/tests/costing/test_cost_import_gaps.py`):
+- `AMBIGUOUS_MATCH`, `INVALID_CURRENCY`, `IMPORT_COLUMNS`.
+- The 5,000-row and 1 MB limits. Content over 1,000,000 characters is refused earlier, by the
+  request schema (400).
+- The 200-error cap, with `rows` still counting every row.
+- Matching by channel SKU and by Shopify variant gid.
+- `validate_only` writes no batch and no audit row; commit writes one `cost_import.committed` row.
+- An imported batch reaching profit COGS from its `receipt_date`.
+- A bundle refresh triggered by an import.
+- Covered earlier with the 2026-12-16 fixes (`test_cogs_completion.py`):
+  - same-date duplicates (`DUPLICATE_ROW`, `BATCH_EXISTS`, `unchanged`);
+  - concurrent commits of one file (`already_applied`).
+- The import and feed codes are now in `app/errors.py::ERROR_CODES`.
+
+Code gaps still open (behaviour, not tests):
+- The import matches with its own set logic instead of `domain/rules.py::match_master`.
+- `repo/imports.py::identifiers` has no EAN / UPC keys (§3.6).
+- Feed row errors are not persisted, only the top-level code.
+- There is no closed-period guard (CALC-024).

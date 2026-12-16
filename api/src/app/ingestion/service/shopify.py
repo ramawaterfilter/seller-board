@@ -326,7 +326,9 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
                 current = await connection(
                     session, workspace, user, connector_id, write=True, lock=True
                 )
-                if current["status"] in {"paused", "disconnected", "killed"}:
+                # Anything but connected stops the run: a revoke (uninstall webhook) or pause
+                # between the probe and this write must not be overwritten by update_config.
+                if current["status"] != "connected":
                     raise AppError(409, "CONNECTOR_PAUSED", "Connection is not active.")
                 await update_config(
                     session, workspace, connector_id, {**current["config"], **metadata}

@@ -75,12 +75,16 @@ def gross_profit(*signed_lines: Decimal | None) -> Decimal | None:
 
 def net_profit_chain(
     gross_profit_: Decimal | None,
-    variable_expenses: Decimal,
+    variable_expenses: Decimal | None,
     ad_spend: Decimal | None,
     indirect: Decimal,
 ) -> dict:
     """CALC-013: GP -> contribution before ads -> after ads -> net profit (costs positive)."""
-    before = None if gross_profit_ is None else gross_profit_ - variable_expenses
+    before = (
+        None
+        if gross_profit_ is None or variable_expenses is None
+        else gross_profit_ - variable_expenses
+    )
     after = None if before is None or ad_spend is None else before - ad_spend
     return {
         "contribution_before_ads": before,
