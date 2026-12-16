@@ -1,0 +1,83 @@
+"""ledger.refund_event, ledger.fee_event (+ ledger.fee_taxonomy) and ads.ad_spend_day writes.
+Inserts are ON CONFLICT DO NOTHING so a replayed fact counts as a duplicate."""
+
+from sqlalchemy import bindparam, text
+from sqlalchemy.dialects.postgresql import JSONB
+
+
+def insert_refund(conn, params: dict):
+    return conn.execute(
+        text("""
+        INSERT INTO ledger.refund_event(workspace_id,store_id,order_id,order_line_id,
+          external_refund_id,posted_ts,qty,refunded_amount,refunded_tax,refunded_shipping,currency,
+          reason,return_condition,raw_payload_id,revision_id)
+        VALUES (:ws,:store,:order,:line,:ext,:ts,:qty,:amount,:tax,:ship,:currency,:reason,
+          :condition,:raw,:rev)
+        ON CONFLICT DO NOTHING RETURNING id"""),
+        params,
+    ).scalar_one_or_none()
+
+
+def find_taxonomy(conn, params: dict):
+    return conn.execute(
+        text("""
+        SELECT id, pnl_line FROM ledger.fee_taxonomy
+        WHERE workspace_id=:ws AND channel=:channel AND fee_code=:code"""),
+        params,
+    ).one_or_none()
+
+
+def insert_unclassified(conn, params: dict) -> None:
+    conn.execute(
+        text("""
+            INSERT INTO ledger.fee_taxonomy(workspace_id,channel,fee_code,pnl_line)
+            VALUES (:ws,:channel,:code,'unclassified') ON CONFLICT DO NOTHING"""),
+        params,
+    )
+
+
+def get_taxonomy(conn, params: dict):
+    return conn.execute(
+        text("""
+            SELECT id, pnl_line FROM ledger.fee_taxonomy
+            WHERE workspace_id=:ws AND channel=:channel AND fee_code=:code"""),
+        params,
+    ).one()
+
+
+def insert_fee(conn, params: dict):
+    return conn.execute(
+        text("""
+        INSERT INTO ledger.fee_event(workspace_id,store_id,order_id,external_event_id,event_group,
+          fee_code,taxonomy_id,posted_ts,amount,currency,tax_amount,raw_json,raw_payload_id,
+          revision_id)
+        VALUES (:ws,:store,:order,:ext,:group,:code,:taxonomy,:ts,:amount,:currency,:tax,:raw_json,
+          :raw,:rev)
+        ON CONFLICT DO NOTHING RETURNING id""").bindparams(bindparam("raw_json", type_=JSONB)),
+        params,
+    ).scalar_one_or_none()
+
+
+def ad_account(conn, params: dict):
+    return conn.execute(
+        text("""
+        SELECT id FROM ads.ad_account WHERE workspace_id=:ws AND platform=:platform
+          AND external_account_id=:ext"""),
+        params,
+    ).scalar_one_or_none()
+
+
+def upsert_spend(conn, params: dict):
+    """API spend supersedes CSV spend for the same account x day, never the reverse (rule 15)."""
+    return conn.execute(
+        text("""
+        INSERT INTO ads.ad_spend_day(workspace_id,store_id,day,ad_account_id,platform,level,spend,
+          currency,source,built_from_revision_id)
+        VALUES (:ws,:store,:day,:account,:platform,'account',:spend,:currency,:source,:rev)
+        ON CONFLICT (store_id, day, ad_account_id, level, ad_entity_id, product_master_id)
+        DO UPDATE SET spend=EXCLUDED.spend, currency=EXCLUDED.currency, source=EXCLUDED.source,
+          restated_at=now(), built_from_revision_id=EXCLUDED.built_from_revision_id, built_at=now()
+        WHERE ads.ad_spend_day.source = 'csv_upload' OR EXCLUDED.source = 'api'
+        RETURNING 1"""),
+        params,
+    ).scalar_one_or_none()
