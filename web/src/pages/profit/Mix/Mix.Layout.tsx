@@ -5,10 +5,9 @@ import { Badge, Button, formatMoney, MoneyText, Text } from '../../../components
 import { Flags, Notice, Panel } from '../../../components/molecules';
 import { ShareBar } from '../../../components/molecules/ShareBar';
 import { ToggleGroup } from '../../../components/molecules/ToggleGroup';
-import { DataTable } from '../../../components/organisms';
+import { DataTable, LineageButton } from '../../../components/organisms';
 import { ReportTable, type ReportColumn } from '../../../components/organisms/ReportTable';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { LineageButton } from '../../../components/LineageDrawer';
 import { profitPath, type MoneyValue } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { PERIODS } from '../../../utils/reportFilter';

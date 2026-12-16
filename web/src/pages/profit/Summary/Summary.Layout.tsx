@@ -1,15 +1,13 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import Decimal from 'decimal.js';
 import { api, ApiError } from '../../../services/http';
-import { Button, Checkbox, MoneyText, Text } from '../../../components/atoms';
-import { Flags, Panel } from '../../../components/molecules';
+import { Badge, Button, Checkbox, MoneyText, Text } from '../../../components/atoms';
+import { Flags, Panel, Tabs } from '../../../components/molecules';
 import { MetricLine, MetricTile } from '../../../components/molecules/MetricTile';
 import { ShareBar } from '../../../components/molecules/ShareBar';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { ReportTable, type ReportColumn } from '../../../components/organisms/ReportTable';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { StaleBadge } from '../../../components/ui/StaleBadge';
-import { ViewTabs } from '../../../components/ui/ViewTabs';
 import { profitPath, type Metrics, type MoneyValue, type Pnl, type PnlRow, type Summary } from '../../../services/profit';
 import { useReportFilter } from '../../../hooks/useReportFilter';
 import { signedPercent } from '../../../utils/format';
@@ -21,7 +19,7 @@ import type { Account, Loaded, MoneyKey, Store, SummaryDashboardProps } from './
    currency differs from the reporting currency. Every amount is a server value: this screen
    converts nothing and sums nothing (CALC-013, CALC-026). */
 
-const VIEWS = ['Tiles', 'Chart', 'P&L'];
+const VIEWS = [{ id: 'Tiles', label: 'Tiles' }, { id: 'Chart', label: 'Chart' }, { id: 'P&L', label: 'P&L' }];
 const EXTRA = { grain: 'month', basis: 'compat', compare: 'previous' };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TILES: { label: string; key: MoneyKey | 'orders' | 'units'; line?: string }[] = [
@@ -162,12 +160,12 @@ export function SummaryDashboard({ workspace, preview, onSessionExpired, onOpenS
     description={<>{total.from} to {total.to} · {total.currency} · accounts sorted by net profit
       {hidden.size > 0 && ` · Total covers all ${data.accounts.length} accounts in the current filters`}</>}
     actions={<>
-      <ViewTabs tabs={VIEWS} active={view} onSelect={setView} />
+      <Tabs label="Views" tabs={VIEWS} active={view} onSelect={setView} />
       <div role="group" aria-label="Accounts" className="flex flex-wrap items-center gap-x-3">
         {data.accounts.map(a => <Checkbox key={a.store.id} label={a.store.name} checked={!hidden.has(a.store.id)}
           onChange={() => toggle(a.store.id)} />)}</div>
       <span className="inline-flex flex-wrap items-center gap-2">
-        <StaleBadge stale={stale.length > 0} freshLabel="Synced within 24 h" />
+        <Badge tone={stale.length > 0 ? 'warning' : 'success'} label={stale.length > 0 ? 'STALE' : 'Synced within 24 h'} />
         {stale.length > 0 && <Text size="xs">Last sync over 24 h ago: {stale.map(a => a.store.name).join(', ')}</Text>}
         <Flags flags={total.metrics.flags} />
       </span>

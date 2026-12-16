@@ -1,14 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { CircleHelp, Download } from 'lucide-react';
 import { Badge, Button, Checkbox, IconButton, Input, MoneyText, Select, Text } from '../../../components/atoms';
-import { Field, Flags, Notice, Panel, StatCard } from '../../../components/molecules';
+import { Field, Flags, MorePopover, Notice, Panel, StatCard } from '../../../components/molecules';
 import { MetricLine, MetricTile, type MetricTileTone } from '../../../components/molecules/MetricTile';
 import { TargetRule, type ProgressItem } from '../../../components/molecules/TargetRule';
-import { DataTable, type DataColumn } from '../../../components/organisms';
+import { DataTable, Dialog, LineageButton, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { LineageButton } from '../../../components/LineageDrawer';
-import { Dialog } from '../../../components/ui/Dialog';
-import { MorePopover } from '../../../components/ui/MorePopover';
 import { profitPath, type Metrics, type ProductRow, type Products, type Summary, type Tile, type Tiles } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { PERIODS, type ReportFilter } from '../../../utils/reportFilter';

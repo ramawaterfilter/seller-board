@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { Database, Link2, ShieldCheck } from 'lucide-react';
 import { api, ApiError } from '../../../../../services/http';
-import { Badge, Button, MoneyText, Select, Text } from '../../../../../components/atoms';
+import { Badge, Button, MoneyText, Select, Text, When } from '../../../../../components/atoms';
 import { Field, Notice } from '../../../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';
-import { When } from '../../../../../components/ui/When';
 import type { Day, Gdpr, ShopifyReportingProps, Summary } from './ShopifyReporting.Types';
 
 /* Raw Shopify data into the reports (WP-12, M9): link the connection to a store (its legal entity,

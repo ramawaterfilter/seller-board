@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Download } from 'lucide-react';
-import { Button, Select, Text } from '../../../components/atoms';
+import { Button, Select, Text, When } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { When } from '../../../components/ui/When';
 import { send } from '../../../services/http';
 import { profitPath } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';

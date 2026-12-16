@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Badge, Button, Select, Text } from '../../../components/atoms';
+import { Badge, Button, Select, Text, When } from '../../../components/atoms';
 import { Field, Notice, Panel, StatCard } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { When } from '../../../components/ui/When';
 import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
 import { profitPath } from '../../../services/profit';

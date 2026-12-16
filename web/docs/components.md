@@ -3,7 +3,7 @@
 One row per component. Search here before building anything. A new component folder without
 a row fails review (see `review-checklist.md`).
 
-Status: `legacy` = in `src/components/ui/` or `src/components/`, not yet moved to its layer ·
+Status: `legacy` = old location, not yet moved (none left after phase 6) ·
 `planned` = in the plan, not built · `ready` = in its layer folder, Tailwind, tests, catalogue entry.
 
 ## Atoms
@@ -20,22 +20,17 @@ Status: `legacy` = in `src/components/ui/` or `src/components/`, not yet moved t
 | Badge | status as icon + text + tone | ready | `atoms/Badge` (replaces `ui/StatusBadge` on migrated screens) |
 | Spinner / Skeleton | loading indicators | planned | – |
 | Money / MoneyText | amount from a 4-dp string, HALF_EVEN, tabular; null → "—" | ready | `atoms/Money` (`ui/Money.tsx` re-exports) |
-| When | instant rendered in an explicit timezone | legacy | `ui/When.tsx` (+ duplicate re-export `components/When.tsx`) |
-| StaleBadge | stale-data marker | legacy | `ui/StaleBadge.tsx` |
+| When | instant rendered in an explicit timezone | ready | `atoms/When` |
+| Brand | wordmark + mark, muted lower-case sub-label | ready | `atoms/Brand` |
 
 ## Molecules
 
 | Name | Purpose | Status | Today |
 |---|---|---|---|
 | Field | label + control + hint + error, wires ids and `aria-describedby` | ready | `molecules/Field` |
-| StatusBadge | tone + icon + text (never colour alone) | legacy | `ui/StatusBadge.tsx` |
-| ChannelChips | channel filter chips | legacy | `ui/ChannelChips.tsx` |
-| EntitySwitch | entity / consolidated switch | legacy | `ui/EntitySwitch.tsx` |
+| ThemeToggle | dark / light switch (IconButton) | ready | `molecules/ThemeToggle` |
 | Tabs | accessible tab list (roles, aria-controls / ids, keyboard) | ready | `molecules/Tabs` (legacy `ui/ViewTabs.tsx` still on profit tabs) |
-| ViewTabs | local view tabs | legacy | `ui/ViewTabs.tsx` |
-| ColumnPicker | choose table columns | legacy | `ui/ColumnPicker.tsx` |
-| GroupBy | group-by dimension picker | legacy | `ui/GroupBy.tsx` |
-| MorePopover | "More" P&L popover on a tile | legacy | `ui/MorePopover.tsx` |
+| MorePopover | "More" P&L popover on a tile | ready | `molecules/MorePopover` |
 | Panel | titled card section: description, actions, footer, flush body; `onSubmit` renders a form | ready | `molecules/Panel` |
 | Notice | inline message, icon + text, alert for danger | ready | `molecules/Notice` |
 | StatCard | label + figure + one quiet detail line (no sparklines) | ready | `molecules/StatCard` |
@@ -57,11 +52,9 @@ Status: `legacy` = in `src/components/ui/` or `src/components/`, not yet moved t
 | ReportTable | DataTable plus total / muted rows, heat tints and a detail row (P&L, trends, mix) | ready | `organisms/ReportTable` |
 | RegionTileMap | equal-tile region cartogram with heat tints, unknown outlined | ready | `organisms/RegionTileMap` |
 | FilterBar | screen filters row | planned | – |
-| PeriodTiles / Tile | period KPI tiles | legacy | `ui/PeriodTiles.tsx`, `ui/Tile.tsx` |
-| Heatmap | P&L heatmap | legacy | `ui/Heatmap.tsx` |
-| DataQualityBar | freshness and completeness bar | legacy | `components/DataQualityBar.tsx` |
-| LineageDrawer | lineage behind every number | legacy | `components/LineageDrawer.tsx` |
-| Dialog | modal task | legacy | `ui/Dialog.tsx` |
+| DataQualityBar | freshness and completeness bar (preference via `hooks/usePreference`) | ready | `organisms/DataQualityBar` |
+| LineageDrawer | lineage behind every number; `LineageButton` | ready | `organisms/LineageDrawer` |
+| Dialog | modal task: focus trap, Esc, labelled title | ready | `organisms/Dialog` |
 | CommandPalette | Ctrl-K screen search | legacy | `shell/CommandPalette.tsx` |
 | Sidebar | navigation | legacy | `ui/Sidebar.tsx`, `shell/Shell.tsx` |
 
@@ -81,4 +74,3 @@ settings (AccountSettings, Users, MyAccess, Help, Diagnostics), channels (Channe
 | PageLayout | header (title, module tag, screen contract) + tabs + body | planned | built inline per screen |
 | AuthLayout | sign-in shell | planned | `pages/Login.tsx` |
 | EmptyState / ErrorState | page-level states with next action / retry | ready | `templates/EmptyState`, `templates/ErrorState` (legacy `ui/*` still used by old screens) |
-| DataQualityBarSlot | placeholder bar in preview | legacy | `ui/DataQualityBarSlot.tsx` |

@@ -49,3 +49,13 @@ export function filterQuery(filter: ReportFilter): string {
   const text = query.toString();
   return text ? `?${text}` : '';
 }
+
+/** API read query (no '?'): defaults omitted except period, which is always sent, then `extra`. */
+export function reportQuery(filter: ReportFilter, extra: Record<string, string> = {}): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter) as [keyof ReportFilter, string][]) {
+    if (value !== DEFAULT_FILTER[key] || key === 'period') query.set(key, value);
+  }
+  for (const [key, value] of Object.entries(extra)) query.set(key, value);
+  return query.toString();
+}

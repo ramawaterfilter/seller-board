@@ -2,10 +2,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Save } from 'lucide-react';
 import { api } from '../../../../../services/http';
-import { Button, Checkbox, Input, Select, Text, Textarea } from '../../../../../components/atoms';
+import { Button, Checkbox, Input, Select, Text, Textarea, When } from '../../../../../components/atoms';
 import { Field, Notice, Panel } from '../../../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';
-import { When } from '../../../../../components/ui';
 import type { AuditRow, Fail, PrivacyRequest, TabStore, Write } from './AccountTabs.Types';
 
 export const ACCOUNT_TABS = [

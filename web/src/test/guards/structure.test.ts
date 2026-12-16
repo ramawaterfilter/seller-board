@@ -104,9 +104,7 @@ function walk(dir: string): string[] {
 
 // Today's violations (2026-12-16). Lower or delete an entry when you fix it; never raise one.
 const ALLOWED: Record<string, number> = {
-  'raw-control-in-page:pages/Login.tsx': 7,
-  'visual-class-in-page:pages/Login.tsx': 20,
-  'visual-class-in-page:pages/Stub.tsx': 2,
+
 };
 
 const srcDir = join(process.cwd(), 'src');

@@ -5,7 +5,7 @@ import { Field, Flags, Panel } from '../../../components/molecules';
 import { ToggleGroup } from '../../../components/molecules/ToggleGroup';
 import { ReportTable, type ReportColumn } from '../../../components/organisms/ReportTable';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { LineageButton } from '../../../components/LineageDrawer';
+import { LineageButton } from '../../../components/organisms';
 import { profitPath, type Pnl, type PnlRow } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useReportFilter } from '../../../hooks/useReportFilter';

@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Download, Search } from 'lucide-react';
-import { Badge, Button, Input, MoneyText, Select, Text } from '../../../components/atoms';
+import { Badge, Button, Input, MoneyText, Select, Text, When } from '../../../components/atoms';
 import { Field, Flags, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { When } from '../../../components/ui/When';
 import { profitPath, type Metrics, type OrderItem, type OrderItems as OrderItemsBody } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useReportFilter } from '../../../hooks/useReportFilter';

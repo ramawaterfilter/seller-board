@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Badge, Button, Select, Text } from '../../../components/atoms';
+import { Badge, Button, Select, Text, When } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { Tabs } from '../../../components/molecules/Tabs';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { When } from '../../../components/ui';
 import { send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';

@@ -1,7 +1,6 @@
-import { MoneyText, Text } from '../../../../../components/atoms';
+import { MoneyText, Text, When } from '../../../../../components/atoms';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';
 import { ErrorState } from '../../../../../components/templates';
-import { When } from '../../../../../components/ui/When';
 import { profitPath, type OrderItem, type OrderItems } from '../../../../../services/profit';
 import { useApiGet } from '../../../../../hooks/useApiGet';
 import { useReportFilter } from '../../../../../hooks/useReportFilter';

@@ -1,4 +1,5 @@
 export * from './Badge';
+export * from './Brand';
 export * from './Button';
 export * from './Checkbox';
 export * from './IconButton';
@@ -7,3 +8,4 @@ export * from './Money';
 export * from './Select';
 export * from './Text';
 export * from './Textarea';
+export * from './When';

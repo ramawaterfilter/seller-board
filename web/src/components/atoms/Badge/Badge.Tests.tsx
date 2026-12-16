@@ -9,4 +9,14 @@ describe('atoms/Badge', () => {
     expect(badge.getAttribute('data-tone')).toBe('warning');
     expect(badge.querySelector('svg')).toBeTruthy();
   });
+  // Folded from the WP-02 root StatusBadge.test.tsx: every tone renders an icon AND a text label.
+  for (const [tone, label] of [['success', 'Posted'], ['warning', 'STALE'], ['danger', 'Failed'], ['info', 'Estimate'],
+    ['neutral', 'Unknown']] as const) {
+    it(`${tone} renders an icon AND a text label`, () => {
+      const { container } = render(<Badge tone={tone} label={label} />);
+      expect(container.querySelector('svg')).not.toBeNull();
+      expect(container.textContent).toBe(label);
+      expect(container.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe(tone);
+    });
+  }
 });

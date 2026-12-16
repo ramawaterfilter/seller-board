@@ -2,11 +2,10 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, UserPlus } from 'lucide-react';
 import { api, ApiError } from '../../../services/http';
 import { type Grant } from '../../../services/auth';
-import { Badge, Button, Checkbox, Input, Text, type BadgeTone } from '../../../components/atoms';
+import { Badge, Button, Checkbox, Input, Text, type BadgeTone, When } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { When } from '../../../components/ui';
 import type { CreatedInvitation, DirectoryUser, Invitation, UsersProps } from './Users.Types';
 
 /* SCR-115 Users and roles: function, product and market access per person. Approve functions are never

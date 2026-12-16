@@ -1,38 +1,37 @@
 import { cleanup, render } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Button } from './components/ui/Button';
-import { ChannelChips } from './components/ui/ChannelChips';
-import { DataQualityBarSlot } from './components/ui/DataQualityBarSlot';
-import { Dialog } from './components/ui/Dialog';
-import { EmptyState } from './components/ui/EmptyState';
-import { EntitySwitch } from './components/ui/EntitySwitch';
-import { ErrorState } from './components/ui/ErrorState';
-import { Input } from './components/ui/Input';
-import { Money } from './components/ui/Money';
-import { Select } from './components/ui/Select';
-import { StatusBadge } from './components/ui/StatusBadge';
-import { Table } from './components/ui/Table';
-import { Tile } from './components/ui/Tile';
-import { ViewTabs } from './components/ui/ViewTabs';
+import { Badge, Brand, Button, Checkbox, IconButton, Input, Money, Select, When } from './components/atoms';
+import { Field, MorePopover, Notice, Tabs, ThemeToggle, ToggleGroup } from './components/molecules';
+import { DataQualityBar, DataTable, Dialog } from './components/organisms';
+import { EmptyState, ErrorState } from './components/templates';
 
 afterEach(cleanup);
 
 const PRIMITIVES: [string, JSX.Element][] = [
   ['Button', <Button>Save</Button>],
+  ['IconButton', <IconButton label="Close" icon={<span aria-hidden="true">x</span>} />],
   ['Input', <Input aria-label="Store name" />],
   ['Select', <Select aria-label="Channel"><option>amazon</option></Select>],
+  ['Checkbox', <Checkbox label="Include archived" />],
   ['Money', <Money value="1234.5000" currency="INR" />],
-  ['StatusBadge', <StatusBadge tone="warning" label="STALE" />],
+  ['Badge', <Badge tone="warning" label="STALE" />],
+  ['When', <When value="2026-12-16T10:24:00+00:00" tz="Asia/Kolkata" />],
+  ['Brand', <Brand />],
+  ['Field', <Field label="SKU">{p => <Input {...p} />}</Field>],
+  ['Notice', <Notice tone="warning">41 products sold without a cost batch</Notice>],
+  ['Tabs', <><Tabs label="Views" idPrefix="a" tabs={[{ id: 'tiles', label: 'Tiles' }, { id: 'chart', label: 'Chart' }]}
+    active="tiles" onSelect={() => undefined} /><div role="tabpanel" id="a-panel-tiles" aria-labelledby="a-tab-tiles">Tiles</div></>],
+  ['ToggleGroup', <ToggleGroup label="P&L view" value="compat" onChange={() => undefined}
+    options={[['compat', 'Compat mode'], ['cm', 'Contribution']]} />],
+  ['ThemeToggle', <ThemeToggle theme="dark" toggle={() => undefined} />],
+  ['MorePopover', <MorePopover label="More · P&L"><p>Net sales</p></MorePopover>],
+  ['DataTable', <DataTable caption="Stores" rowKey={r => r.name} columns={[{ key: 'name', header: 'Name', rowHeader: true,
+    cell: (r: { name: string }) => r.name }]} rows={[{ name: 'SYNTH Store' }]} />],
+  ['DataQualityBar', <DataQualityBar workspace="" preview onSessionExpired={() => undefined} go={() => undefined}
+    note="Sign in to see source freshness" />],
   ['EmptyState', <EmptyState title="Nothing yet" detail="Add the first record." />],
   ['ErrorState', <ErrorState message="Could not load." retry={() => undefined} />],
-  ['Table', <Table caption="Stores" head={<tr><th scope="col">Name</th></tr>}>
-    <tr><td>SYNTH Store</td></tr></Table>],
-  ['Tile', <Tile label="Today" value="₹1.00" tone="today" onClick={() => undefined} />],
-  ['ViewTabs', <ViewTabs tabs={['Tiles', 'Chart']} active="Tiles" onSelect={() => undefined} />],
-  ['ChannelChips', <ChannelChips active="" onSelect={() => undefined} />],
-  ['EntitySwitch', <EntitySwitch active="India" onSelect={() => undefined} />],
-  ['DataQualityBarSlot', <DataQualityBarSlot flags={[{ code: 'STALE', count: 1 }]} />],
   ['Dialog', <Dialog open title="Lineage" onClose={() => undefined}><p>detail</p></Dialog>],
 ];
 

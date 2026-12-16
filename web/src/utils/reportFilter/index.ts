@@ -1,2 +1,2 @@
-export { DEFAULT_FILTER, filterQuery, parseFilter, PERIODS } from './reportFilter';
+export { DEFAULT_FILTER, filterQuery, parseFilter, PERIODS, reportQuery } from './reportFilter';
 export type { ReportFilter } from './reportFilter';
