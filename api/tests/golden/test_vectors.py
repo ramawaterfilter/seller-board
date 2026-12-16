@@ -727,6 +727,35 @@ ADAPTERS = {
             D(i["taxable"]), D(i["freight_charged_taxable"]), D(i["credit_note_taxable"])
         )
     },
+    "GV-114": lambda i: (
+        lambda r: {
+            "entity_IN_total": r["entity_totals"]["IN"],
+            "consolidated_external": r["consolidated"],
+            "eliminated": r["eliminated"],
+        }
+    )(calcs.consolidate({e: {k: D(v) for k, v in ch.items()} for e, ch in i["entities"].items()})),
+    "GV-139": lambda i: {"shares": calcs.shares({k: D(v) for k, v in i["channels"].items()})},
+    "GV-120": lambda i: dict(
+        zip(
+            ("variance", "variance_pct"),
+            calcs.variance(D(i["actual"]), D(i["target"])),
+            strict=True,
+        )
+    ),
+    "GV-121": lambda i: {
+        "compat_display_inr": calcs.period_end_fx(
+            [D(a) for a in i["amounts_gbp"]], D(i["period_end_rate"])
+        ),
+        "ledger_inr": calcs.total(
+            calcs.fx(D(a), D(r)) for a, r in zip(i["amounts_gbp"], i["daily_rates"], strict=True)
+        ),
+    },
+    "GV-148": lambda i: {
+        "unrealised_profit": calcs.unrealised_profit(
+            D(i["ic_sales"]), D(i["ic_cost"]), D(i["unsold_share"])
+        ),
+        "eliminated_sales": D(i["ic_sales"]),
+    },
     "GV-113": lambda i: {
         "status": _b2b().dedup_status(
             i["b2b_ref"], set(i["shopify_draft_refs"]), set(i["amazon_business_refs"])

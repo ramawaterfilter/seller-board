@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     # F-D16 is CONDITIONAL: courier / 3PL file import stays off until provider layouts are
     # confirmed (DISC-33 / DISC-39). Read-only data; no external write is behind this flag.
     courier_actuals: bool = False
+    # WP-12: "inline" runs a manual Shopify sync inside the API process (local default);
+    # "worker" only queues ing.sync_job rows for the separate sync worker.
+    sync_runner: Literal["inline", "worker"] = "inline"
+    sync_interval_minutes: int = Field(360, ge=15, le=10080)
+    sync_timeout_seconds: int = Field(600, ge=60, le=21600)
 
     @field_validator("database_url")
     @classmethod

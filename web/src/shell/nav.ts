@@ -1,6 +1,6 @@
 import {
-  Boxes, ClipboardList, Clock, FileDown, FileText, LayoutDashboard, Package, PlugZap, Receipt,
-  Settings, Store, Table2, TriangleAlert, Truck, UserCog, UserRound, Users, Wallet,
+  Blend, Boxes, ClipboardList, Clock, FileDown, FileText, LayoutDashboard, LayoutGrid, Package, PlugZap, Receipt,
+  Settings, Store, Table2, Target, TriangleAlert, Truck, UserCog, UserRound, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { ROUTES, type ScreenId } from '../routes';
@@ -14,6 +14,7 @@ export interface NavGroupDef { label: string; items: NavEntry[] }
 export const NAV_GROUPS: NavGroupDef[] = [
   { label: 'Shopify & B2B', items: [
     { screen: 'SCR-120', label: 'Business overview', icon: LayoutDashboard },
+    { screen: 'SCR-003', label: 'Summary dashboard', icon: LayoutGrid },
     { screen: 'SCR-124', label: 'B2B invoices & credits', icon: FileText },
     { screen: 'SCR-122', label: 'B2B customers', icon: Users },
     { screen: 'SCR-125', label: 'Collections', icon: Clock },
@@ -21,6 +22,8 @@ export const NAV_GROUPS: NavGroupDef[] = [
   ] },
   { label: 'Profit & operations', items: [
     { screen: 'SCR-013', label: 'Profit & loss', icon: Table2 },
+    { screen: 'SCR-121', label: 'Channel & entity mix', icon: Blend },
+    { screen: 'SCR-131', label: 'Targets', icon: Target },
     { screen: 'SCR-020', label: 'Products & COGS', icon: Package },
     { screen: 'SCR-030', label: 'Expenses & fees', icon: Receipt },
     { screen: 'SCR-033', label: 'Shipping & fulfilment', icon: Truck },

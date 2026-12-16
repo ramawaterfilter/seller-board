@@ -13,6 +13,13 @@ router = APIRouter(tags=["help"])
 REGISTER = Path(__file__).resolve().parents[4] / "engineering" / "scope_register.json"
 
 
+def _neutral(text: str) -> str:
+    """No vendor name in the UI (visual parity rule): the register's compat wording, neutralised."""
+    return text.replace("Sellerboard-compatible", "Compat-mode").replace(
+        "Sellerboard", "the reference tool"
+    )
+
+
 @lru_cache(maxsize=1)
 def _catalogue() -> dict:
     # ponytail: reads the repo's register at runtime; deployments must ship
@@ -21,8 +28,8 @@ def _catalogue() -> dict:
     items = [
         {
             "id": c["id"],
-            "name": c["name"],
-            "formula": c["formula"],
+            "name": _neutral(c["name"]),
+            "formula": _neutral(c["formula"]),
             "golden_vectors": c.get("golden_vectors", []),
         }
         for c in register["calculations"]
@@ -30,6 +37,11 @@ def _catalogue() -> dict:
     ]
     items.sort(key=lambda c: int(c["id"].split("-")[1]))
     return {"register_version": str(register["version"]), "items": items}
+
+
+def calculation(calc_id: str) -> dict | None:
+    """One in-scope calculation (id, name, formula, golden vectors) or None."""
+    return next((c for c in _catalogue()["items"] if c["id"] == calc_id), None)
 
 
 @router.get("/help/calculations")

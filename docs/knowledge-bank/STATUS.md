@@ -1,6 +1,6 @@
 # Project status — read first each session
 
-Last updated: 2026-12-14. Application development started; no work package has
+Last updated: 2026-12-16. Application development started; no work package has
 passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED.
 
 ## Completed locally
@@ -210,6 +210,30 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   second-person sign-off; verified in the browser. BLOCKER-ish: the real export headers and
   sign convention are UNVERIFIED until a sample export is supplied.
 
+- Replica M12 trust layer (2026-12-16, WP-34 / WP-08; F-B14 REQ-081, F-A05 REQ-005): live
+  SCR-130 data-quality bar on every screen (GET /data-quality: missing COGS, estimated shipping /
+  payment fees, unclassified fees, unmatched courier, unmapped locations, FX missing, estimated
+  ad spend, stale sources; null never 0), SCR-129 lineage drawer behind an info button on KPIs,
+  tiles and P&L rows (GET /explain/{metric}: CALC contract, signed inputs, compat == CM check,
+  source counts, nested to 3 levels), SCR-003 Summary dashboard (/summary: per-store + Total
+  tiles, chart, P&L); calc names shown without the vendor name; verified in the browser.
+
+- Replica M13 mix and targets (2026-12-16, WP-36 / WP-32; F-M07 REQ-112 / REQ-181, F-B15
+  REQ-082): SCR-121 /unified/mix entity x channel matrix in entity and reporting currency,
+  intercompany elimination row, consolidated total, shares, ledger vs period-end FX, FX rates,
+  elimination entries, unmatched IC invoices, unrealised profit "unknown" until buyer purchases /
+  stock exist; SCR-131 /targets (migration 0023: profit.target, profit.target_lock) with
+  monthly targets, actuals, variance, status, CSV import, copy last year, version lock and an MTD
+  tile target rule; golden GV-114 / 120 / 121 / 139 / 148 now pass; verified in the browser.
+
+- Shopify background sync worker (2026-12-16, WP-12 / CON-05): RCI_SYNC_RUNNER=worker queues
+  syncs in ing.sync_job and scripts/run_sync_worker.py runs them (Postgres SKIP LOCKED queue,
+  migration 0024 security-definer claim / due / stale functions; no new dependency); automatic
+  sync every RCI_SYNC_INTERVAL_MINUTES (360) for stores synced manually at least once;
+  RCI_SYNC_TIMEOUT_SECONDS (600; 3600 recommended for a first 60-day sync); store cards show
+  queued / running / next sync. First real store (UK) connected read-only with client
+  credentials; its first full sync had not yet completed when this was recorded.
+
 ## Verification
 
 Latest run (2026-10-20, WP-02 design-system slice): `cd web && npm test`
@@ -276,6 +300,15 @@ setting UV_CACHE_DIR to `.tmp/uv-cache` resolved it. Dependencies installed and
 uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 
 ## Next concrete task
+
+Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16): web phase 0 and API
+B0 are done on wp-03/architecture-guards (guards in report mode with shrinking allow-lists,
+web/docs rulebook, docs/architecture templates). Next: web phase 1 (Tailwind v4 without
+Preflight, @theme token mapping, utils/cx, /dev/components) and API B1 (workspace/api/deps.py
+-> platform/http with a re-export shim; remove router-to-router imports), in parallel.
+Guard baselines: web 56 file entries (raw page controls, 23 cross-page imports, 2 fetch,
+4 storage); API sql-outside-repo 493 calls / 47 files, cross-context 68, api-imports 8,
+module-size 11 files.
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
 M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the

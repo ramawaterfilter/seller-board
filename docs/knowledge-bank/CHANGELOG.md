@@ -1079,3 +1079,107 @@ by the creator refused with SECOND_PERSON_REQUIRED.
 Not built: dashboard_by_product / orders / pl_table export kinds, nightly recon job (compare runs
 on upload or on request), PL_MODE_MISMATCH alert, data-quality bar link. Open item: real export
 headers and cost sign convention need a sample export (treat as a DISC item).
+
+## 2026-12-16 — replica M12: trust layer (data-quality bar, lineage drawer, Summary)
+
+Built with four parallel agents (two backend, two web) and integrated here; no migration.
+- API: reporting/{service,api}/quality.py GET /data-quality (profit filters and scope; checks
+  only when there is an issue; severity order; money as 4-dp strings, signed like the P&L;
+  FX missing nulls every amount); profit/{service,api}/explain.py GET /explain/{metric}
+  (compat / CM, CALC ids checked against the register: COGS is CALC-005 because the book uses
+  the period method; ROAS / POAS / MER added for the KPI cards, MER lists only spend until
+  D2C sales is a metric); platform/help.py calculation() helper and _neutral() so register
+  calc names reach the UI without the vendor name (Help and lineage).
+- Web: components/DataQualityBar.tsx (pill + chips linking to the fix screen, last update
+  per source, polite live region; collapse state is the only localStorage item),
+  components/LineageDrawer.tsx (+ LineageButton on KPIs, tiles, P&L rows), pages/Summary.tsx
+  (SCR-003 in the sidebar after Business overview).
+Checks: backend full run 452 passed + 38 xfailed with 13 b2b setup errors caused by my
+browser-check seed migrating the sandbox DB at the same time (CREATE ROLE race); b2b rerun alone
+18 passed, 94 %; explain / quality 100 % / 99 % / 100 %; ruff clean; check_register ok;
+reference_calcs 155/155; web 142 passed (24 files), build ok; affected tests rerun after the
+browser fixes (12 backend, 40 web). Browser (synthetic, MTD): bar "3 issues" -> Unclassified
+fees 4 (-7,483.53), Missing COGS 1, Estimated ad spend 60; Net profit drawer CALC-051 with "-"
+(COGS missing) and inputs; Gross profit level lists the compat lines in signed order; Summary
+shows Total + 4 stores with EUR / GBP source amounts. Docker Desktop's engine stopped during the
+first run; the user restarted it.
+Not built: Summary tab / selection memory, XLSX export, Refunds / Estimated payout tiles;
+role-based hiding of lineage source rows; worked examples in the drawer; links from source rows.
+Debt: reporting/service/quality.py imports a private helper from app.platform.diagnostics.
+
+## 2026-12-16 — replica M13: channel & entity mix, targets (WP-36, WP-32)
+
+Domain calcs written here first (calcs.shares, consolidate, variance, period_end_fx,
+unrealised_profit; golden adapters GV-114, GV-120, GV-121, GV-139, GV-148 -> 5 fewer xfails),
+then three parallel agents (mix backend, targets backend, web) integrated here.
+- Migration 0023_targets (additive; creates schema profit): profit.target per spec section 3.11
+  without consolidation_group_id (no such table; consolidated = whole workspace) and without
+  mer; profit.target_lock (approved version is read-only); RLS.
+- API: GET /profit/mix (CALC-101 / 100 / 110 / 081; IC split by the view's counterparty entity,
+  the same rule add_b2b eliminates with; IC_MISMATCH flag; document numbers read through the B2B
+  services, newest 500); /targets, PUT /targets, /targets/import, /targets/copy-last-year,
+  /targets/lock, /targets/progress (CALC-107 / 045; ad spend is a budget cap; counts as
+  {"count": n} everywhere).
+- Web: pages/profit/Mix.tsx, pages/Targets.tsx, MTD tile target rule in Overview; nav entries
+  after Profit & loss; B2B invoice focus link; quality-bar chips now name their source.
+Checks: alembic upgrade / downgrade -1 / upgrade ok, one head 0023_targets; backend full run 477
+passed + 33 xfailed, coverage 95 % (mix 100 %, targets 97-100 %, calcs 96 %); ruff clean;
+check_register ok; reference_calcs 155/155; web 162 passed (26 files), build ok; component tests
+rerun after the chip fix (12). Browser (synthetic, November): India IC sale 47,200.00 (10 x
+4,000 + 18 % GST) in its row, elimination -47,200.00, consolidated 8,81,971.62; entry
+B2B/26-27/0001 India -> UK; unrealised unknown (not zero); November sales target 10,00,000 ->
+variance -1,18,028.38 (-11.8 %), off track.
+Not built: mix XLSX export, sorting, breadcrumb, remembered toggles; targets drilldown,
+salesperson scope, distribute mode, export; intercompany purchase flag on POs (needed for
+matching and CALC-110 unrealised profit).
+
+## 2026-12-16 — Shopify connection fixes and background sync worker (WP-12, CON-05)
+
+- Connect errors: a refused client-credentials token request is SHOPIFY_CREDENTIALS_REJECTED
+  with Shopify's short OAuth code (shop_not_permitted / app_not_installed /
+  application_cannot_be_found, JSON or "Oauth error <code>" text); SHOPIFY_WRITE_SCOPE_REJECTED
+  names the write scopes (the read-only rule stays). setup_shopify_credentials.py can switch a
+  pending connection between client credentials and an offline token (SWITCH / CLIENT, audited).
+- Worker (four parallel agents, integrated here): settings sync_runner / sync_interval_minutes /
+  sync_timeout_seconds; POST /sync stores params {requested_by, trigger} and, in worker mode,
+  only queues; migration 0024 (ing.claim_sync_job, ing.due_sync_connectors,
+  ing.fail_stale_sync_jobs; SECURITY DEFINER, EXECUTE to app_rw only); app/ingestion/worker.py
+  + scripts/run_sync_worker.py (--once); connections expose sync_runner, next_sync_at,
+  sync_interval_hours; jobs expose trigger; Channels cards show worker state and schedule.
+- Fixes found while integrating: record_page replaced sync_job.params (requester lost, so the
+  scheduler could never run) -> merged; run_sync uses settings.sync_timeout_seconds. The user's
+  earlier syncs failed at exactly 10 minutes: the first full sync of the UK store exceeds 600 s.
+- agentation dev dependency rendered only in development (absent from the production build).
+Checks: backend 495 passed + 33 xfailed, coverage 95 % (worker 91 %); head 0024_sync_worker;
+ingestion 85 passed; ruff clean; check_register ok; reference_calcs 155/155; web 167 passed,
+build ok. Local: .env switched to worker mode (git-ignored), local DB migrated to 0024, API and
+worker running; the worker swept one abandoned in-process job to SYNC_INTERRUPTED.
+Deployment note: the migration role must be superuser or BYPASSRLS for the definer functions.
+
+## 2026-12-16 — free-item removals are not returns (CALC-053 / 077 / 009)
+
+First real store data (UK Shopify, 1,408 orders) showed 658 refund lines that move no money on
+zero-priced order lines (free gifts, subscription placeholder SKUs; restock NO_RESTOCK): Shopify's
+record of taking a free line off an order. They inflated % refunds to 29.9 %. Owner decision
+(2026-12-16): exclude them from returned units. profit/repo/read.py FREE_ITEM_REMOVAL predicate
+(refunded amount, tax and shipping all 0 AND order line price 0) applied in refund_aggregates,
+return_lines and the refunds report; ledger rows are kept as evidence. A paid item returned with
+no money (exchange) still counts. Test api/tests/profit/test_free_item_removal.py (2).
+Checks: profit / costing / golden / reporting / moneyback 277 passed + 33 xfailed; ruff clean.
+Local result: returned units 705 -> 22, % refunds 29.9 % -> 0.93 %; sales unchanged.
+
+## 2026-12-16 — architecture plan approved; web phase 0 + API B0 guards
+
+Studied system-design-journey (frontend boilerplate + backend apps), Atomic Design ch. 2 and
+Atlassian's design-system-with-AI approach; plan in WEB_ARCHITECTURE_PLAN.md, decision in
+DECISIONS.md (Tailwind v4 dev deps approved; Redux, CSS Modules, mocks-first not adopted).
+Added web/src/test/guards/structure.test.ts (raw controls in pages, page -> page imports, fetch
+outside services/http, storage outside services/storage, layer direction, arbitrary colours,
+folder contract; count ratchet), web/docs/{conventions,components,templates,review-checklist}.md
+and a pointer in web/AGENTS.md. API: api/tests/architecture/test_layers.py + allowlist.json
+(ast; sql-outside-repo, domain-purity, api-imports, cross-context, module-size; count ratchet;
+platform/audit.py and platform/database.py are permanent SQL exceptions), templates
+docs/architecture/{context-README-template,lld-template}.md. No app code changed.
+Checks: web vitest 28 files / 171 passed, tsc -b exit 0, build ok; API architecture guard
+12 passed, ruff clean; pytest --collect-only 542 collected; check_register exit 0. Full API
+suite NOT RUN: test Postgres (55432) not running; the change touches tests/docs only.

@@ -10,6 +10,25 @@ from app.errors import AppError
 from app.ingestion.connectors.shopify import queries
 
 API_VERSION = "2026-07"
+
+
+def _oauth_error(exc: HTTPError) -> str | None:
+    """The OAuth error code from a refused token request (e.g. shop_not_permitted,
+    app_not_installed, application_cannot_be_found, invalid_client). Shopify sends it as JSON
+    `{"error": ...}` or as text "Oauth error <code>: ..."; only a short code is kept, never the
+    rest of the body."""
+    try:
+        body = exc.read(4096).decode("utf-8", "replace")
+    except Exception:  # unreadable body: no code
+        return None
+    try:
+        code = json.loads(body).get("error")
+    except (ValueError, AttributeError):
+        found = re.search(r"Oauth error ([a-z_]{1,40})", body)
+        code = found.group(1) if found else None
+    return code if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code) else None
+
+
 REQUIRED_SCOPES = {"read_orders", "read_products", "read_inventory", "read_locations"}
 DOMAIN = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com")
 
@@ -52,6 +71,18 @@ class ShopifyClient:
                     )
                 return json.loads(content)
         except HTTPError as exc:
+            if path.endswith("/oauth/access_token") and exc.code in {400, 401, 403}:
+                # The token exchange was refused: wrong client ID / secret, app not installed on
+                # this store, or the app is not in the store's organization (client credentials).
+                # Only the short standard OAuth code is surfaced, never the provider's text.
+                raise AppError(
+                    403,
+                    "SHOPIFY_CREDENTIALS_REJECTED",
+                    "Shopify refused the app credentials"
+                    + (f" ({code})" if (code := _oauth_error(exc)) else "")
+                    + ". Check the client ID and secret, that the app is installed on this "
+                    "store, and that it belongs to the store's organization.",
+                ) from None
             if exc.code in {401, 403}:
                 raise AppError(
                     403,
@@ -150,9 +181,14 @@ class ShopifyClient:
     async def probe(self):
         result = await self.query(queries.PROBE)
         scopes = {s["handle"] for s in result["currentAppInstallation"]["accessScopes"]}
-        if any(s.startswith("write_") for s in scopes):
+        writes = sorted(s for s in scopes if s.startswith("write_"))
+        if writes:  # read-only connector (safety rule): name what Shopify granted
             raise AppError(
-                403, "SHOPIFY_WRITE_SCOPE_REJECTED", "Use a dedicated app with read-only scopes."
+                403,
+                "SHOPIFY_WRITE_SCOPE_REJECTED",
+                "This app's installation on the store has write access ("
+                + ", ".join(writes[:12])
+                + "). Use a dedicated app with read-only scopes.",
             )
         if not REQUIRED_SCOPES <= scopes:
             raise AppError(

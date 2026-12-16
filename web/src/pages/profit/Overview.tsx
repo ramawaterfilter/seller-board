@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CircleHelp, Download, Search } from 'lucide-react';
+import { LineageButton } from '../../components/LineageDrawer';
 import { Dialog, EmptyState, ErrorState } from '../../components/ui';
 import { MorePopover } from '../../components/ui/MorePopover';
 import { StatusBadge } from '../../components/ui/StatusBadge';
@@ -8,6 +9,7 @@ import {
 } from '../../profitApi';
 import { PERIODS, useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
+import { progressPath, TargetRule, type ProgressItem } from '../Targets';
 import { Flags, MoneyText, multiple, percent, signedPercent } from './format';
 
 /* Business overview (SCR-120 / SCR-010 / SCR-016 / SCR-090): KPI strip, period tiles with
@@ -50,6 +52,9 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
   const tiles = useApiGet<Tiles>(live ? profitPath('tiles', filter) : null, workspace, onSessionExpired);
   const products = useApiGet<Products>(live ? profitPath('products', filter, { group_by: groupBy }) : null,
     workspace, onSessionExpired);
+  // SCR-131 target rule on the MTD tile; no rule (and no error) when no target is set.
+  const progress = useApiGet<{ items: ProgressItem[] }>(live ? progressPath(filter) : null, workspace, onSessionExpired);
+  const targetFor = (metric: string) => progress.data?.items.find(i => i.metric === metric);
 
   const rows = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -65,14 +70,14 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
   const m = summary.data?.metrics;
   const currency = summary.data?.currency ?? '';
   const periodLabel = PERIODS.find(([key]) => key === filter.period)?.[1] ?? filter.period;
-  const kpis: [string, React.ReactNode, string][] = m ? [
-    ['Sales incl. tax', <MoneyText value={m.sales} />, 'Selected dates'],
-    ['Net profit', <MoneyText value={m.net_profit} className="positive-figure" />, 'After recorded costs'],
-    ['NP margin · ex. tax', percent(m.np_margin), 'Profit / ex-tax sales'],
-    ['Orders', m.orders, `${m.units} net units`],
-    ['Blended ROAS', multiple(m.roas), 'Sales incl. tax / advertising'],
-    ['POAS', multiple(m.poas), 'Net profit / advertising'],
-    ['MER', multiple(m.mer), 'D2C only · B2B excluded'],
+  const kpis: [string, React.ReactNode, string, string][] = m ? [
+    ['Sales incl. tax', <MoneyText value={m.sales} />, 'Selected dates', 'sales'],
+    ['Net profit', <MoneyText value={m.net_profit} className="positive-figure" />, 'After recorded costs', 'net_profit'],
+    ['NP margin · ex. tax', percent(m.np_margin), 'Profit / ex-tax sales', 'np_margin'],
+    ['Orders', m.orders, `${m.units} net units`, 'orders'],
+    ['Blended ROAS', multiple(m.roas), 'Sales incl. tax / advertising', 'roas'],
+    ['POAS', multiple(m.poas), 'Net profit / advertising', 'poas'],
+    ['MER', multiple(m.mer), 'D2C only · B2B excluded', 'mer'],
   ] : [];
 
   function exportAs(kind: 'csv' | 'xlsx') {
@@ -93,10 +98,11 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
       detail="Your access, or the entity / channel / store filters, leave no store to report on." />}
 
     <section className="kpi-grid" aria-label="Key figures" aria-busy={summary.loading}>
-      {kpis.map(([label, value, hint]) => <button type="button" className="kpi-card" key={label}
-        onClick={() => m && setDetail({ label, metrics: m })}>
-        <span className="kpi-label">{label}</span><strong>{value}</strong>
-        <span className="tiny muted">{hint}</span></button>)}
+      {kpis.map(([label, value, hint, metric]) => <div className="kpi-item" key={label}>
+        <button type="button" className="kpi-card" onClick={() => m && setDetail({ label, metrics: m })}>
+          <span className="kpi-label">{label}</span><strong>{value}</strong>
+          <span className="tiny muted">{hint}</span></button>
+        <LineageButton metric={metric} label={label} /></div>)}
       {summary.loading && !m && <p role="status" className="tiny">Loading figures…</p>}
     </section>
 
@@ -115,12 +121,15 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
             <div className="metric tile-sales"><span>Sales incl. tax</span><strong><MoneyText value={t.sales} /></strong>
               <span className="tiny muted">{tile.key === 'forecast' ? 'Run rate on elapsed days'
                 : tile.sales_vs_prior ? `${signedPercent(tile.sales_vs_prior.pct)}${tile.prior ? ` vs ${tile.prior.from}–${tile.prior.to}` : ''}`
-                  : 'Comparison unavailable'}</span></div>
+                  : 'Comparison unavailable'}</span>
+              {tile.key === 'mtd' && <TargetRule item={targetFor('sales')} label="Sales" />}</div>
             {([['Orders', t.orders], ['Net units', t.units], ['Returned quantity', t.returned_units],
               ['Advertising cost', <MoneyText value={t.ad_cost} />], ['Blended ROAS', multiple(t.roas)],
               ['Gross profit', <MoneyText value={t.gross_profit} />]] as [string, React.ReactNode][]).map(([label, value]) =>
               <div className="metric metric-row" key={label}><span>{label}</span><strong>{value}</strong></div>)}
-            <div className="metric metric-row net-profit"><span>Net profit</span><strong><MoneyText value={t.net_profit} /></strong></div>
+            <div className="metric metric-row net-profit"><span>Net profit</span><strong><MoneyText value={t.net_profit} />
+              {tile.key !== 'forecast' && <LineageButton metric="net_profit" label={`Net profit · ${TILE_LABELS[tile.key]}`} period={tile.key} />}</strong></div>
+            {tile.key === 'mtd' && <TargetRule item={targetFor('net_profit')} label="Net profit" />}
             <Flags flags={t.flags} />
           </div>
           <div className="tile-actions">

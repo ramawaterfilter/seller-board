@@ -75,7 +75,7 @@ describe('Business overview (SCR-120)', () => {
     expect(candle.textContent).toContain('—');
     expect(candle.textContent).toContain('COGS missing');
     const calls = fetchMock.mock.calls.map(([url]) => String(url));
-    expect(calls.every(url => url.startsWith('/api/v1/profit/'))).toBe(true);
+    expect(calls.every(url => url.startsWith('/api/v1/profit/') || url.startsWith('/api/v1/targets/progress?'))).toBe(true); // SCR-131 MTD target rule
     expect(fetchMock.mock.calls[0][1]?.headers).toMatchObject({ 'X-Workspace-Id': 'ws-1' });
   });
 
