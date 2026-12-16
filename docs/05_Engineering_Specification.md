@@ -233,7 +233,7 @@ CREATE TABLE ws.channel (
 CREATE TABLE ws.marketplace (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   channel        TEXT NOT NULL REFERENCES ws.channel(code),   -- v0.2: FK replaces the v0.1 CHECK list
-  code           TEXT NOT NULL,       -- e.g. 'A21TJRUUN4KGV' (Amazon IN marketplace id), 'shop.myshopify.com', 'B2B-IN'
+  code           TEXT NOT NULL,       -- e.g. 'A21TJRUUN4KGV' (Amazon IN marketplace id), 'synth-in.myshopify.com', 'B2B-IN'
   country        CHAR(2) NOT NULL,    -- IN, GB, US, FR, DE
   region         TEXT NOT NULL CHECK (region IN ('NA','EU','FE','NONE')),   -- SP-API regional endpoint (S27)
   currency       CHAR(3) NOT NULL,

@@ -328,7 +328,7 @@ DUPLICATE_ROW / BATCH_EXISTS / unchanged; latest-batch tie-break created_at, id;
 ratios null). All five Medium findings FIXED 2026-12-16 too; both Low findings FIXED 2026-12-17 (owner
 decisions in DECISIONS.md). All LLD test gaps covered 2026-12-17 (two bugs found and fixed:
 B2B FOC unknown cost now null; mid-sync revoke no longer reset to connected). CON-05 contract
-cassette + api/tests/contract/scan_cassettes.py exist (scanner not in CI yet: 3 doc placeholders).
+cassette + api/tests/contract/scan_cassettes.py exist (scanner clean; not wired into CI yet).
 Cross-context table
 writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
 ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading

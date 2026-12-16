@@ -364,9 +364,5 @@ Gaps closed 2026-12-17 (`api/tests/ingestion/test_sync_queue.py` unless noted):
     cursor, and the ledger and stock for a linked store.
   - `api/tests/contract/scan_cassettes.py` with `test_scan_cassettes.py`.
 
-Still open:
-- The cassette scanner on its default targets flags three placeholder lines in existing docs.
-  It is not wired into CI or pre-commit yet. The lines:
-  - `docs/03_UI_UX_Atlas.md:2050`, a subdomain of `example.test`;
-  - `docs/05_Engineering_Specification.md:236` and `docs/runbooks/local-shopify.md:136`,
-    placeholder `*.myshopify.com` domains.
+The scanner runs clean on its default targets: the three doc placeholders it flagged were
+reworded to allow-listed values on 2026-12-17. It is not wired into CI or pre-commit yet.

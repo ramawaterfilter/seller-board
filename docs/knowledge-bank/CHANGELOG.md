@@ -1430,3 +1430,8 @@ Docs:
   - the cost import code gaps;
   - the scanner flags three doc placeholders;
   - Today / MTD need a clock seam to be tested.
+- Follow-up the same day: three doc placeholders reworded to allow-listed values, so
+  `scan_cassettes.py` runs clean on its default targets:
+  - `supplier-alpha@example.test` in the UI atlas;
+  - `synth-in.myshopify.com` in spec §2;
+  - `synth-store.myshopify.com` in the local Shopify runbook.

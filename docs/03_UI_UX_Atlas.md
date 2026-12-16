@@ -2047,7 +2047,7 @@ How v0.2 maps the two products into one application: the .com (Amazon) and .io (
 
 **Role / plan / market:** ops.
 
-**Prerequisites & synthetic fixture:** FIX-INV-001 suppliers 'Supplier Alpha (synthetic)' USD, 'Supplier Beta (synthetic)' INR with contact 'contact@supplier-alpha.example.test'.
+**Prerequisites & synthetic fixture:** FIX-INV-001 suppliers 'Supplier Alpha (synthetic)' USD, 'Supplier Beta (synthetic)' INR with contact 'supplier-alpha@example.test'.
 
 **Default filters:** [1] Active = true.
 
