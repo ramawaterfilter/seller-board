@@ -306,10 +306,13 @@ wp-03/architecture-phase-1 (pushed). Web phases 0-6 DONE: every screen (52 + Log
 picker) in pages/<group>/<Screen>/, built only from components/{atoms,molecules,organisms,
 templates}; services boundary (services/http only fetch, services/storage only storage); shell is
 templates/AppShell; legacy components/ui, src/shell and design/app.css deleted; Tailwind Preflight +
-design/base.css. Architecture guard allow-list EMPTY. API: B0, B1, B2 done (costing: thin routers
-api/{products,fees,expenses,fulfilment,order_rules,costs}.py + schemas.py, services per use case, all
-70 SQL statements in costing/repo, costing/README.md; no costing allow-list entries). Next: API B3
-(inventory, reporting, workspace settings, moneyback, b2b, ingestion, alerts, customers), B4 LLDs; per-route lazy loading
+design/base.css. Architecture guard allow-list EMPTY. API: B0-B3 DONE: every context has thin
+routers (api/<resource>.py + api/schemas.py), services per use case, ALL SQL in <context>/repo (only
+platform/audit.py and platform/database.py are permanent exceptions), a README per context, an
+ingestion connector registry; the API architecture allow-list is EMPTY (same as the web guard).
+Next: B4 (per-flow LLDs: sync job, cost import, profit book build, B2B post); cross-context table
+writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
+ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading
 (App.tsx -> Router); owner decisions on sign-in copy, eyebrows, period tile colours.
 Follow-ups: forms default currency to INR (pre-existing); refunds report shows Shopify order GIDs
 (pre-existing); '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save

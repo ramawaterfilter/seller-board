@@ -1277,3 +1277,22 @@ leftover: repo/stores.py and repo/fees.py still write ws.store and ledger.fee_ta
 Checks: OpenAPI byte-identical (agent and re-generated independently); full suite 509 passed /
 33 xfailed before and after; architecture guard 12 passed with every costing entry removed; ruff clean;
 check_register exit 0.
+
+## 2026-12-16 — API B3: all remaining contexts split (six parallel agents, worktrees)
+
+Six agents, each in its own git worktree (.tmp/wt/b3-*, shared venv via UV_PROJECT_ENVIRONMENT) with
+its own throwaway Postgres 16 (55441-55446) and Redis db index, split b2b + tax, workspace + platform,
+ingestion (+ connector registry service/registry.py), reporting + alerts, inventory + customers, and
+ledger + moneyback + profit (profit/service/report.py 803 -> 231 lines: book, fulfilment, cells, fx,
+periods; report.py re-exports old names) into thin routers, schemas.py, services and repo modules;
+every SQL statement moved verbatim (agents AST-compared all text() literals); READMEs per context;
+clashing OpenAPI schema names pinned. Branches merged with no conflicts; caps lowered by a lower-only
+script: the API architecture allow-list is now EMPTY.
+Checks on the merged code: OpenAPI byte-identical to the pre-B3 dump; architecture guard 12 passed;
+ruff check clean (8 pre-existing unformatted files untouched by B3: alembic env/0001/0002 and five
+old tests); check_register exit 0; reference_calcs 155/155; golden 111 passed / 33 xfailed per agent;
+worker import ok; full suite on the merged code 509 passed, 33 xfailed (exit 0).
+Known leftovers (pre-existing cross-context writes, now visible in repo modules): costing/repo/stores.py
+(ws.store), costing/repo/fees.py (ledger.fee_taxonomy), ingestion/repo/normalize.py (cost.*,
+inv.stock_snapshot), ingestion/repo/courier.py (ledger.fulfilment_tracking); profit/repo/read.py 541
+lines (tests import it by name).
