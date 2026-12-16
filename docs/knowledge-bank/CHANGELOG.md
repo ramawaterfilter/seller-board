@@ -1326,3 +1326,26 @@ does not scan docs/lld/), no omitted / retired scope, no PII or secret patterns,
 path::function references resolve. docs/lld/README.md indexes them and lists the findings; the
 cost-import same-date duplicate was confirmed in code (manual entry has _ensure_unique, import does
 not; non-unique index; COGS lookup ORDER BY receipt_date DESC LIMIT 1 without tie-break).
+
+## 2026-12-16 — fix the two High LLD findings
+
+- Cost import (WP-09):
+  - `run_import` now enforces one live batch per product and date, as manual entry does.
+  - A repeat inside the file is rejected as DUPLICATE_ROW.
+  - An existing batch with a different cost is rejected as BATCH_EXISTS ("edit it on COGS
+    batches or use a new date").
+  - An existing batch with the same cost is skipped and counted as `unchanged`.
+  - Commit inserts only new batches.
+  - New repo reader: `costing.repo.imports.batches_on`.
+  - Every "latest batch on or before a date" lookup now breaks ties deterministically by
+    `created_at DESC, id DESC`, so the most recently entered batch wins. That is 11 queries
+    across b2b, profit, costing, inventory and moneyback.
+  - Web: the import result shows the unchanged count.
+- FX_MISSING (WP-34): money ratios are now null when the FX rate is missing, instead of being
+  computed from placeholder-zero sums.
+  - New helper `views.fx_ratio`, used by `metrics_out` and the lineage drawer.
+  - Unit ratios such as `pct_refunds` are kept.
+  - Tile `sales_vs_prior` delta and pct are null when either side lacks FX (`views.sales_change`).
+- Tests:
+  - Costing: same-date import cases, and latest-entered batch wins.
+  - Profit: FX-missing ratios in metrics and in the drawer; tile change unit test.

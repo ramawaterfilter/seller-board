@@ -13,12 +13,26 @@ Refresh a document when its flow changes, and update its "Last verified against 
 | Profit book build (scope, cells, FX, P&L lines, lineage) | [profit-book-build.md](profit-book-build.md) |
 | B2B document post (maker / checker, numbering, GST, immutability) | [b2b-post.md](b2b-post.md) |
 
-## Findings while writing them (not fixed yet)
+## Findings while writing them
+
+Fixed 2026-12-16:
+
+- **High, fixed:** CSV cost import now checks same SKU + same date.
+  - A repeat inside the file is rejected as `DUPLICATE_ROW`.
+  - An existing batch with the same cost is skipped and counted as `unchanged`.
+  - An existing batch with a different cost is rejected as `BATCH_EXISTS`.
+  - Every latest-batch lookup now breaks ties by `created_at DESC, id DESC`.
+  - Code: `costing/service/costs.py::run_import`, `costing/repo/imports.py::batches_on`.
+- **High, fixed:** on FX_MISSING, money ratios are now null instead of being computed from
+  placeholder-zero sums.
+  - Covers `metrics_out`, the lineage `drawer` and tile `sales_vs_prior`.
+  - Unit ratios such as `pct_refunds` are kept.
+  - Code: `profit/service/views.py::fx_ratio`, `sales_change`.
+
+Still open:
 
 | Priority | Finding | Where |
 |---|---|---|
-| High | CSV cost import skips the same-SKU same-date check that manual entry has (`_ensure_unique`); the DB index is not unique and the profit COGS lookup takes `receipt_date DESC LIMIT 1` with no tie-break, so duplicate dates give an arbitrary unit cost | `costing/service/costs.py::run_import`, `profit/repo/read.py` |
-| High | On FX_MISSING some ratios are computed from placeholder-0 sums instead of null (`metrics_out`, lineage `drawer`, tile `sales_vs_prior.pct`) | `profit/service/*`, money rule "missing -> null" |
 | Medium | Expense allocation gives a store zero weight when its FX rate is missing (silent) | `profit/service/book.py::add_expenses` |
 | Medium | Lineage `sources` counts free-item removals as refunds (the free-item predicate is not applied there) | `profit/repo/lineage.py` |
 | Medium | Job finish has no state guard and can overwrite a job already swept as SYNC_INTERRUPTED; a "Sync now" vs scheduler race returns 500 instead of 409 | `ingestion/repo/sync_jobs.py`, `ingestion/service/connections.py` |

@@ -108,7 +108,7 @@ def unit_costs(conn, workspace: UUID, as_of: date) -> list[dict]:
         """SELECT DISTINCT ON (variant_id, store_id) variant_id, store_id, unit_cost, currency
            FROM cost.cost_batch WHERE workspace_id = :ws AND deleted_at IS NULL
              AND receipt_date <= :d
-           ORDER BY variant_id, store_id, receipt_date DESC""",
+           ORDER BY variant_id, store_id, receipt_date DESC, created_at DESC, id DESC""",
         ws=workspace,
         d=as_of,
     )

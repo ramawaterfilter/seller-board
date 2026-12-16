@@ -267,8 +267,9 @@ def run_import(
             422, "IMPORT_COLUMNS", "Columns must include sku, receipt_date, unit_cost and currency."
         )
     ids = _variants(conn, workspace)
-    errors, good = [], []
+    errors, good, read = [], [], 0
     for n, raw in enumerate(reader, start=2):
+        read += 1
         if n > 5001:
             raise AppError(422, "IMPORT_TOO_LARGE", "At most 5,000 rows per file.")
         row = {k: (raw.get(k) or "").strip() for k in COLUMNS}
@@ -308,12 +309,47 @@ def run_import(
             bad("currency", "INVALID_CURRENCY", "Use a 3-letter code such as INR.")
         if found and len(found) == 1 and day and cost is not None:
             good.append(
-                (next(iter(found)), day, cost, row["currency"], row["comment"][:200] or None)
+                (n, next(iter(found)), day, cost, row["currency"], row["comment"][:200] or None)
             )
+    # One batch per product and start date (same rule as manual entry, BATCH_EXISTS): a repeated
+    # row in the file is an error; an existing batch with the same cost is an unchanged re-send
+    # (recurring feeds resend old rows) and is skipped; a different cost on that date is an error.
+    existing = import_repo.batches_on(conn, workspace, {g[1] for g in good})
+    fresh, unchanged, first_row = [], 0, {}
+    for n, variant, day, cost, cur, comment in good:
+        key = (variant, day)
+        if key in first_row:
+            errors.append(
+                {
+                    "row": n,
+                    "field": "receipt_date",
+                    "code": "DUPLICATE_ROW",
+                    "message": f"Row {first_row[key]} already sets this product's cost on this date.",
+                }
+            )
+            continue
+        first_row[key] = n
+        if key in existing:
+            if existing[key] == (cost, cur):
+                unchanged += 1
+                continue
+            errors.append(
+                {
+                    "row": n,
+                    "field": "receipt_date",
+                    "code": "BATCH_EXISTS",
+                    "message": "A cost batch already starts on this date with a different cost."
+                    " Edit it on COGS batches or use a new date.",
+                }
+            )
+            continue
+        fresh.append((variant, day, cost, cur, comment))
+    errors.sort(key=lambda e: e["row"])
     sha = hashlib.sha256(content.encode()).hexdigest()
     result = {
-        "rows": len(good) + len({e["row"] for e in errors}),
-        "valid_rows": len(good),
+        "rows": read,
+        "valid_rows": len(fresh) + unchanged,
+        "unchanged": unchanged,
         "errors": errors[:200],
     }
     if mode == "validate_only":
@@ -324,7 +360,7 @@ def run_import(
     if done is not None:
         return result | {"batches": done, "already_applied": True}
     variants = set()
-    for variant, day, cost, cur, comment in good:
+    for variant, day, cost, cur, comment in fresh:
         import_repo.insert_batch(
             conn,
             {
@@ -349,11 +385,11 @@ def run_import(
             "n": file_name[:200],
             "s": sha,
             "r": result["rows"],
-            "b": len(good),
+            "b": len(fresh),
             "u": user_id,
         },
     )
-    return result | {"batches": len(good), "already_applied": False}
+    return result | {"batches": len(fresh), "already_applied": False}
 
 
 def import_history(conn, workspace) -> list[dict]:

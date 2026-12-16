@@ -29,7 +29,7 @@ def b2b_aggregates(
             SELECT b.unit_cost FROM cost.cost_batch b
             WHERE b.workspace_id = f.workspace_id AND b.variant_id = f.variant_id AND b.currency = 'INR'
               AND (b.store_id IS NULL OR b.store_id = f.store_id) AND b.deleted_at IS NULL AND b.receipt_date <= f.day
-            ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON f.variant_id IS NOT NULL
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON f.variant_id IS NOT NULL
         WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND f.day BETWEEN :from AND :to
           AND NOT (CAST(:elim AS boolean) AND f.counterparty_legal_entity_id IS NOT NULL)
         GROUP BY f.store_id, f.day, f.variant_id, f.doc_kind, f.foc, 6"""),

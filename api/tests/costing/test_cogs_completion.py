@@ -312,6 +312,104 @@ def test_cost_import_validate_commit_and_export(env):
     assert call(env, "GET", "/cost-import").json()["items"][0]["file_name"] == "good.csv"
 
 
+@pytest.mark.req("REQ-026")
+def test_cost_import_keeps_one_batch_per_product_and_date(env):
+    """Same rule as manual entry (BATCH_EXISTS): re-sends with the same cost are skipped as
+    unchanged, a different cost on an existing date or a repeated row is refused (LLD finding)."""
+    head = "sku,receipt_date,unit_cost,currency,comment\n"
+    base = head + "SKU-CARBON-4,2027-01-05,120.5,INR,SYNTH base\n"
+    first = call(
+        env,
+        "POST",
+        "/cost-import",
+        json={"mode": "commit", "file_name": "base.csv", "content": base},
+    ).json()
+    assert first["batches"] == 1
+    clash = head + (
+        "SKU-CARBON-4,2027-01-05,120.5000,INR,SYNTH resend\n"  # unchanged: same cost, same date
+        "SKU-CARBON-4,2027-01-06,1,INR,\n"
+        "SKU-CARBON-4,2027-01-06,2,INR,\n"  # repeated in the file
+    )
+    out = call(
+        env,
+        "POST",
+        "/cost-import",
+        json={"mode": "validate_only", "file_name": "clash.csv", "content": clash},
+    ).json()
+    assert [(e["row"], e["code"]) for e in out["errors"]] == [(4, "DUPLICATE_ROW")]
+    assert out["unchanged"] == 1 and out["rows"] == 3
+    other = head + "SKU-CARBON-4,2027-01-05,130,INR,\n"  # different cost on an existing date
+    out = call(
+        env,
+        "POST",
+        "/cost-import",
+        json={"mode": "validate_only", "file_name": "other.csv", "content": other},
+    ).json()
+    assert [(e["row"], e["code"]) for e in out["errors"]] == [(2, "BATCH_EXISTS")]
+    r = call(
+        env,
+        "POST",
+        "/cost-import",
+        json={"mode": "commit", "file_name": "clash.csv", "content": clash},
+    )
+    assert r.status_code == 422 and code(r) == "IMPORT_HAS_ERRORS"
+    clean = (
+        head + "SKU-CARBON-4,2027-01-05,120.5,INR,SYNTH resend\nSKU-CARBON-4,2027-01-07,125,INR,\n"
+    )
+    ok = call(
+        env,
+        "POST",
+        "/cost-import",
+        json={"mode": "commit", "file_name": "clean.csv", "content": clean},
+    ).json()
+    assert ok["batches"] == 1 and ok["unchanged"] == 1 and ok["valid_rows"] == 2
+    with env["engine"].connect() as conn:
+        dates = conn.execute(
+            text(
+                "SELECT receipt_date, count(*) FROM cost.cost_batch WHERE variant_id = :v"
+                " AND receipt_date >= '2027-01-01' AND deleted_at IS NULL GROUP BY 1"
+            ),
+            {"v": env["variants"]["SKU-CARBON-4"]},
+        ).all()
+    assert {d.isoformat(): n for d, n in dates} == {"2027-01-05": 1, "2027-01-07": 1}
+
+
+def test_existing_same_date_batches_resolve_to_the_latest_entered(env):
+    """Duplicates already in the table (from before the import check) are resolved the same way
+    everywhere: latest start date, then most recently entered (created_at, id)."""
+    today = call(env, "GET", "/products").json()["as_of"]
+    variant = env["variants"]["SKU-CARBON-4"]
+    with env["engine"].begin() as conn:
+        for cost, at in (
+            ("90.0000", "2026-01-01T00:00:00+00:00"),
+            ("95.0000", "2026-01-02T00:00:00+00:00"),
+        ):
+            conn.execute(
+                text(
+                    "INSERT INTO cost.cost_batch (workspace_id, variant_id, method, receipt_date,"
+                    " unit_cost, currency, source, created_at) VALUES (:ws, :v, 'period', :d, :c,"
+                    " 'INR', 'import', :at)"
+                ),
+                {"ws": env["ws"], "v": variant, "d": today, "c": cost, "at": at},
+            )
+    try:
+        item = next(
+            i
+            for i in call(env, "GET", "/products").json()["items"]
+            if i["variant_id"] == str(variant)
+        )
+        assert item["current_unit_cost"] == {"amount": "95.0000", "currency": "INR"}
+    finally:
+        with env["engine"].begin() as conn:
+            conn.execute(
+                text(
+                    "DELETE FROM cost.cost_batch WHERE variant_id = :v AND receipt_date = :d"
+                    " AND unit_cost IN (90, 95)"
+                ),
+                {"v": variant, "d": today},
+            )
+
+
 @pytest.mark.req("REQ-027")
 def test_feed_url_guard_and_run(env, monkeypatch):
     with pytest.raises(AppError) as err:

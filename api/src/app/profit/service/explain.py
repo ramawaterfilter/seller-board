@@ -10,11 +10,11 @@ b2b.v_posted_sales_fact. Only external order references are returned, never buye
 from decimal import Decimal
 
 from app.platform.help import calculation
-from app.platform.http.report_query import Filters, money, ratio
+from app.platform.http.report_query import Filters, money
 from app.profit.domain import pnl
 from app.profit.repo.lineage import sources as sources  # the drawer's source counts
 from app.profit.service import report
-from app.profit.service.views import context_of, envelope, period_range
+from app.profit.service.views import context_of, envelope, fx_ratio, period_range
 
 STACK = (
     "sales",
@@ -245,7 +245,7 @@ def drawer(conn, workspace, user, f: Filters, metric: str, basis: str) -> dict:
         "basis": basis,
         "kind": shape,
         "value": money(value, currency, scope) if shape == "money" else None,
-        "ratio": ratio(value) if shape == "ratio" else None,
+        "ratio": fx_ratio(metric, value, scope) if shape == "ratio" else None,
         "count": value if shape == "count" else None,
         "currency": currency,
         "from": start,

@@ -26,7 +26,7 @@ const HISTORY: DataColumn<AppliedFile>[] = [
 
 function summary(r: ImportResult) {
   if (r.already_applied) return 'This file was applied earlier';
-  return `${r.valid_rows} valid rows · ${r.errors.length} problems${r.batches != null ? ` · ${r.batches} batches added` : ''}`;
+  return `${r.valid_rows} valid rows · ${r.errors.length} problems${r.unchanged ? ` · ${r.unchanged} unchanged (same cost already on that date)` : ''}${r.batches != null ? ` · ${r.batches} batches added` : ''}`;
 }
 
 export function CostImport(p: CostImportProps) {

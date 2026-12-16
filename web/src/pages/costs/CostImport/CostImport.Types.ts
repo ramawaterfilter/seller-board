@@ -1,6 +1,7 @@
 export interface CostImportProps { workspace: string; csrf: string; preview: boolean; readOnly: boolean; onSessionExpired: () => void }
 
-export interface ImportResult { rows: number; valid_rows: number; errors: ImportProblem[]; batches?: number; already_applied?: boolean }
+/** `unchanged`: rows matching an existing batch with the same cost and date (skipped re-sends). */
+export interface ImportResult { rows: number; valid_rows: number; unchanged?: number; errors: ImportProblem[]; batches?: number; already_applied?: boolean }
 export interface ImportProblem { row: number; field: string; message: string }
 export interface Feed { id: string; name: string; url: string; active: boolean; last_run_at: string | null; last_status: string | null;
   last_rows: number | null; revision: number }

@@ -21,7 +21,7 @@ async def list_with_cogs(session, workspace, today):
               SELECT b.unit_cost, b.currency, b.receipt_date FROM cost.cost_batch b
               WHERE b.variant_id = v.id AND b.deleted_at IS NULL AND b.store_id IS NULL
                 AND b.receipt_date <= :today
-              ORDER BY b.receipt_date DESC LIMIT 1) cb ON true
+              ORDER BY b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON true
             LEFT JOIN LATERAL (
               SELECT sum(l.qty_ordered) AS units_sold,
                      sum(l.qty_ordered) FILTER (WHERE NOT EXISTS (

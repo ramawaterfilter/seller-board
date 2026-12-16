@@ -22,7 +22,7 @@ def facts(conn, workspace, start, end):
         LEFT JOIN LATERAL (SELECT b.unit_cost FROM cost.cost_batch b
             WHERE b.workspace_id = i.workspace_id AND b.variant_id = l.variant_id AND b.currency = 'INR'
               AND (b.store_id IS NULL OR b.store_id = i.store_id) AND b.deleted_at IS NULL AND b.receipt_date <= i.doc_date
-            ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON true
         WHERE i.workspace_id = :ws AND i.status IN ('posted','cancelled') AND i.doc_date BETWEEN :from AND :to"""),
             params,
         )
@@ -51,7 +51,7 @@ def facts(conn, workspace, start, end):
                  JOIN b2b.invoice_line il ON il.id = cl.linked_invoice_line_id
                  LEFT JOIN LATERAL (SELECT b.unit_cost FROM cost.cost_batch b WHERE b.workspace_id = n.workspace_id
                    AND b.variant_id = cl.variant_id AND b.currency = 'INR' AND b.deleted_at IS NULL AND b.receipt_date <= i.doc_date
-                   ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
+                   ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON true
                  WHERE cl.credit_note_id = n.id AND cl.return_condition = 'SELLABLE'), 0) AS returned_cost
         FROM b2b.credit_note n JOIN b2b.invoice i ON i.id = n.linked_invoice_id JOIN b2b.customer c ON c.id = n.customer_id
         LEFT JOIN b2b.salesperson sp ON sp.id = i.salesperson_id LEFT JOIN b2b.territory t ON t.id = i.territory_id

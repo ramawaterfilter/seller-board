@@ -20,7 +20,8 @@ def unit_costs(conn, workspace, today: date) -> list:
     return conn.execute(
         text("""SELECT DISTINCT ON (variant_id) variant_id, unit_cost, currency FROM cost.cost_batch
                 WHERE workspace_id = :ws AND deleted_at IS NULL AND receipt_date <= :d
-                ORDER BY variant_id, (store_id IS NOT NULL), receipt_date DESC"""),
+                ORDER BY variant_id, (store_id IS NOT NULL), receipt_date DESC, created_at DESC,
+                         id DESC"""),
         {"ws": workspace, "d": today},
     ).all()
 

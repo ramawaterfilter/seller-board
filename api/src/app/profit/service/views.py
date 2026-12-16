@@ -17,6 +17,25 @@ from app.profit.service.projections import data_as_of
 
 MONEY = ("sales", "net_sales", "ad_cost", "expenses", "cogs", "gross_profit", "net_profit")
 RATIOS = ("np_margin", "gp_margin", "roi", "roas", "poas", "mer", "tacos", "aov", "pct_refunds")
+UNIT_RATIOS = {"pct_refunds"}  # counts only: an FX gap does not touch them
+
+
+def fx_ratio(name: str, value: Decimal | None, flags) -> str | None:
+    """A money-based ratio is unknown when a rate is missing: the converted sums behind it hold
+    placeholder zeros, so it is null like the money itself (CALC-026; never a partial ratio)."""
+    if "FX_MISSING" in flags and name not in UNIT_RATIOS:
+        return None
+    return ratio(value)
+
+
+def sales_change(now: pnl.Components, before: pnl.Components, currency: str, flags) -> dict:
+    """CALC-108 tile change on Sales. Unknown when either side needed a missing rate (like trends'
+    compared()): placeholder-zero sums never become a change figure."""
+    current, prior = pnl.sales(now), pnl.sales(before)
+    if "FX_MISSING" in flags or "FX_MISSING" in before.flags:
+        current = prior = None
+    delta, pct = calcs.change(current, prior)
+    return {"delta": money(delta, currency, flags), "pct": ratio(pct)}
 
 
 def metrics_out(components: pnl.Components, currency: str, scale=None) -> dict:
@@ -30,7 +49,7 @@ def metrics_out(components: pnl.Components, currency: str, scale=None) -> dict:
             m[key] = int(calcs.run_rate(Decimal(m[key]), elapsed, days).quantize(Decimal(1)))
         flags = sorted({*flags, "ESTIMATE"})
     out = {key: money(m[key], currency, flags) for key in MONEY}
-    out.update({key: ratio(m[key]) for key in RATIOS})
+    out.update({key: fx_ratio(key, m[key], flags) for key in RATIOS})
     out.update(
         {
             "orders": m["orders"],
@@ -91,13 +110,9 @@ def tiles(conn, workspace, user, f: Filters) -> dict:
             "metrics": metrics_out(tile["components"], currency, tile.get("scale")),
         }
         if tile["prior_components"] is not None:
-            current = pnl.sales(tile["components"])
-            prior = pnl.sales(tile["prior_components"])
-            delta, pct = calcs.change(current, prior)  # CALC-108 on Sales
-            out["sales_vs_prior"] = {
-                "delta": money(delta, currency, out["metrics"]["flags"]),
-                "pct": ratio(pct),
-            }
+            out["sales_vs_prior"] = sales_change(
+                tile["components"], tile["prior_components"], currency, out["metrics"]["flags"]
+            )
         body["tiles"].append(out)
     return body
 

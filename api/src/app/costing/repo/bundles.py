@@ -8,7 +8,7 @@ from sqlalchemy import text
 def cost_at(conn, workspace, variant, day):
     return conn.execute(
         text("""SELECT unit_cost, currency FROM cost.cost_batch WHERE workspace_id = :ws AND variant_id = :v
-                AND store_id IS NULL AND deleted_at IS NULL AND receipt_date <= :d ORDER BY receipt_date DESC LIMIT 1"""),
+                AND store_id IS NULL AND deleted_at IS NULL AND receipt_date <= :d ORDER BY receipt_date DESC, created_at DESC, id DESC LIMIT 1"""),
         {"ws": workspace, "v": variant, "d": day},
     ).first()
 

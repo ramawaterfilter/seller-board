@@ -11,7 +11,7 @@ def export_rows(conn, workspace):
         SELECT v.variant_sku, p.title, b.receipt_date, b.unit_cost, b.currency
         FROM cost.product_variant v JOIN cost.product p ON p.id = v.product_id
         LEFT JOIN LATERAL (SELECT receipt_date, unit_cost, currency FROM cost.cost_batch WHERE variant_id = v.id
-          AND store_id IS NULL AND deleted_at IS NULL ORDER BY receipt_date DESC LIMIT 1) b ON true
+          AND store_id IS NULL AND deleted_at IS NULL ORDER BY receipt_date DESC, created_at DESC, id DESC LIMIT 1) b ON true
         WHERE v.workspace_id = :ws AND v.deleted_at IS NULL ORDER BY v.variant_sku"""),
         {"ws": workspace},
     ).all()
@@ -32,6 +32,20 @@ def applied_batches(conn, workspace, sha: str):
         text("SELECT batches FROM cost.import_batch WHERE workspace_id = :ws AND file_sha256 = :s"),
         {"ws": workspace, "s": sha},
     ).scalar_one_or_none()
+
+
+def batches_on(conn, workspace, variant_ids) -> dict:
+    """Live all-store batches of these variants: {(variant_id, receipt_date): (unit_cost, currency)}.
+    Manual entry refuses a second batch on the same date (BATCH_EXISTS); the import checks too."""
+    if not variant_ids:
+        return {}
+    rows = conn.execute(
+        text("""SELECT variant_id, receipt_date, unit_cost, currency FROM cost.cost_batch
+                WHERE workspace_id = :ws AND variant_id = ANY(:vs) AND store_id IS NULL
+                  AND deleted_at IS NULL"""),
+        {"ws": workspace, "vs": list(variant_ids)},
+    ).all()
+    return {(r.variant_id, r.receipt_date): (r.unit_cost, r.currency) for r in rows}
 
 
 def insert_batch(conn, params: dict) -> None:

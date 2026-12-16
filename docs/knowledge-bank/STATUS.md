@@ -311,7 +311,9 @@ routers (api/<resource>.py + api/schemas.py), services per use case, ALL SQL in 
 platform/audit.py and platform/database.py are permanent exceptions), a README per context, an
 ingestion connector registry; the API architecture allow-list is EMPTY (same as the web guard).
 B4 DONE: docs/lld/{shopify-sync-job,cost-import,profit-book-build,b2b-post}.md + findings table in
-docs/lld/README.md (fix next: cost import same-date duplicates, FX_MISSING ratios from zero sums).
+docs/lld/README.md. Both High findings FIXED 2026-12-16 (cost import one batch per product and date:
+DUPLICATE_ROW / BATCH_EXISTS / unchanged; latest-batch tie-break created_at, id; FX_MISSING money
+ratios null). Medium findings in docs/lld/README.md are next.
 Cross-context table
 writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
 ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading
