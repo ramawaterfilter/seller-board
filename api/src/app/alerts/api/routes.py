@@ -14,9 +14,9 @@ from app.alerts.domain import engine
 from app.alerts.service import checks
 from app.errors import AppError
 from app.platform.audit import append_audit
-from app.profit.api.routes import Filters  # shared report filter parameters
+from app.platform.http.deps import database, require_permission, selected_workspace
+from app.platform.http.report_query import Filters
 from app.profit.service import report
-from app.workspace.api.deps import database, require_permission, selected_workspace
 
 router = APIRouter(tags=["alerts"])
 READ = require_permission("profit.read", product="*", market="*")

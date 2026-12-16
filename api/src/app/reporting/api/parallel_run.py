@@ -12,8 +12,8 @@ from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.platform.audit import append_audit
+from app.platform.http.deps import database, require_permission, selected_workspace
 from app.reporting.service import parallel_run as svc
-from app.workspace.api.deps import database, require_permission, selected_workspace
 
 router = APIRouter(tags=["parallel run"])
 READ = require_permission("profit.read", product="*", market="*")

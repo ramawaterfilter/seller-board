@@ -7,8 +7,8 @@ from typing import Literal
 
 from app.errors import AppError
 from app.platform.audit import append_audit
+from app.platform.http.deps import database, require_permission, selected_workspace
 from app.profit.service import targets as svc
-from app.workspace.api.deps import database, require_permission, selected_workspace
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field

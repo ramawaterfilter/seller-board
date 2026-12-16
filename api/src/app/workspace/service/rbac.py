@@ -1,5 +1,8 @@
 from uuid import UUID
 
+# Lookups behind the shared HTTP guards (app.platform.http.deps); SQL lives in repo/.
+from app.workspace.repo.access import demo_mode as demo_mode
+from app.workspace.repo.access import is_member as is_member
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 

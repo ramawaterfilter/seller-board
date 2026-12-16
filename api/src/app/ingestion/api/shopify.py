@@ -14,7 +14,7 @@ from app.ingestion.service.shopify import (
     update_config,
 )
 from app.platform.audit import append_audit
-from app.workspace.api.deps import csrf_protected, current_user, database, selected_workspace
+from app.platform.http.deps import csrf_protected, current_user, database, selected_workspace
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import bindparam, text

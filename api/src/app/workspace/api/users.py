@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from app.workspace.api.deps import (
+from app.platform.http.deps import (
     check_origin,
     current_user,
     database,

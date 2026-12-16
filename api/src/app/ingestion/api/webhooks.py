@@ -16,7 +16,7 @@ from uuid import UUID
 from app.errors import AppError
 from app.ingestion.service import credentials
 from app.platform.audit import append_audit
-from app.workspace.api.deps import database
+from app.platform.http.deps import database
 from fastapi import APIRouter, Request
 from sqlalchemy import text
 

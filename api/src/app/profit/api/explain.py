@@ -6,10 +6,11 @@ Same filters, scope and money wire format as /profit/pnl; read-only.
 from typing import Annotated, Literal
 
 from app.errors import AppError
-from app.profit.api.routes import Filters, _context, _envelope, _range, _run, money, ratio
+from app.platform.http.deps import current_user, selected_workspace
+from app.platform.http.report_query import Filters, money, ratio
+from app.profit.api.routes import _context, _envelope, _range, _run
 from app.profit.domain import pnl
 from app.profit.service import explain, report
-from app.workspace.api.deps import current_user, selected_workspace
 from fastapi import APIRouter, Depends, Request
 
 router = APIRouter(tags=["lineage"])

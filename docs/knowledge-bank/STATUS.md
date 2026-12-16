@@ -301,14 +301,18 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 
 ## Next concrete task
 
-Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16): web phase 0 and API
-B0 are done on wp-03/architecture-guards (guards in report mode with shrinking allow-lists,
-web/docs rulebook, docs/architecture templates). Next: web phase 1 (Tailwind v4 without
-Preflight, @theme token mapping, utils/cx, /dev/components) and API B1 (workspace/api/deps.py
--> platform/http with a re-export shim; remove router-to-router imports), in parallel.
-Guard baselines: web 56 file entries (raw page controls, 23 cross-page imports, 2 fetch,
-4 storage); API sql-outside-repo 493 calls / 47 files, cross-context 68, api-imports 8,
-module-size 11 files.
+Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16). Done: web phase 0 +
+API B0 (guards, rulebooks; branch wp-03/architecture-guards, pushed), web phase 1 (Tailwind v4
+on tokens without Preflight, legacy app.css in a lower layer, /dev/components catalogue,
+unslop-derived web/docs/visual-quality.md + visual-slop guard rule) and API B1 (shared HTTP deps
+in app/platform/http with a workspace/api/deps.py shim; report filters/money wire helpers in
+platform/http/report_query.py; records run_read/run_write in platform/http/records.py; no
+router-to-router imports) on wp-03/architecture-phase-1. Next: web phase 2 (atoms + molecules
+in layer folders with Tailwind, polish-mode rules) and API B2 (split costing/api/routes.py,
+SQL -> costing/repo/). Owner decisions open: uppercase eyebrow labels, "Welcome back"
+headline, colour-coded period tiles (mockup vs visual-quality rules).
+Guard baselines now: API sql-outside-repo 491 calls / 46 files, api-imports 3 (ingestion
+connectors, B3), cross-context 0, module-size 11 files.
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
 M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the

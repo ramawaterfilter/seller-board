@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from app.costing.service.costs import refresh_bundles_for
 from app.errors import AppError
 from app.platform.audit import append_audit
-from app.workspace.api.deps import database, require_permission, selected_workspace
+from app.platform.http.deps import database, require_permission, selected_workspace
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text

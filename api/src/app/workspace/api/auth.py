@@ -3,7 +3,7 @@ from uuid import UUID
 
 from app.errors import AppError
 from app.platform.audit import append_audit
-from app.workspace.api.deps import (
+from app.platform.http.deps import (
     COOKIE_NAME,
     auth_service,
     check_origin,

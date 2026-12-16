@@ -233,3 +233,8 @@ def reconciliation(conn, workspace, warehouses: list[dict], start: date, end: da
             }
         )
     return out
+
+
+# Read-only projections for the router (B1: routers never import repo/).
+warehouses = read.warehouses
+snapshots = read.snapshots

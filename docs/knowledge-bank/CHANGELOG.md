@@ -1183,3 +1183,23 @@ docs/architecture/{context-README-template,lld-template}.md. No app code changed
 Checks: web vitest 28 files / 171 passed, tsc -b exit 0, build ok; API architecture guard
 12 passed, ruff clean; pytest --collect-only 542 collected; check_register exit 0. Full API
 suite NOT RUN: test Postgres (55432) not running; the change touches tests/docs only.
+
+## 2026-12-16 — web phase 1 (Tailwind) + unslop rules + API B1 (shared HTTP deps)
+
+- Web (80a46ee): Tailwind 4.3.5 + @tailwindcss/vite (dev, MIT) mapped onto tokens via
+  `@theme inline` with defaults reset; no Preflight; app.css in `@layer legacy` below utilities.
+  Browser check: Business overview and Import / export unchanged at desktop and 375x812, only the
+  pre-login 401 in the console. utils/cx; dev-only /dev/components (dark / light / RAMA, axe);
+  Vitest includes *.Tests.ts(x). web/docs/visual-quality.md adapts unslop (Damir Sokolovsky,
+  CC BY 4.0) in polish mode with an audit of today's UI; guard rule `visual-slop` (0 allowed).
+- API B1 (parallel agent, verified): app/workspace/api/deps.py -> app/platform/http/deps.py
+  (shim kept; 23 importers moved); its two queries -> workspace/repo/access.py via
+  workspace/service/rbac.py; profit router helpers (Filters, PERIODS, money, ratio) ->
+  platform/http/report_query.py; tax router helpers -> platform/http/records.py (run_read /
+  run_write); own-repo imports in profit / customers / inventory routers go through service
+  aliases (profit/service/projections.py). Allow-list: cross-context 21 files -> 0,
+  api-imports 6 -> 2 files, sql-outside-repo 47 -> 46 files.
+Checks: web 30 files / 173 passed, tsc clean, build ok. API: throwaway PG16/Redis7 on
+55432/56379; full suite 509 passed, 33 xfailed before and after; OpenAPI document byte-identical
+before/after (re-generated independently); architecture guard 12 passed; ruff check clean;
+check_register exit 0. mypy not installed in the venv (NOT RUN).

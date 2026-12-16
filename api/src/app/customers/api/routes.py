@@ -14,13 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
 from app.customers.domain import ltv
-from app.customers.repo import read
 from app.customers.service import facts
 from app.errors import AppError
 from app.platform.audit import append_audit
-from app.profit.api.routes import Filters  # shared report filter parameters
+from app.platform.http.deps import database, require_permission, selected_workspace
+from app.platform.http.report_query import Filters
 from app.profit.service import report
-from app.workspace.api.deps import database, require_permission, selected_workspace
 
 router = APIRouter(prefix="/customers", tags=["customers"])
 READ = require_permission("profit.read", product="*", market="*")
@@ -322,7 +321,7 @@ async def replenishment(
         stores, currency, today = report.context(
             conn, workspace, user["id"], f.entity, f.channel, f.store, f.currency
         )
-        cycles = read.cycles(conn, workspace)
+        cycles = facts.cycles(conn, workspace)
         h = facts.history(conn, workspace, stores, today, currency) if cycles else None
         body = {"as_of": today, "horizon": horizon, "cycles": cycles, "products": [], "due": []}
         if not h:
