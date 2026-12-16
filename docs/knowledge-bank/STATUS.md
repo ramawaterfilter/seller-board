@@ -310,7 +310,9 @@ design/base.css. Architecture guard allow-list EMPTY. API: B0-B3 DONE: every con
 routers (api/<resource>.py + api/schemas.py), services per use case, ALL SQL in <context>/repo (only
 platform/audit.py and platform/database.py are permanent exceptions), a README per context, an
 ingestion connector registry; the API architecture allow-list is EMPTY (same as the web guard).
-Next: B4 (per-flow LLDs: sync job, cost import, profit book build, B2B post); cross-context table
+B4 DONE: docs/lld/{shopify-sync-job,cost-import,profit-book-build,b2b-post}.md + findings table in
+docs/lld/README.md (fix next: cost import same-date duplicates, FX_MISSING ratios from zero sums).
+Cross-context table
 writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
 ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading
 (App.tsx -> Router); owner decisions on sign-in copy, eyebrows, period tile colours.

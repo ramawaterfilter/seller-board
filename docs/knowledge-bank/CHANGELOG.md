@@ -1315,3 +1315,14 @@ so the flag survives syncs. No migration (column existed since 0007).
   rejected), data quality (hidden products leave COGS_MISSING, other checks identical), web (5).
 Also: restarted the background sync worker (it had stopped with the previous session; the last
 sync was 10:22 local); the API on :8000 is a separate --reload process left as is.
+
+## 2026-12-16 — API B4: flow LLDs
+
+Four parallel agents wrote docs/lld/{shopify-sync-job (346 lines), cost-import (244), profit-book-build
+(255), b2b-post (369)}.md from the code at 9eb3efa using docs/architecture/lld-template.md (call graph,
+mermaid sequence with retry / failure branches, state machine, data touched, edge cases found in code,
+errors, tests + gaps). Verified here: every register ID valid (same rules as check_register, which
+does not scan docs/lld/), no omitted / retired scope, no PII or secret patterns, 113 / 113
+path::function references resolve. docs/lld/README.md indexes them and lists the findings; the
+cost-import same-date duplicate was confirmed in code (manual entry has _ensure_unique, import does
+not; non-unique index; COGS lookup ORDER BY receipt_date DESC LIMIT 1 without tie-break).
