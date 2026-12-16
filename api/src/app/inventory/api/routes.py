@@ -7,8 +7,8 @@ Aggregates the inventory resource routers in their published order."""
 
 from fastapi import APIRouter
 
-from app.inventory.api import planner, purchase_orders, settings, suppliers
+from app.inventory.api import planner, purchase_orders, settings, stock, suppliers
 
 router = APIRouter()
-for module in (planner, settings, suppliers, purchase_orders):
+for module in (planner, settings, suppliers, purchase_orders, stock):
     router.include_router(module.router)

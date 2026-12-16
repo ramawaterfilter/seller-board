@@ -43,6 +43,8 @@ import { InventoryPlanner } from './pages/inventory/InventoryPlanner';
 import { ProductSettings } from './pages/inventory/ProductSettings';
 import { PurchaseOrders } from './pages/inventory/PurchaseOrders';
 import { StockHistory } from './pages/inventory/StockHistory';
+import { StockFeeds } from './pages/inventory/StockFeeds';
+import { Warehouses } from './pages/inventory/Warehouses';
 import { Suppliers } from './pages/inventory/Suppliers';
 import { Cohorts } from './pages/customers/Cohorts';
 import { LtvOverview } from './pages/customers/LtvOverview';
@@ -73,6 +75,9 @@ import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, t
 
 const HOME = pathFor('SCR-120');
 const currentLocation = () => ({ path: window.location.pathname, search: window.location.search });
+
+const STOCK_TABS = [{ id: 'history', label: 'Stock history' }, { id: 'locations', label: 'Warehouses & locations' },
+  { id: 'feeds', label: 'Stock feeds' }] as const;
 
 export function App() {
   const [identity, setIdentity] = useState<Identity | null>(null);
@@ -278,7 +283,16 @@ export function App() {
         if (screen === 'SCR-061') return <PurchaseOrders key={workspace} {...write} />;
         if (screen === 'SCR-062') return <Suppliers key={workspace} {...write} />;
         if (screen === 'SCR-063') return <Inbound key={workspace} {...inv} />;
-        if (screen === 'SCR-064') return <StockHistory key={workspace} {...inv} />;
+        if (screen === 'SCR-064') {
+          // WP-15: no register screen id fits these (routes.ts is generated), so they are tabs of SCR-064.
+          const tab = STOCK_TABS.find(t => t.id === new URLSearchParams(location.search).get('tab'))?.id ?? 'history';
+          return <div className="flex flex-col gap-4">
+            <Tabs label="Stock views" tabs={STOCK_TABS} active={tab}
+              onSelect={id => navigate(pathFor('SCR-064') + (id === 'history' ? filterQuery(filter) : `?tab=${id}`))} />
+            {tab === 'history' && <StockHistory key={workspace} {...inv} />}
+            {tab === 'locations' && <Warehouses key={workspace} {...write} />}
+            {tab === 'feeds' && <StockFeeds key={workspace} {...write} />}</div>;
+        }
         if (screen === 'SCR-137') return <ProductSettings key={`${workspace}:${match?.params.id}`} {...write}
           variantId={match?.params.id ?? ''} />;
         return <InventoryPlanner key={workspace} {...inv} onOpenSettings={openSettings} />;

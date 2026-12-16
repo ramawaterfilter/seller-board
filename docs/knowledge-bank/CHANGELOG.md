@@ -1365,3 +1365,15 @@ not; non-unique index; COGS lookup ORDER BY receipt_date DESC LIMIT 1 without ti
   - New tests: lineage vs refund report; late finish after the sweep; scheduler race 409;
     second cancel; concurrent commits.
   - Each new test was checked to fail on the previous code.
+
+## 2026-12-16 — WP-15 warehouses, location mapping and scheduled stock feeds
+
+Owner request: map the 4 unmapped Shopify locations and pull location stock from a Google Sheet
+on a schedule. Migration 0025_stock_feeds (additive). Inventory API: warehouses CRUD (no delete),
+location mapping with "not stock", stock feeds with validate / run now; worker runs due feeds
+(interval per feed, default 6 h). Stock source per warehouse prevents double counting. Web tabs on
+SCR-064 and a "Map locations to warehouses" button in the Shopify reporting summary. Rebased onto
+wp-03/architecture-phase-1 at the start of the web port (costing untouched; feed_fetch copied to
+app/platform).
+Checks: see the commit message (API full suite on a throwaway Postgres 16 / Redis 7, ruff,
+architecture guard, tsc -b, vitest, build, check_register, reference_calcs).

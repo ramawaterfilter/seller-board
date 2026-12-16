@@ -240,7 +240,7 @@ def env():
             text("INSERT INTO ws.role(id,workspace_id,name) VALUES (:id,:ws,'ops')"),
             {"id": role, "ws": ws},
         )
-        for fn in ("connectors.manage", "profit.read"):
+        for fn in ("connectors.manage", "profit.read", "inventory.write"):
             c.execute(
                 text("""INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,function_code,product_scope,market_scope)
                               VALUES (:ws,:u,:r,:f,'*','*')"""),
@@ -509,6 +509,65 @@ def test_normalize_orders_catalogue_inventory_and_replay(env):
         },
     ).json()["metrics"]
     assert summary["orders"] == 2 and summary["units"] == 6
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-056")
+def test_mapping_a_location_brings_its_levels_in_and_a_feed_takes_over(env):
+    """WP-15: map the unmapped Shopify location in the app; the next normalize writes its stock
+    and the data-quality count drops; once a stock feed covers the warehouse, Shopify is skipped."""
+    cid = env["connector"]
+    locs = call(env, "GET", "/inventory/locations").json()["locations"]
+    assert {
+        "source": "shopify_location",
+        "location": "Unmapped Shop",
+        "mapped": False,
+        "warehouse_id": None,
+        "revision": None,
+    } in locs
+    wh = call(
+        env,
+        "POST",
+        "/inventory/warehouses",
+        json={"code": "WH-SYNTH-SHOP", "name": "SYNTH shop", "kind": "store"},
+    ).json()
+    r = call(
+        env,
+        "PUT",
+        "/inventory/locations",
+        json={"source": "shopify_location", "location": "Unmapped Shop", "warehouse_id": wh["id"]},
+    )
+    assert r.status_code == 200, r.text
+    out = call(env, "POST", f"/connectors/shopify/{cid}/normalize").json()["inventory"]
+    assert out["unmapped_locations"] == [] and out["snapshots"] == 2
+
+    def shop_rows():
+        with env["engine"].connect() as c:
+            return c.execute(
+                text("SELECT count(*) FROM inv.stock_snapshot WHERE warehouse_id = :w"),
+                {"w": wh["id"]},
+            ).scalar_one()
+
+    assert shop_rows() == 1
+    # the data-quality UNMAPPED_LOCATION check counts names without a location_map row
+    locs = call(env, "GET", "/inventory/locations").json()["locations"]
+    assert not [x for x in locs if x["source"] == "shopify_location" and not x["mapped"]]
+    with env["engine"].begin() as c:
+        c.execute(text("DELETE FROM inv.stock_snapshot WHERE warehouse_id = :w"), {"w": wh["id"]})
+        c.execute(
+            text("""INSERT INTO inv.stock_feed(workspace_id,name,url,created_by)
+                          VALUES (:ws,'SYNTH sheet','https://feeds.example.test/s.csv',:u)"""),
+            {"ws": env["ws"], "u": uuid4()},
+        )
+    feed_map = call(
+        env,
+        "PUT",
+        "/inventory/locations",
+        json={"source": "3pl_file", "location": "SYNTH Shop Shelf", "warehouse_id": wh["id"]},
+    )
+    assert feed_map.status_code == 200
+    again = call(env, "POST", f"/connectors/shopify/{cid}/normalize").json()["inventory"]
+    assert again["snapshots"] == 1 and shop_rows() == 0  # the feed counts this warehouse now
 
 
 def sign(payload: bytes, secret=WEBHOOK_SECRET) -> str:
