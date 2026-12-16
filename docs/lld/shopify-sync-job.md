@@ -365,4 +365,4 @@ Gaps closed 2026-12-17 (`api/tests/ingestion/test_sync_queue.py` unless noted):
   - `api/tests/contract/scan_cassettes.py` with `test_scan_cassettes.py`.
 
 The scanner runs clean on its default targets: the three doc placeholders it flagged were
-reworded to allow-listed values on 2026-12-17. It is not wired into CI or pre-commit yet.
+reworded to allow-listed values on 2026-12-17. It runs as the `scan-cassettes` pre-commit hook, and so in CI.

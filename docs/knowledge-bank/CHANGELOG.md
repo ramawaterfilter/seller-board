@@ -1435,3 +1435,7 @@ Docs:
   - `supplier-alpha@example.test` in the UI atlas;
   - `synth-in.myshopify.com` in spec §2;
   - `synth-store.myshopify.com` in the local Shopify runbook.
+- `scan_cassettes.py` added as the `scan-cassettes` pre-commit hook. It runs on changes under
+  `api/tests/`, `web/tests/`, `docs/` and `prompts/`, and CI runs it through
+  `pre-commit run --all-files`. A probe file with a real-looking e-mail was blocked, with only
+  `file:line: kind` printed.
