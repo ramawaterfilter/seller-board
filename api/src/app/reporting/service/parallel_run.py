@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 """Parallel run vs Sellerboard exports (WP-34, F-B16, REQ-083, CALC-051; spec §3.10).
 
 Finance uploads exports downloaded by hand from the Sellerboard UI; they are parsed by the pure
@@ -12,48 +11,22 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import text
+from fastapi.encoders import jsonable_encoder
 
 from app.errors import AppError
+from app.platform.audit import append_audit
 from app.profit.domain import pnl
 from app.profit.service import report
 from app.reporting.domain import parallel_run as dom
-
-RUN_COLUMNS = """r.id, r.store_id, s.name AS store_name, s.currency, s.timezone, r.name, r.starts_on,
-  r.ends_on, r.settings_profile, r.status, r.exit_criteria, r.created_by, cu.email AS created_by_email,
-  su.email AS signed_off_by_email, r.signed_off_at, r.revision"""
-RUN_FROM = """rep.parallel_run r JOIN ws.store s ON s.id = r.store_id
-  JOIN ws."user" cu ON cu.id = r.created_by LEFT JOIN ws."user" su ON su.id = r.signed_off_by"""
-LATEST = """r.parallel_run_id = :run AND r.run_at = (SELECT max(run_at) FROM rep.parallel_run_result
-  WHERE parallel_run_id = :run)"""
+from app.reporting.repo import parallel_run as repo
 
 
 def _summary(conn, run_id) -> dict:
-    row = (
-        conn.execute(
-            text(f"""
-            SELECT (SELECT count(*) FROM rep.parallel_run_import WHERE parallel_run_id = :run) AS imports,
-              count(r.id) AS results, count(*) FILTER (WHERE r.within_tolerance) AS within,
-              count(*) FILTER (WHERE NOT r.within_tolerance) AS out_of_tolerance,
-              count(*) FILTER (WHERE NOT r.within_tolerance AND (r.explained_by IS NULL OR r.reviewed_at IS NULL)) AS unexplained
-            FROM rep.parallel_run_result r WHERE {LATEST}"""),
-            {"run": run_id},
-        )
-        .mappings()
-        .one()
-    )
-    return dict(row)
+    return dict(repo.summary(conn, run_id))
 
 
 def _run(conn, workspace, run_id) -> dict:
-    row = (
-        conn.execute(
-            text(f"SELECT {RUN_COLUMNS} FROM {RUN_FROM} WHERE r.id = :id AND r.workspace_id = :ws"),
-            {"id": run_id, "ws": workspace},
-        )
-        .mappings()
-        .one_or_none()
-    )
+    row = repo.get(conn, workspace, run_id)
     if row is None:
         raise AppError(404, "NOT_FOUND", "Parallel run was not found.")
     return dict(row)
@@ -68,23 +41,13 @@ def _visible_store(conn, workspace, user_id, store_id) -> dict:
 
 
 def list_runs(conn, workspace) -> list[dict]:
-    rows = conn.execute(
-        text(
-            f"SELECT {RUN_COLUMNS} FROM {RUN_FROM} WHERE r.workspace_id = :ws ORDER BY r.created_at DESC"
-        ),
-        {"ws": workspace},
-    ).mappings()
+    rows = repo.list_runs(conn, workspace)
     return [dict(r) | {"summary": _summary(conn, r["id"])} for r in rows]
 
 
 def get_run(conn, workspace, run_id) -> dict:
     run = _run(conn, workspace, run_id)
-    imports = conn.execute(
-        text("""SELECT id, file_name, export_kind, period_from, period_to, row_count, status, errors,
-                       ignored_columns, imported_at FROM rep.parallel_run_import
-                WHERE parallel_run_id = :run ORDER BY imported_at DESC"""),
-        {"run": run_id},
-    ).mappings()
+    imports = repo.imports(conn, run_id)
     criteria = _criteria(conn, run)
     return run | {
         "summary": _summary(conn, run_id),
@@ -99,9 +62,8 @@ def create_run(conn, workspace, user_id, body: dict) -> UUID:
         raise AppError(422, "PARALLEL_RUN_B2B", "B2B has no Sellerboard counterpart.")
     if body["ends_on"] < body["starts_on"] or (body["ends_on"] - body["starts_on"]).days > 366:
         raise AppError(422, "VALIDATION_ERROR", "A run covers 1 to 367 days.")
-    return conn.execute(
-        text("""INSERT INTO rep.parallel_run(workspace_id, store_id, name, starts_on, ends_on, settings_profile, created_by)
-                VALUES (:ws, :store, :name, :starts, :ends, :profile, :user) RETURNING id"""),
+    return repo.insert_run(
+        conn,
         {
             "ws": workspace,
             "store": body["store_id"],
@@ -111,7 +73,7 @@ def create_run(conn, workspace, user_id, body: dict) -> UUID:
             "profile": body["settings_profile"],
             "user": user_id,
         },
-    ).scalar_one()
+    )
 
 
 def import_export(conn, workspace, user_id, run_id, body: dict) -> dict:
@@ -135,46 +97,32 @@ def import_export(conn, workspace, user_id, run_id, body: dict) -> dict:
     }
     if body["validate_only"]:
         return {"import": shown, "already_applied": False, "compared": 0}
-    existing = conn.execute(
-        text(
-            "SELECT id FROM rep.parallel_run_import WHERE parallel_run_id = :run AND file_sha256 = :sha"
-        ),
-        {"run": run_id, "sha": sha},
-    ).scalar_one_or_none()
+    existing = repo.import_by_sha(conn, run_id, sha)
     if existing:
         return {"import": shown | {"id": existing}, "already_applied": True, "compared": 0}
-    row = (
-        conn.execute(
-            text("""INSERT INTO rep.parallel_run_import(workspace_id, parallel_run_id, file_name, file_sha256,
-                      export_kind, period_from, period_to, row_count, status, errors, ignored_columns, imported_by)
-                    VALUES (:ws, :run, :name, :sha, :kind, :pf, :pt, :rows, :status,
-                            CAST(:errors AS jsonb), CAST(:ignored AS jsonb), :user)
-                    RETURNING id, imported_at"""),
-            {
-                "ws": workspace,
-                "run": run_id,
-                "name": body["file_name"],
-                "sha": sha,
-                "kind": body["export_kind"],
-                "pf": parsed.period_from,
-                "pt": parsed.period_to,
-                "rows": parsed.row_count,
-                "status": shown["status"],
-                "errors": _json(problems),
-                "ignored": _json(parsed.ignored_columns),
-                "user": user_id,
-            },
-        )
-        .mappings()
-        .one()
+    row = repo.insert_import(
+        conn,
+        {
+            "ws": workspace,
+            "run": run_id,
+            "name": body["file_name"],
+            "sha": sha,
+            "kind": body["export_kind"],
+            "pf": parsed.period_from,
+            "pt": parsed.period_to,
+            "rows": parsed.row_count,
+            "status": shown["status"],
+            "errors": _json(problems),
+            "ignored": _json(parsed.ignored_columns),
+            "user": user_id,
+        },
     )
     shown |= {"id": row["id"], "imported_at": row["imported_at"]}
     if problems:  # a rejected file is kept as evidence; its values are not used
         return {"import": shown, "already_applied": False, "compared": 0}
     for key, metric, amount in parsed.values:
-        conn.execute(
-            text("""INSERT INTO rep.parallel_run_value(workspace_id, import_id, grain, grain_key, metric_code, amount, currency)
-                    VALUES (:ws, :imp, :grain, :key, :metric, :amount, :ccy)"""),
+        repo.insert_value(
+            conn,
             {
                 "ws": workspace,
                 "imp": row["id"],
@@ -198,12 +146,7 @@ def _json(value) -> str:
 
 def tolerances(conn, workspace) -> list[dict]:
     saved = {
-        (r["metric_code"], r["grain"]): dict(r)
-        for r in conn.execute(
-            text("""SELECT metric_code, grain, abs_tolerance, pct_tolerance, currency, revision
-                    FROM rep.parallel_run_tolerance WHERE workspace_id = :ws"""),
-            {"ws": workspace},
-        ).mappings()
+        (r["metric_code"], r["grain"]): dict(r) for r in repo.saved_tolerances(conn, workspace)
     }
     out = []
     for grain in ("day", "month"):
@@ -228,12 +171,8 @@ def tolerances(conn, workspace) -> list[dict]:
 def set_tolerance(conn, workspace, user_id, body: dict) -> dict:
     if body["metric_code"] not in dom.METRICS:
         raise AppError(422, "VALIDATION_ERROR", "Unknown metric.")
-    conn.execute(
-        text("""INSERT INTO rep.parallel_run_tolerance(workspace_id, metric_code, grain, abs_tolerance, pct_tolerance, currency, updated_by)
-                VALUES (:ws, :metric, :grain, :abs, :pct, :ccy, :user)
-                ON CONFLICT (workspace_id, metric_code, grain) DO UPDATE SET abs_tolerance = EXCLUDED.abs_tolerance,
-                  pct_tolerance = EXCLUDED.pct_tolerance, currency = EXCLUDED.currency, updated_by = EXCLUDED.updated_by,
-                  updated_at = now(), revision = rep.parallel_run_tolerance.revision + 1"""),
+    repo.upsert_tolerance(
+        conn,
         {
             "ws": workspace,
             "metric": body["metric_code"],
@@ -282,13 +221,7 @@ def _ours(conn, workspace, store: dict, start: date, end: date) -> dict:
 
 def compare_run(conn, workspace, user_id, run_id) -> int:
     run = _run(conn, workspace, run_id)
-    theirs = conn.execute(
-        text("""SELECT DISTINCT ON (v.grain, v.grain_key, v.metric_code) v.grain, v.grain_key, v.metric_code, v.amount
-                FROM rep.parallel_run_value v JOIN rep.parallel_run_import i ON i.id = v.import_id
-                WHERE i.parallel_run_id = :run AND i.status = 'parsed'
-                ORDER BY v.grain, v.grain_key, v.metric_code, i.imported_at DESC"""),
-        {"run": run_id},
-    ).all()
+    theirs = repo.latest_values(conn, run_id)
     if not theirs:
         return 0
     store = _visible_store(conn, workspace, user_id, run["store_id"])
@@ -296,12 +229,7 @@ def compare_run(conn, workspace, user_id, run_id) -> int:
     tol = _tolerance_for(tolerances(conn, workspace), run["currency"])
     previous = {
         (r["grain"], r["grain_key"], r["metric_code"]): r
-        for r in conn.execute(
-            text(f"""SELECT r.grain, r.grain_key, r.metric_code, r.ours, r.theirs, r.explained_by,
-                            r.explanation, r.reviewed_by, r.reviewed_at
-                     FROM rep.parallel_run_result r WHERE {LATEST}"""),
-            {"run": run_id},
-        ).mappings()
+        for r in repo.latest_explanations(conn, run_id)
     }
     zero = pnl.compat_lines(pnl.Components()) | {"orders": Decimal(0), "units": Decimal(0)}
     count = 0
@@ -313,11 +241,8 @@ def compare_run(conn, workspace, user_id, run_id) -> int:
         diff, pct, within = dom.compare(mine, amount, *tol[(metric, grain)])
         old = previous.get((grain, key, metric))
         keep = old and old["ours"] == mine and old["theirs"] == amount
-        conn.execute(
-            text("""INSERT INTO rep.parallel_run_result(workspace_id, parallel_run_id, grain, grain_key, metric_code,
-                      ours, theirs, diff, diff_pct, currency, within_tolerance, explained_by, explanation, reviewed_by, reviewed_at)
-                    VALUES (:ws, :run, :grain, :key, :metric, :ours, :theirs, :diff, :pct, :ccy, :within,
-                            :eb, :ex, :rb, :ra)"""),
+        repo.insert_result(
+            conn,
             {
                 "ws": workspace,
                 "run": run_id,
@@ -348,11 +273,7 @@ def _in_run(grain: str, key: str, start: date, end: date) -> bool:
 
 
 def _criteria(conn, run: dict) -> dict:
-    rows = conn.execute(
-        text(f"""SELECT r.grain, r.grain_key, r.metric_code, r.within_tolerance, r.explained_by, r.reviewed_at
-                 FROM rep.parallel_run_result r WHERE {LATEST}"""),
-        {"run": run["id"]},
-    ).mappings()
+    rows = repo.latest_outcomes(conn, run["id"])
     return dom.exit_criteria(
         [dict(r) for r in rows],
         run["starts_on"],
@@ -363,38 +284,19 @@ def _criteria(conn, run: dict) -> dict:
 
 
 def _refresh_status(conn, run_id) -> None:
-    conn.execute(
-        text("""UPDATE rep.parallel_run SET status = 'running', revision = revision + 1
-                WHERE id = :run AND status IN ('planned', 'failed')"""),
-        {"run": run_id},
-    )
+    repo.mark_running(conn, run_id)
 
 
 def results(conn, workspace, run_id, grain: str, status: str) -> list[dict]:
     _run(conn, workspace, run_id)
-    where = {
-        "all": "",
-        "out": "AND NOT r.within_tolerance",
-        "unexplained": "AND NOT r.within_tolerance AND (r.explained_by IS NULL OR r.reviewed_at IS NULL)",
-    }[status]
-    rows = conn.execute(
-        text(f"""SELECT r.id, r.grain, r.grain_key, r.metric_code, r.ours, r.theirs, r.diff, r.diff_pct,
-                        r.currency, r.within_tolerance, r.explained_by, r.explanation, u.email AS reviewed_by_email,
-                        r.reviewed_at
-                 FROM rep.parallel_run_result r LEFT JOIN ws."user" u ON u.id = r.reviewed_by
-                 WHERE {LATEST} AND r.grain = :grain {where}
-                 ORDER BY r.grain_key, array_position(CAST(:order AS text[]), r.metric_code)"""),
-        {"run": run_id, "grain": grain, "order": list(dom.METRICS)},
-    ).mappings()
+    rows = repo.results(conn, run_id, grain, status, list(dom.METRICS))
     return [dict(r) for r in rows]
 
 
 def explain(conn, workspace, user_id, run_id, result_id: int, body: dict) -> dict:
     _run(conn, workspace, run_id)
-    row = conn.execute(
-        text(f"""UPDATE rep.parallel_run_result r SET explained_by = :eb, explanation = :ex,
-                   reviewed_by = :user, reviewed_at = now()
-                 WHERE r.id = :id AND {LATEST} RETURNING r.id"""),
+    row = repo.explain(
+        conn,
         {
             "eb": body["explained_by"],
             "ex": body["explanation"],
@@ -402,7 +304,7 @@ def explain(conn, workspace, user_id, run_id, result_id: int, body: dict) -> dic
             "id": result_id,
             "run": run_id,
         },
-    ).scalar_one_or_none()
+    )
     if row is None:
         raise AppError(404, "NOT_FOUND", "Result was not found in the latest comparison.")
     return next(
@@ -411,9 +313,7 @@ def explain(conn, workspace, user_id, run_id, result_id: int, body: dict) -> dic
 
 
 def _grain_of(conn, result_id) -> str:
-    return conn.execute(
-        text("SELECT grain FROM rep.parallel_run_result WHERE id = :id"), {"id": result_id}
-    ).scalar_one()
+    return repo.grain_of(conn, result_id)
 
 
 def sign_off(conn, workspace, user_id, run_id, revision: int) -> None:
@@ -436,8 +336,27 @@ def sign_off(conn, workspace, user_id, run_id, revision: int) -> None:
             "EXIT_CRITERIA_NOT_MET",
             "Exit criteria are not met: " + "; ".join(failed),
         )
-    conn.execute(
-        text("""UPDATE rep.parallel_run SET status = 'passed', signed_off_by = :user, signed_off_at = now(),
-                  exit_criteria = CAST(:criteria AS jsonb), revision = revision + 1 WHERE id = :run"""),
-        {"user": user_id, "run": run_id, "criteria": _json(criteria)},
-    )
+    repo.mark_passed(conn, run_id, user_id, _json(criteria))
+
+
+async def read(db, workspace, fn):
+    """Run a sync use case above in one read transaction."""
+    async with db.transaction(workspace) as session:
+        return await session.run_sync(fn)
+
+
+async def write(db, workspace, actor, trace_id, fn, action, entity_id, after=None):
+    """Run a sync use case and append platform.audit_log in the same transaction."""
+    async with db.transaction(workspace) as session:
+        out = await session.run_sync(fn)
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=actor,
+            action=action,
+            trace_id=trace_id,
+            entity_type="parallel_run",
+            entity_id=str(entity_id or out),
+            after=jsonable_encoder(after) if after else None,
+        )
+    return out
