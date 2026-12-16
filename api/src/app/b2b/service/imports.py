@@ -2,7 +2,7 @@
 """B2B invoice import (WP-31; F-M04, REQ-109): validate_only returns row errors and duplicates
 and writes nothing; commit re-runs the same validation and writes DRAFTS only (never approves
 or posts), idempotent by file SHA-256. Uploads are untrusted data: size, row and field limits,
-no formulas, every value parsed against a whitelist."""
+no formulas, every value parsed against a whitelist. SQL in repo/imports.py."""
 
 import csv
 import hashlib
@@ -11,9 +11,9 @@ from collections import OrderedDict
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from sqlalchemy import text
-
 from app.b2b.domain.documents import normalise_ref
+from app.b2b.repo import customers as customer_repo
+from app.b2b.repo import imports as repo
 from app.b2b.service.invoices import create_draft
 from app.errors import AppError
 
@@ -74,17 +74,8 @@ def parse(conn, workspace, content: str) -> dict:
     if reader.fieldnames is None or set(COLUMNS) - set(reader.fieldnames):
         raise AppError(422, "IMPORT_COLUMNS", f"Columns must be: {', '.join(COLUMNS)}.")
 
-    def ids(sql):
-        return {r[0]: r[1] for r in conn.execute(text(sql), {"ws": workspace}).all()}
-
-    customers = ids(
-        "SELECT customer_code, id FROM b2b.customer WHERE workspace_id = :ws AND status = 'active'"
-    )
-    variants = ids(
-        "SELECT variant_sku, id FROM cost.product_variant WHERE workspace_id = :ws AND deleted_at IS NULL"
-    )
-    warehouses = ids("SELECT code, id FROM inv.warehouse WHERE workspace_id = :ws")
-    states = {r[0] for r in conn.execute(text("SELECT code FROM tax.gst_state")).all()}
+    customers = customer_repo.active_codes(conn, workspace)
+    variants, warehouses, states = repo.code_ids(conn, workspace)
     errors: list[dict] = []
     docs: OrderedDict[str, dict] = OrderedDict()
     rows = 0
@@ -174,29 +165,14 @@ def _duplicates(conn, workspace, docs) -> list[dict]:
     refs = {d["external_ref"]: key for key, d in docs.items() if d["external_ref"]}
     if not refs:
         return []
-    found = conn.execute(
-        text("""
-        SELECT external_ref AS ref, 'b2b_invoice' AS source FROM b2b.invoice
-         WHERE workspace_id = :ws AND external_ref = ANY(:refs) AND status <> 'cancelled' AND deleted_at IS NULL
-        UNION ALL
-        SELECT upper(regexp_replace(external_reference, '\\s', '', 'g')), CASE WHEN channel = 'shopify'
-               THEN 'shopify_draft_order' ELSE 'amazon_business_order' END
-          FROM ledger.order_header WHERE workspace_id = :ws
-           AND upper(regexp_replace(external_reference, '\\s', '', 'g')) = ANY(:refs)
-           AND ((channel = 'shopify' AND sales_channel_detail = 'draft_orders') OR (channel = 'amazon' AND is_business_order))"""),
-        {"ws": workspace, "refs": list(refs)},
-    ).all()
+    found = repo.duplicate_refs(conn, workspace, list(refs))
     return [{"invoice_key": refs[r.ref], "external_ref": r.ref, "source": r.source} for r in found]
 
 
 def run(conn, workspace, user_id, file_name: str, content: str, mode: str) -> dict:
     sha = hashlib.sha256(content.encode()).hexdigest()
     if mode == "commit":
-        done = conn.execute(
-            text("""SELECT id, row_count, documents FROM b2b.import_batch WHERE workspace_id = :ws
-                    AND kind = 'invoices' AND file_sha256 = :sha AND mode = 'commit'"""),
-            {"ws": workspace, "sha": sha},
-        ).first()
+        done = repo.committed_batch(conn, workspace, sha)
         if done:  # the same file again: no-op
             return {
                 "batch_id": done.id,
@@ -214,19 +190,9 @@ def run(conn, workspace, user_id, file_name: str, content: str, mode: str) -> di
         raise AppError(
             422, "IMPORT_HAS_ERRORS", "Fix the listed rows and duplicates, then validate again."
         )
-    batch = conn.execute(
-        text("""INSERT INTO b2b.import_batch (workspace_id, kind, file_name, file_sha256, mode, status,
-                row_count, documents, created_by) VALUES (:ws, 'invoices', :f, :sha, 'commit', 'committed',
-                :rows, :docs, :u) RETURNING id"""),
-        {
-            "ws": workspace,
-            "f": file_name[:200],
-            "sha": sha,
-            "rows": result["rows"],
-            "docs": result["documents"],
-            "u": user_id,
-        },
-    ).scalar_one()
+    batch = repo.insert_batch(
+        conn, workspace, user_id, file_name[:200], sha, result["rows"], result["documents"]
+    )
     for doc in result["docs"].values():
         create_draft(
             conn,
@@ -240,11 +206,4 @@ def run(conn, workspace, user_id, file_name: str, content: str, mode: str) -> di
 
 
 def history(conn, workspace) -> list[dict]:
-    return [
-        dict(r)
-        for r in conn.execute(
-            text("""SELECT id, file_name, row_count, documents, status, created_at FROM b2b.import_batch
-                WHERE workspace_id = :ws ORDER BY created_at DESC LIMIT 50"""),
-            {"ws": workspace},
-        ).mappings()
-    ]
+    return repo.history(conn, workspace)
