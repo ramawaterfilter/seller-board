@@ -25,7 +25,7 @@ import type { XProps, XVariant } from './X.Types';
 
 const VARIANT: Record<XVariant, string> = {
   primary: 'bg-accent text-on-accent',
-  secondary: 'border border-line text-text',
+  secondary: 'border border-line bg-surface text-text',
 };
 
 export function X({ children, variant = 'primary', className }: XProps) {
@@ -33,7 +33,7 @@ export function X({ children, variant = 'primary', className }: XProps) {
 }
 ```
 
-`X.Tests.tsx`: renders, each variant, one accessibility attribute, and disabled/error states
+`X.Tests.tsx`: renders, each variant (Vitest picks up `*.Tests.ts(x)`), one accessibility attribute, and disabled/error states
 where they exist.
 
 `index.ts`
@@ -42,8 +42,8 @@ export { X } from './X.Component';
 export type { XProps } from './X.Types';
 ```
 
-Then add `export * from './X';` to `src/components/<layer>/index.ts` and a row to
-`components.md`.
+Then add `export * from './X';` to `src/components/<layer>/index.ts`, a row to `components.md`
+and a section in `src/dev/Catalogue.tsx` showing every state.
 
 ## Organism: `src/components/organisms/X/`
 

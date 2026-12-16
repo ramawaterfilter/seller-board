@@ -59,15 +59,20 @@ it becomes a hook or util. Never import across page folders.
 | One-screen pieces | `pages/<group>/X/Parts/` | `Parts/ImportResult/` |
 | Service | lowercase, dotted | `services/costs/costs.service.ts` |
 | Hook | `hooks/useX/useX.ts` | `hooks/useApiGet/useApiGet.ts` |
+| Util | `utils/x/x.ts` + `x.Tests.ts` | `utils/cx/cx.ts` |
 
 Folders: layer and group folders lowercase (`atoms`, `costs`); component and screen folders
 PascalCase. Every component or screen folder has `index.ts` and the matching
 `X.Component.tsx` / `X.Layout.tsx` **[guard]**.
 
-## Styling (Tailwind v4, from migration phase 1)
+## Styling (Tailwind v4)
 
 - Tokens stay the only raw values (`src/design/tokens.css`, themes in `src/design/themes/`).
-  Tailwind's `@theme inline` maps them. The default palette is reset, so only RCI colours exist.
+  `src/design/tailwind.css` maps them with `@theme inline`. Utility names: colours `bg|text|border-{bg, surface,
+  surface-alt, sidebar, text, muted, line, line-strong, accent, accent-soft, on-accent, button, success|warning|danger|info
+  (+ -soft), chart-1..5, tile-*, on-tile, nav-active, on-nav-active, table-head, overlay}`; type `text-xs..xl`;
+  font `font-ui|font-code`; radius `rounded-md|rounded-pill`; shadow `shadow-low|shadow-high`; spacing = n × 4 px.
+  Preview every token and component in all themes at `/dev/components` (dev server only). The default palette is reset, so only RCI colours exist.
 - No arbitrary colours: `bg-[#…]`, `text-[rgb(…)]` **[guard]**. Arbitrary sizes need a
   comment saying why.
 - Visual classes (colour, border, radius, shadow, type) live in atoms and molecules. Pages and
@@ -76,6 +81,11 @@ PascalCase. Every component or screen folder has `index.ts` and the matching
 - Variants are a typed `Record<Variant, string>` in the component, joined with `utils/cx`.
 - Until the migration ends, legacy classes in `src/design/app.css` still work. Do not add new
   legacy classes.
+
+## Visual quality
+
+How things should look (spacing, colour, type, radius, copy, motion) is in `visual-quality.md`,
+adapted from unslop (CC BY 4.0). Its mechanical signs are the guard's `visual-slop` rule **[guard]**.
 
 ## Non-negotiables (unchanged, from `web/AGENTS.md`)
 

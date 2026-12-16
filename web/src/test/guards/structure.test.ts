@@ -13,10 +13,15 @@ const STORAGE = /\b(localStorage|sessionStorage)\b/g;
 const FETCH = /\bfetch\(/g;
 const ARBITRARY_COLOUR = /-\[(#|rgb|hsl)/g;
 const IMPORT = /(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
+// Mechanical signs from web/docs/visual-quality.md (adapted from unslop, CC BY 4.0): looping
+// motion, transition-all, hover scaling, gradients, heavy weights, uppercase / wide tracking,
+// off-scale px values, emoji.
+const SLOP = /(?<![\w-])(animate-(?:pulse|ping|bounce)|transition-all|hover:scale-[\w.]+|bg-(?:linear|radial|conic|gradient)-[\w-]+|font-(?:bold|extrabold|black)|uppercase|tracking-(?:wide|wider|widest)|[\w:-]+-\[-?\d+(?:\.\d+)?px\])(?![\w-])/g;
+const EMOJI = /\p{Extended_Pictographic}/gu;
 
 export type Rule =
   | 'raw-control-in-page' | 'page-imports-page' | 'fetch-outside-http'
-  | 'storage-outside-storage' | 'layer-direction' | 'arbitrary-colour';
+  | 'storage-outside-storage' | 'layer-direction' | 'arbitrary-colour' | 'visual-slop';
 
 // ponytail: comment stripping is line-based (block comments + whole-line //), so a
 // trailing `// fetch(` after code still counts; good enough for a ratchet.
@@ -48,6 +53,7 @@ export function violationsIn(file: string, source: string): Partial<Record<Rule,
   if (!file.startsWith('services/http/')) add('fetch-outside-http', count(FETCH, text));
   if (!file.startsWith('services/storage/')) add('storage-outside-storage', count(STORAGE, text));
   add('arbitrary-colour', count(ARBITRARY_COLOUR, text));
+  if (file.endsWith('.tsx')) add('visual-slop', count(SLOP, text) + count(EMOJI, text));
 
   const layer = layerOf(file);
   if (layer >= 0) {
@@ -149,7 +155,7 @@ const ALLOWED: Record<string, number> = {
 const srcDir = join(process.cwd(), 'src');
 const sources = walk(srcDir)
   .map(f => relative(srcDir, f).replaceAll('\\', '/'))
-  .filter(f => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith('test/'));
+  .filter(f => /\.tsx?$/.test(f) && !/\.(test|Tests)\.tsx?$/.test(f) && !f.startsWith('test/'));
 
 function actual(): Record<string, number> {
   const found: Record<string, number> = {};
@@ -188,6 +194,9 @@ describe('web architecture guard', () => {
     expect(violationsIn('components/atoms/Button/Button.Component.tsx',
       "import { Card } from '../../organisms/Card';\nimport { get } from '@/services/http';\nconst c = 'bg-[#fff]';"))
       .toEqual({ 'layer-direction': 2, 'arbitrary-colour': 1 });
+    expect(violationsIn('components/atoms/Tag/Tag.Component.tsx',
+      "const a = 'uppercase tracking-widest font-black animate-pulse mt-[13px] bg-linear-to-r';\nconst b = '🚀 New';\nconst ok = 'text-sm font-medium tabular-nums gap-2';"))
+      .toEqual({ 'visual-slop': 7 });
     expect(violationsIn('App.tsx', "fetch('/x'); localStorage.getItem('k');"))
       .toEqual({ 'fetch-outside-http': 1, 'storage-outside-storage': 1 });
     expect(violationsIn('services/http/http.service.ts', "/* fetch( in a comment */ fetch('/x');")).toEqual({});

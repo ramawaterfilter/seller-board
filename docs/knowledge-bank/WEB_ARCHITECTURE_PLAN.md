@@ -10,6 +10,8 @@ Inputs studied:
   templates filled with real content, and test the system.
 - `xDAnkit/system-design-journey`, `season-1/7.Frontend/1.The-Boilerplate`: 14 docs, 5 decision
   records, file templates, `scripts/check-structure.mjs`, a root agent rule and skill.
+- unslop (heydamir, CC BY 4.0): design-quality audit and nine fix passes; adapted as
+  `web/docs/visual-quality.md` (polish mode) and the guard's `visual-slop` rule (2026-12-16).
 - Atlassian "Get started with AI": the design system is shipped as rules agents can read
   (skills, a styling standard) and lint can enforce.
 
@@ -53,7 +55,7 @@ tests next to code; the axe test on every route.
 src/
 ├── main.tsx
 ├── app/                 App.tsx (providers, session, workspace), Router.tsx (ROUTES → lazy page)
-├── styles/              tokens.css (foundations, 3 themes), tailwind.css (@theme mapping), base.css
+├── design/              tokens.css (foundations), themes/, tailwind.css (@theme mapping), app.css (legacy)
 ├── components/
 │   ├── atoms/           Button, IconButton, Text, Heading, Badge, Input, Select, Checkbox, Textarea,
 │   │                    Spinner, Skeleton, Money, When, Link, VisuallyHidden
@@ -106,7 +108,7 @@ styles → atoms → molecules → organisms → templates → pages
 
 ### 3.3 Tailwind rules
 
-- Tailwind v4 via `@tailwindcss/vite`. `styles/tailwind.css` maps our tokens with
+- Tailwind v4 via `@tailwindcss/vite`. `design/tailwind.css` maps our tokens with
   `@theme inline`. The default palette, fonts, sizes, radii and shadows are reset
   (`--color-*: initial`, etc.), so only RCI tokens exist as utilities.
   - Utilities resolve to `var(--…)`, so dark, light and RAMA stay token swaps. No `dark:` variants.
