@@ -1,4 +1,4 @@
-import type { MoneyValue } from '../../../../../profitApi';
+import type { MoneyValue } from '../../../../../services/profit';
 
 export interface ReturnProfile {
   id: string; store_id: string | null; name: string; return_ship_per_item: MoneyValue; proc_per_package: MoneyValue;

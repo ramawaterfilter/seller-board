@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 
 export interface PanelProps {
   title: string;
@@ -9,5 +9,7 @@ export interface PanelProps {
   /** `flush` drops body padding (tables run edge to edge). */
   flush?: boolean;
   className?: string;
+  /** Renders the panel as a <form> (named by its title) and handles submit. */
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   children?: ReactNode;
 }

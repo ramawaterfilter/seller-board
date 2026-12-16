@@ -18,14 +18,13 @@ REQ-112 / REQ-181; CALC-101, CALC-100, CALC-110, CALC-026, CALC-081).
 """
 
 from collections import defaultdict
-from datetime import date
 from decimal import Decimal
 
 from app.b2b.service import credit_notes, invoices
 from app.profit.domain import calcs, pnl
 from app.profit.domain.pnl import Components
+from app.profit.repo import mix as repo
 from app.profit.service import report
-from sqlalchemy import text
 
 CHANNELS = ("amazon", "shopify", "b2b_external", "b2b_intercompany", "other")
 EXTERNAL = tuple(c for c in CHANNELS if c != "b2b_intercompany")
@@ -33,24 +32,6 @@ UNREALISED_UNKNOWN = (
     "Unrealised profit in the buyer's closing stock needs the buyer's intercompany purchases "
     "and closing stock; neither is recorded yet, so it is unknown (not zero)."
 )
-
-
-def _ic_docs(conn, workspace, store_ids, start: date, end: date) -> list[dict]:
-    """Intercompany B2B documents in the period (b2b.v_posted_sales_fact only)."""
-    rows = conn.execute(
-        text("""
-        SELECT f.doc_id, bool_or(f.doc_kind = 'credit_note') AS credit_note, min(f.day) AS day,
-               f.legal_entity_id AS seller_id, se.name AS seller, be.name AS buyer
-        FROM b2b.v_posted_sales_fact f
-        JOIN ws.legal_entity se ON se.id = f.legal_entity_id
-        JOIN ws.legal_entity be ON be.id = f.counterparty_legal_entity_id
-        WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND f.day BETWEEN :from AND :to
-          AND f.counterparty_legal_entity_id IS NOT NULL
-        GROUP BY f.doc_id, f.legal_entity_id, se.name, be.name
-        ORDER BY 3, 1"""),
-        {"ws": workspace, "stores": store_ids, "from": start, "to": end},
-    ).mappings()
-    return [dict(r) for r in rows]
 
 
 def _bucket(cell: report.Cell, ic: set[str]) -> str:
@@ -70,7 +51,7 @@ def mix(conn, workspace, stores: list[dict], start, end, currency: str, basis, f
             {"name": s["entity_name"] or "Unassigned", "currency": s["currency"], "stores": []},
         )
         e["stores"].append(s)
-    docs = _ic_docs(conn, workspace, [s["id"] for s in stores], start, end)
+    docs = repo.ic_docs(conn, workspace, [s["id"] for s in stores], start, end)
     ic = {str(d["doc_id"]) for d in docs}
     flags: set[str] = set()
     lineage: set[int] = set()
@@ -211,17 +192,7 @@ def mix(conn, workspace, stores: list[dict], start, end, currency: str, basis, f
     ]
     if unmatched:
         flags.add("IC_MISMATCH")  # CALC-110: both sides must be recorded
-    rates = (
-        conn.execute(
-            text("""SELECT id, base, quote, rate, rate_date AS date, source FROM ws.currency_rate
-                    WHERE id = ANY(:ids) ORDER BY base, quote, rate_date"""),
-            {"ids": sorted(lineage)},
-        )
-        .mappings()
-        .all()
-        if lineage
-        else []
-    )
+    rates = repo.currency_rates(conn, sorted(lineage)) if lineage else []
     return {
         "channels": list(CHANNELS),
         "rows": rows,

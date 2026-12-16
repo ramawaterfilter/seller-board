@@ -28,7 +28,7 @@ def refund_rows(conn, workspace, stores, start, end) -> list[dict]:
             WHERE b.workspace_id = r.workspace_id AND b.variant_id = l.variant_id
               AND (b.store_id IS NULL OR b.store_id = r.store_id) AND b.deleted_at IS NULL
               AND b.receipt_date <= coalesce({order_day}, {refund_day})
-            ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON true
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {EXCLUDED} AND NOT {FREE_ITEM_REMOVAL}
         ORDER BY 2 DESC, h.external_order_id LIMIT 2000"""),

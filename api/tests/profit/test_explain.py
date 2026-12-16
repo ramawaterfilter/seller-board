@@ -220,6 +220,13 @@ def test_leaf_ratio_and_count_metrics(env):
         )
 
 
+def test_missing_fx_rate_nulls_money_ratios_in_the_drawer(env):
+    q = f"store={env['store']}&{WINDOW}&currency=JPY"
+    for metric in ("np_margin", "roas"):
+        body = ok(env, f"/explain/{metric}?{q}")
+        assert body["kind"] == "ratio" and body["ratio"] is None, metric
+
+
 @pytest.mark.req("REQ-081")
 def test_unknown_metric_is_404_envelope(env):
     r = get(env, f"/explain/ppc_acos?{WINDOW}")

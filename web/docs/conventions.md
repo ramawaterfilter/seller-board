@@ -46,6 +46,24 @@ it becomes a hook or util. Never import across page folders.
 - Pages use components, never raw `<button>`, `<input>`, `<select>`, `<textarea>` or `<table>`
   **[guard]**. If a component is missing, add it to the right layer first.
 
+## Where shared code lives (after phase 4)
+
+| Need | Import from |
+|---|---|
+| fetch, `ApiError`, writes with CSRF (`send`), file downloads | `services/http` |
+| auth wire types (`Identity`, `Grant`, `Challenge`) | `services/auth` |
+| profit wire types (`MoneyValue`, `Flag`, …), `profitPath` | `services/profit` |
+| costs wire types, `AMOUNT_PATTERN`, `PNL_LINE_LABELS` | `services/costs` |
+| preferences (theme, panel state) | `services/storage` |
+| GET with abort / 401 handling | `hooks/useApiGet` |
+| writes with busy / error / 409 reload | `hooks/useRunner` |
+| report filter context | `hooks/useReportFilter`; pure filter parsing in `utils/reportFilter` |
+| navigation, screen titles, route matching | `config/nav` |
+| ratios, P&L labels, regions, CSV / XLSX | `utils/format`, `utils/pnl`, `utils/geo`, `utils/xlsx` |
+
+Components may `import type` wire types from services; value imports from services stay in screens,
+hooks and services **[guard]**.
+
 ## Files and naming
 
 | Kind | Pattern | Example |
@@ -80,8 +98,8 @@ PascalCase. Every component or screen folder has `index.ts` and the matching
   screen go through the `Text` atom (`flex`, `grid`, `gap-*`, `col-span-*`, `w-*`,
   `max-w-*`, `p-*`, `m-*`, responsive prefixes).
 - Variants are a typed `Record<Variant, string>` in the component, joined with `utils/cx`.
-- Until the migration ends, legacy classes in `src/design/app.css` still work. Do not add new
-  legacy classes.
+- There is no global stylesheet besides `src/design/base.css` (element defaults on top of
+  Preflight). Never add classes there; style inside components.
 
 ## Visual quality
 

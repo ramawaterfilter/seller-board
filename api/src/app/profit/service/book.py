@@ -1,0 +1,242 @@
+"""Book building: ledger aggregates -> converted cells (CALC-026 FX at the store-local day's
+rate; a missing rate flags FX_MISSING and the money is reported as null, never as zero).
+Posted B2B documents and expenses join the same cells."""
+
+from collections import defaultdict
+from datetime import date, timedelta
+from decimal import Decimal
+from uuid import UUID
+
+from app.profit.domain import calcs, pnl
+from app.profit.domain.pnl import Components
+from app.profit.repo import b2b as b2b_read
+from app.profit.repo import read
+from app.profit.service.cells import ALLOCATION_QUANTUM, ZERO, Book, Cell
+from app.profit.service.fulfilment import (
+    add_courier_unallocated,
+    add_fulfilment,
+    add_returns,
+    courier_actuals,
+)
+from app.profit.service.fx import Fx
+
+
+def build_book(
+    conn,
+    workspace: UUID,
+    stores: list[dict],
+    start: date,
+    end: date,
+    currency: str,
+    grain: str = "variant",
+) -> Book:
+    fx = Fx(read.rates(conn, workspace))
+    book = Book(currency, [], labels=read.variant_labels(conn, workspace), grain=grain)
+    by_id = {s["id"]: s for s in stores}
+    ids = list(by_id)
+
+    def convert(amount, source: str, day: date, c: Components) -> Decimal:
+        if amount is None:
+            return None
+        found = fx.rate(source, currency, day)
+        if found is None:
+            c.flags.add("FX_MISSING")
+            return ZERO  # never shown: FX_MISSING nulls the money on the wire
+        book.lineage.update(found[1])
+        return calcs.fx(Decimal(amount), found[0])
+
+    def finish(cell: Cell):
+        if cell.store["channel_kind"] == "d2c":
+            cell.c.d2c_sales = pnl.sales(cell.c)
+        book.cells.append(cell)
+
+    for row in read.line_aggregates(conn, workspace, ids, start, end, grain):
+        store, c = by_id[row["store_id"]], Components()
+        cv = lambda v, c=c, row=row: convert(v, row["currency"], row["day"], c)  # noqa: E731
+        c.gross, c.promo, c.shipping_charged = (
+            cv(row["gross"]),
+            cv(row["promo"]),
+            cv(row["shipping"]),
+        )
+        c.output_tax = cv(row["tax"])
+        if store["tax_basis"] == "exclusive":
+            c.tax_exclusive_sales = c.output_tax
+        c.units = int(row["units"])
+        c.cogs = (
+            None
+            if row["cogs_missing"] or row["cogs"] is None
+            else convert(row["cogs"], row["cogs_currency"], row["day"], c)
+        )
+        finish(Cell(store, row["day"], row["variant_id"], c, int(row["orders"]), row["detail"]))
+    for row in read.refund_aggregates(conn, workspace, ids, start, end, grain):
+        store, c = by_id[row["store_id"]], Components()
+        c.refunded = convert(row["refunded"], row["currency"], row["day"], c)
+        c.refunded_tax = convert(row["refunded_tax"], row["currency"], row["day"], c)
+        if store["tax_basis"] == "exclusive":
+            c.tax_exclusive_refunds = c.refunded_tax
+        c.returned_units, c.sellable_returns = int(row["qty"]), int(row["sellable"])
+        if row["cogs_unknown"]:
+            c.cogs = None  # restoration unknown, like the sale's own COGS (GV-018)
+        elif row["cogs_restored"]:
+            c.cogs = -convert(row["cogs_restored"], row["cogs_currency"], row["day"], c)  # CALC-009
+        finish(Cell(store, row["day"], row["variant_id"], c, detail=row["detail"]))
+    for row in read.fee_aggregates(conn, workspace, ids, start, end, grain):
+        store, c = by_id[row["store_id"]], Components()
+        amount = convert(row["amount"], row["currency"], row["day"], c)
+        target = {"payment_fee": "payment_fees", "unclassified": "unclassified_fees"}.get(
+            row["pnl_line"], "other_fees"
+        )
+        setattr(c, target, amount)
+        finish(Cell(store, row["day"], None, c, detail=row["detail"]))
+    for row in read.spend_aggregates(conn, workspace, ids, start, end):
+        store, c = by_id[row["store_id"]], Components()
+        c.ad_spend = convert(row["spend"], row["currency"], row["day"], c)
+        if row["estimate"]:
+            c.flags.add("AD_SPEND_ESTIMATE")  # CSV spend is labelled "est." (rule 15)
+        finish(Cell(store, row["day"], None, c))
+    for row in read.order_counts(conn, workspace, ids, start, end, grain):
+        c = Components(orders=int(row["orders"]))
+        finish(Cell(by_id[row["store_id"]], row["day"], None, c, detail=row["detail"]))
+    add_b2b(conn, workspace, book, by_id, ids, start, end, convert, grain)
+    actuals = courier_actuals(read.courier_actuals(conn, workspace, ids))
+    add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert, actuals)
+    add_returns(conn, workspace, book, by_id, ids, start, end, convert, actuals)
+    add_courier_unallocated(conn, workspace, book, by_id, ids, start, end, convert)
+    add_expenses(conn, workspace, book, by_id, start, end, convert)
+    return book
+
+
+def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, grain) -> None:
+    """Posted B2B documents (WP-31; CALC-095 / CALC-096 / CALC-101). GST is charged on top, so it
+    is tax-exclusive output tax; credit notes are refunds of principal and tax; free (FOC) units
+    are 'Free goods & samples' (an expense, never Sales or COGS); freight borne is a shipping
+    cost."""
+    b2b = [i for i in ids if by_id[i]["channel"] == "b2b"]
+    if not b2b:
+        return
+    eliminate = any(s.get("group_view") for s in by_id.values())
+    for row in b2b_read.b2b_aggregates(conn, workspace, b2b, start, end, eliminate, grain):
+        store, c, day = by_id[row["store_id"]], Components(), row["day"]
+        cv = lambda v, c=c, day=day: convert(v, "INR", day, c)  # noqa: E731 - amounts are INR here
+        cost = None if row["cost_missing"] else row["cost"]
+        if row["doc_kind"] == "invoice" and row["foc"]:
+            c.variable_expenses = cv(cost) if cost is not None else ZERO
+            if cost is None:
+                c.flags.add("COGS_MISSING")
+        elif row["doc_kind"] == "invoice":
+            c.gross, c.output_tax = cv(row["taxable"]), cv(row["tax"])
+            c.tax_exclusive_sales = c.output_tax
+            c.units = int(row["qty"])
+            c.cogs = None if cost is None else cv(cost)
+        elif row["doc_kind"] == "freight" and row["taxable"] >= 0:
+            c.shipping_charged, c.output_tax = cv(row["taxable"]), cv(row["tax"])
+            c.tax_exclusive_sales = c.output_tax
+            c.shipping_costs = cv(row["freight_borne"])
+            if row["freight_borne"]:
+                book.configured.add("shipping")  # show the line the freight cost lands on
+        else:  # credit notes (and the freight they reverse): refunds of principal and GST
+            c.refunded, c.refunded_tax = cv(-row["taxable"]), cv(-row["tax"])
+            c.tax_exclusive_refunds = c.refunded_tax
+            c.returned_units = int(-row["qty"])
+        book.cells.append(
+            Cell(
+                store,
+                day,
+                row["variant_id"],
+                c,
+                int(row["docs"]) if row["doc_kind"] == "invoice" else 0,
+                row["detail"],
+            )
+        )
+    for row in b2b_read.b2b_doc_counts(conn, workspace, b2b, start, end, eliminate, grain):
+        book.cells.append(
+            Cell(
+                by_id[row["store_id"]],
+                row["day"],
+                None,
+                Components(orders=int(row["orders"])),
+                detail=row["detail"],
+            )
+        )
+
+
+def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: date, convert):
+    """WP-10: indirect expenses (CALC-024 recognition) and variable rules (CALC-091) become
+    store-day expense cells. A workspace-wide indirect expense is allocated across every
+    active store by that day's sales share (equal split on a day without sales), so a
+    single-store view shows its share and the consolidated view sums back exactly (CALC-023)."""
+    rules = read.expenses(conn, workspace, start, end)
+    if not rules:
+        return
+    all_stores = read.active_store_ids(conn, workspace)
+    weights: dict[tuple, Decimal] = defaultdict(lambda: ZERO)
+    for row in read.daily_store_sales(conn, workspace, start, end):
+        probe = Components()
+        weights[(row["store_id"], row["day"])] += convert(
+            row["sales"], row["currency"], row["day"], probe
+        )
+    per_store_day: dict[tuple, Components] = defaultdict(Components)
+    for cell in book.cells:
+        key = (cell.store["id"], cell.day)
+        per_store_day[key] = per_store_day[key] + cell.c
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    for rule in rules:
+        for day in days:
+            if day < rule["starts_on"] or (rule["ends_on"] and day > rule["ends_on"]):
+                continue
+            if rule["kind"] == "indirect":
+                c = Components()
+                amount = convert(
+                    calcs.recognized_on(
+                        rule["frequency"], rule["amount"], rule["starts_on"], rule["ends_on"], day
+                    ),
+                    rule["currency"],
+                    day,
+                    c,
+                )
+                if not amount:
+                    continue
+                targets = [rule["store_id"]] if rule["store_id"] else all_stores
+                shares = [max(weights[(s, day)], ZERO) for s in targets]
+                if not any(shares):
+                    shares = [Decimal(1)] * len(targets)
+                for store_id, part in zip(
+                    targets, calcs.allocate(amount, shares, ALLOCATION_QUANTUM), strict=True
+                ):
+                    if store_id in by_id and part:
+                        book.cells.append(
+                            Cell(
+                                by_id[store_id],
+                                day,
+                                None,
+                                Components(indirect_expenses=part, flags=set(c.flags)),
+                            )
+                        )
+                continue
+            stores = [rule["store_id"]] if rule["store_id"] else list(by_id)
+            for store_id in stores:
+                if store_id not in by_id:
+                    continue
+                base = per_store_day.get((store_id, day))
+                if base is None:
+                    continue
+                c = Components()
+                unit_amount = (
+                    convert(rule["amount"], rule["currency"], day, c)
+                    if rule["amount"] is not None
+                    else None
+                )
+                value = calcs.variable_expense(
+                    rule["calc_basis"],
+                    rate=rule["rate"],
+                    amount=unit_amount,
+                    sales=pnl.sales(base),
+                    orders=base.orders,
+                    units=base.units,
+                    ad_spend=base.ad_spend,
+                )
+                if not value:
+                    continue
+                target = "ad_expenses" if rule["show_under_advertising"] else "variable_expenses"
+                c = Components(flags=set(c.flags), **{target: value})
+                book.cells.append(Cell(by_id[store_id], day, None, c))

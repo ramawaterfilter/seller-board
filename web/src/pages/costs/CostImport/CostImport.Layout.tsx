@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { Download, Upload } from 'lucide-react';
-import { Badge, Button, Input, Text, Textarea } from '../../../components/atoms';
+import { Badge, Button, Input, Text, Textarea, When } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { When } from '../../../components/ui/When';
-import { send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { downloadFile } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
 import type { AppliedFile, CostImportProps, Feed, ImportProblem, ImportResult } from './CostImport.Types';
@@ -27,7 +26,7 @@ const HISTORY: DataColumn<AppliedFile>[] = [
 
 function summary(r: ImportResult) {
   if (r.already_applied) return 'This file was applied earlier';
-  return `${r.valid_rows} valid rows · ${r.errors.length} problems${r.batches != null ? ` · ${r.batches} batches added` : ''}`;
+  return `${r.valid_rows} valid rows · ${r.errors.length} problems${r.unchanged ? ` · ${r.unchanged} unchanged (same cost already on that date)` : ''}${r.batches != null ? ` · ${r.batches} batches added` : ''}`;
 }
 
 export function CostImport(p: CostImportProps) {

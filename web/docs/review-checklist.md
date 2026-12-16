@@ -10,7 +10,7 @@ Walk this before calling web work done.
 | Folder | no `index.ts`; file prefix does not match the folder; layer barrel not updated |
 | Registry | new component without a row in `components.md` |
 | Types | props defined inline instead of `X.Types.ts`; any `any` |
-| Styling | arbitrary colour; visual utilities in a page or template; a new class in `app.css` |
+| Styling | arbitrary colour; visual utilities in a page or template; a new rule in `design/base.css` that styles a component |
 | Money / time | amount not via `<Money>`; client-side money arithmetic; time not via `<When tz>` |
 | States | loading, empty, error or filled state missing |
 | Accessibility | icon button without `aria-label`; input without label; status by colour only; target < 44 px; axe fails |

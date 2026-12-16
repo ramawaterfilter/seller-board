@@ -1,12 +1,13 @@
 /* Tailwind v4 mapped onto the RCI design tokens (decision 2026-12-16, web/docs/conventions.md).
-   - Tokens stay in tokens.css / themes/*.css. `@theme inline` makes every utility resolve to
-     var(--token), so dark / light / RAMA remain pure token swaps (no `dark:` variants).
+   - Tokens stay in tokens.css / themes/*.css. The @theme inline block makes every utility resolve
+     to var(--token), so dark / light / RAMA remain pure token swaps (no `dark:` variants).
    - Default palette, fonts, sizes, radii and shadows are reset: only RCI values exist.
-   - No Preflight until migration phase 6: the legacy stylesheet sits in a lower cascade layer,
-     so unmigrated screens render exactly as before and utilities win where both apply. */
-@layer theme, legacy, utilities;
+   - Preflight on (migration phase 6, legacy app.css deleted); base.css adds the few element
+     defaults every screen relies on. Components carry all other styling. */
+@layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
-@import "./app.css" layer(legacy);
+@import "tailwindcss/preflight.css" layer(base);
+@import "./base.css";
 @import "tailwindcss/utilities.css" layer(utilities);
 
 @theme inline {

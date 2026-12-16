@@ -1,30 +1,58 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Building2, LogOut } from 'lucide-react';
-import { api, ApiError, type Grant, type Identity } from './api';
-import { Brand, EmptyState, ErrorNotice, ThemeButton } from './components/ui';
-import type { ScreenId } from './routes';
-import { Login } from './pages/Login';
+import { readPreference, writePreference } from './services/storage';
+import { api, ApiError } from './services/http';
+import { type Grant, type Identity } from './services/auth';
+import { ThemeToggle as ThemeButton } from './components/molecules/ThemeToggle';
+import { EmptyState } from './components/templates';
+import { DataQualityBar } from './components/organisms/DataQualityBar';
+import { LineageContext } from './components/organisms/LineageDrawer';
+import { Notice, Tabs } from './components/molecules';
+import { CommandPalette, ReportFilters, ScreenContractDrawer, Sidebar, TopBar } from './components/organisms';
+import { AppShell, AuthLayout, ErrorState } from './components/templates';
+import { FilterContext } from './hooks/useReportFilter';
+import { useWorkspaceDirectory } from './hooks/useWorkspaceDirectory';
+import { ROUTES, type ScreenId } from './routes';
+import { SCREEN_CONTRACTS } from './screenContracts.generated';
+import { Login } from './pages/auth/Login';
+import { WorkspacePicker } from './pages/auth/WorkspacePicker';
 import { Overview } from './pages/profit/Overview';
 import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
-import { AlertRouting, Alerts, Claims, MoneyBack } from './pages/exceptions/Exceptions';
-import { AccountingExport, Cashflow, ReportsCatalogue, Schedules } from './pages/reports/Reports';
+import { AlertRouting } from './pages/exceptions/AlertRouting';
+import { Alerts } from './pages/exceptions/Alerts';
+import { Claims } from './pages/exceptions/Claims';
+import { MoneyBack } from './pages/exceptions/MoneyBack';
+import { AccountingExport } from './pages/reports/AccountingExport';
+import { Cashflow } from './pages/reports/Cashflow';
+import { ReportsCatalogue } from './pages/reports/ReportsCatalogue';
+import { Schedules } from './pages/reports/Schedules';
 import { Bundles } from './pages/costs/Bundles';
 import { CostImport } from './pages/costs/CostImport';
 import { CourierActuals } from './pages/costs/Courier';
 import { LandedCost } from './pages/costs/LandedCost';
 import { RefundsReport } from './pages/costs/RefundsReport';
-import { Customers as B2BCustomers, InvoiceEntry } from './pages/b2b/B2B';
+import { Customers as B2BCustomers } from './pages/b2b/B2BCustomers';
+import { InvoiceEntry } from './pages/b2b/InvoiceEntry';
 import { Invoices } from './pages/b2b/Invoices';
-import { B2BImport, TaxMasters } from './pages/b2b/Masters';
-import { Collections, Performance } from './pages/b2b/Collections';
-import { Inbound, InventoryPlanner, ProductSettings, PurchaseOrders, StockHistory, Suppliers } from './pages/inventory/Inventory';
-import { Cohorts, LtvOverview, RepeatCustomers, ReplenishmentDue } from './pages/customers/Customers';
+import { B2BImport } from './pages/b2b/B2BImport';
+import { TaxMasters } from './pages/b2b/TaxMasters';
+import { Collections } from './pages/b2b/CollectionsList';
+import { Performance } from './pages/b2b/Performance';
+import { Inbound } from './pages/inventory/Inbound';
+import { InventoryPlanner } from './pages/inventory/InventoryPlanner';
+import { ProductSettings } from './pages/inventory/ProductSettings';
+import { PurchaseOrders } from './pages/inventory/PurchaseOrders';
+import { StockHistory } from './pages/inventory/StockHistory';
+import { Suppliers } from './pages/inventory/Suppliers';
+import { Cohorts } from './pages/customers/Cohorts';
+import { LtvOverview } from './pages/customers/LtvOverview';
+import { RepeatCustomers } from './pages/customers/RepeatCustomers';
+import { ReplenishmentDue } from './pages/customers/ReplenishmentDue';
 import { OrderItems } from './pages/profit/OrderItems';
 import { Regions } from './pages/profit/Regions';
 import { Trends } from './pages/profit/Trends';
 import { Mix } from './pages/profit/Mix';
-import { Targets } from './pages/Targets';
+import { Targets } from './pages/profit/Targets';
 import { Products } from './pages/costs/Products';
 import { CogsBatches } from './pages/costs/CogsBatches';
 import { FeeMapping } from './pages/costs/FeeMapping';
@@ -32,17 +60,16 @@ import { Expenses } from './pages/costs/Expenses';
 import { OrderRules } from './pages/costs/OrderRules';
 import { PaymentFees } from './pages/costs/PaymentFees';
 import { ShippingProfiles } from './pages/costs/ShippingProfiles';
-import { Channels } from './pages/Channels';
-import { Users } from './pages/Users';
-import { AccountSettings } from './pages/AccountSettings';
-import { MyAccess } from './pages/MyAccess';
+import { Channels } from './pages/channels/Channels';
+import { Users } from './pages/settings/Users';
+import { AccountSettings } from './pages/settings/AccountSettings';
+import { MyAccess } from './pages/settings/MyAccess';
 import { Diagnostics } from './pages/settings/Diagnostics';
-import { Help } from './pages/Help';
-import { SummaryDashboard } from './pages/Summary';
+import { Help } from './pages/settings/Help';
+import { SummaryDashboard } from './pages/profit/Summary';
 import { Stub } from './pages/Stub';
-import { Shell } from './shell/Shell';
-import { filterQuery, parseFilter, type ReportFilter } from './shell/filters';
-import { matchRoute, pathFor } from './shell/nav';
+import { filterQuery, parseFilter, type ReportFilter } from './utils/reportFilter';
+import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, tabLabel, tabsFor } from './config/nav';
 
 const HOME = pathFor('SCR-120');
 const currentLocation = () => ({ path: window.location.pathname, search: window.location.search });
@@ -59,11 +86,11 @@ export function App() {
   const [grantAttempt, setGrantAttempt] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
   const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('rci-theme') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
+    return readPreference('rci-theme') === 'light' ? 'light' : 'dark';
   });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('rci-theme', theme); } catch { /* Preference storage is optional. */ }
+    writePreference('rci-theme', theme);
   }, [theme]);
   useEffect(() => {
     const changed = () => setLocation(currentLocation());
@@ -131,20 +158,24 @@ export function App() {
     setIdentity(null); setWorkspace('');
     window.history.replaceState(null, '', '/auth/login'); setLocation(currentLocation());
   }, []);
+  const [searching, setSearching] = useState(false);
+  const openSearch = useCallback(() => setSearching(true), []);
+  const shellWorkspace = identity && !preview ? workspace : '';
+  const directory = useWorkspaceDirectory(shellWorkspace, preview, expireSession);
+  const filterValue = useMemo(() => ({ filter, setFilter }), [filter, setFilter]);
+  const lineage = useMemo(() => ({ workspace, preview, onSessionExpired: expireSession, go }),
+    [workspace, preview, expireSession, go]);
   const toggleTheme = () => setTheme(theme === 'dark' ? 'light' : 'dark');
   const themeButton = <ThemeButton theme={theme} toggle={toggleTheme} />;
 
-  if (loading) return <main className="loading-page" aria-busy="true"><Brand /><p role="status">Loading your workspace…</p></main>;
-  if (!identity && !preview) return <>{error && <div className="connection-banner"><ErrorNotice message={error} retry={() => void restoreSession()} /></div>}
-    <Login onAuthenticated={authenticated} preview={() => { setPreview(true); setError(''); navigate(HOME); }} theme={theme} toggleTheme={toggleTheme} /></>;
+  if (loading) return <AuthLayout busy><Notice>Loading your workspace…</Notice></AuthLayout>;
+  if (!identity && !preview) return <Login onAuthenticated={authenticated}
+    preview={() => { setPreview(true); setError(''); navigate(HOME); }} theme={theme} toggleTheme={toggleTheme}
+    notice={error && <ErrorState message={error} retry={() => void restoreSession()} />} />;
 
-  if (!preview && (!workspace || location.path === '/workspaces')) return <div className="workspace-page"><header className="auth-header"><Brand /><div className="inline-actions">{themeButton}<button className="text-button" onClick={() => void logout()} disabled={signingOut}><LogOut size={17} />Sign out</button></div></header>
-    <main className="workspace-main" id="main"><span className="eyebrow">YOUR BUSINESS, ORGANIZED</span><h1>Choose a workspace</h1><p>Select where you’d like to work. Only your assigned workspaces appear here.</p>
-      {error && <ErrorNotice message={error} />}
-      <div className="workspace-list">{identity?.workspace_ids.map((id, index) => <button className="workspace-card" key={id} onClick={() => { setWorkspace(id); navigate(location.path === '/workspaces' || location.path.startsWith('/auth') ? HOME : location.path + location.search); }}><span className="workspace-icon"><Building2 size={26} /></span><span><strong>{identity.workspaces?.find(w => w.id === id)?.name ?? `Workspace ${index + 1}`}</strong><span className="workspace-id">{id}</span></span><ArrowRight size={21} /></button>)}</div>
-      {!identity?.workspace_ids.length && <EmptyState title="No workspace assigned" detail="Ask your administrator to assign workspace access. Invitations and role management are still being built." />}
-      <p className="tiny">Demo workspaces are read only. Use your integration workspace to configure stores.</p>
-    </main></div>;
+  if (!preview && (!workspace || location.path === '/workspaces')) return <WorkspacePicker identity={identity}
+    error={error} theme={themeButton} onLogout={() => void logout()} signingOut={signingOut}
+    onPick={id => { setWorkspace(id); navigate(location.path === '/workspaces' || location.path.startsWith('/auth') ? HOME : location.path + location.search); }} />;
 
   const match = matchRoute(location.path);
   const screen = match?.screen ?? null;
@@ -309,13 +340,30 @@ export function App() {
     }
   }
 
-  return <Shell screen={screen} filter={filter} setFilter={setFilter} go={go} workspace={workspace}
-    workspaceName={workspaceName} preview={preview} theme={themeButton}
-    onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
-    onLogout={() => void logout()} signingOut={signingOut} onSessionExpired={expireSession}>
-    {error && <ErrorNotice message={error} />}
-    {!preview && grantError ? <ErrorNotice message={grantError} retry={() => setGrantAttempt(grantAttempt + 1)} />
-      : !preview && !grants ? <p role="status" className="panel loading-panel">Loading workspace permissions…</p>
-        : page()}
-  </Shell>;
+  const tabs = screen ? tabsFor(screen) : undefined;
+  const meta = screen ? SCREEN_CONTRACTS[screen] : undefined;
+  return <FilterContext.Provider value={filterValue}><LineageContext.Provider value={lineage}>
+    <AppShell
+      sidebar={<Sidebar screen={screen} workspaceName={workspaceName} preview={preview} go={go} onSearch={openSearch} />}
+      topBar={<TopBar directory={directory} workspaceName={workspaceName} preview={preview} theme={themeButton}
+        onSearch={openSearch} onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
+        onLogout={() => void logout()} signingOut={signingOut} />}
+      banner={preview ? 'Interface preview · No account access or business data' : undefined}
+      heading={screen ? { module: moduleTag(screen), title: screenTitle(screen), description: ROUTES[screen].name,
+        release: meta?.releases.length ? releaseTag(screen) : undefined } : undefined}
+      actions={screen && <ScreenContractDrawer screen={screen} />}
+      tabs={screen && tabs && <Tabs label="Related screens" tabs={tabs.map(id => ({ id, label: tabLabel(id) }))}
+        active={screen} onSelect={go} />}
+      filters={screen && isReporting(screen) && <ReportFilters directory={directory} />}
+      quality={screen && <DataQualityBar workspace={workspace} preview={preview} onSessionExpired={expireSession} go={go}
+        note="Sign in to a workspace to see source freshness; each figure shows its own flags" />}
+      footnote={meta ? [...meta.features].slice(0, 6).join(' / ') : 'Missing data is never shown as zero'}
+      overlays={<CommandPalette open={searching} onOpen={openSearch} onClose={() => setSearching(false)}
+        onPick={id => { setSearching(false); go(id); }} />}>
+      {error && <ErrorState message={error} />}
+      {!preview && grantError ? <ErrorState message={grantError} retry={() => setGrantAttempt(grantAttempt + 1)} />
+        : !preview && !grants ? <Notice>Loading workspace permissions…</Notice>
+          : page()}
+    </AppShell>
+  </LineageContext.Provider></FilterContext.Provider>;
 }

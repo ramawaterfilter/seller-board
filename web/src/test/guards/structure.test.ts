@@ -19,7 +19,7 @@ const IMPORT = /(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
 const SLOP = /(?<![\w-])(animate-(?:pulse|ping|bounce)|transition-all|hover:scale-[\w.]+|bg-(?:linear|radial|conic|gradient)-[\w-]+|font-(?:bold|extrabold|black)|uppercase|tracking-(?:wide|wider|widest)|[\w:-]+-\[-?\d+(?:\.\d+)?px\])(?![\w-])/g;
 const EMOJI = /\p{Extended_Pictographic}/gu;
 // Screens compose components; they may only lay them out (conventions.md "Styling"). Any other
-// class in a page's className="..." (colour, border, type, legacy app.css classes) is counted.
+// class in a page's className="..." (colour, border, type) is counted.
 const CLASS_ATTR = /className="([^"]*)"/g;
 const LAYOUT_CLASS = /^(?:(?:sm|md|lg|xl|2xl):)?(?:flex|inline-flex|grid|block|inline|inline-block|hidden|contents|sr-only|flex-(?:col|row|wrap|1|none|auto)|grid-cols-\d+|col-span-(?:\d+|full)|row-span-\d+|items-\w+|justify-\w+|self-\w+|content-\w+|place-\w+(?:-\w+)?|gap(?:-[xy])?-\d+(?:\.5)?|-?[pm][xytrbl]?-(?:\d+(?:\.5)?|auto)|(?:min-|max-)?[wh]-[\w/.]+|size-\d+|shrink-0|grow|basis-[\w/]+|order-\d+|overflow-[\w-]+|truncate|whitespace-[\w-]+|text-(?:left|right|center)|list-\w+|align-\w+)$/;
 
@@ -48,6 +48,9 @@ export function violationsIn(file: string, source: string): Partial<Record<Rule,
   const out: Partial<Record<Rule, number>> = {};
   const add = (rule: Rule, n: number) => { if (n) out[rule] = (out[rule] ?? 0) + n; };
   const imports = [...text.matchAll(IMPORT)].map(m => target(file, m[1])).filter((t): t is string => t !== null);
+  // Type-only imports carry no runtime coupling: components may use the wire types of services.
+  const valueImports = [...text.replace(/^\s*import type [^;]*;/gm, '').matchAll(IMPORT)]
+    .map(m => target(file, m[1])).filter((t): t is string => t !== null);
 
   if (file.startsWith('pages/')) {
     add('raw-control-in-page', count(CONTROL, text));
@@ -64,7 +67,7 @@ export function violationsIn(file: string, source: string): Partial<Record<Rule,
 
   const layer = layerOf(file);
   if (layer >= 0) {
-    add('layer-direction', imports.filter(t =>
+    add('layer-direction', valueImports.filter(t =>
       t.startsWith('pages/') || t.startsWith('services/') || layerOf(t) > layer).length);
   }
   return out;
@@ -101,67 +104,7 @@ function walk(dir: string): string[] {
 
 // Today's violations (2026-12-16). Lower or delete an entry when you fix it; never raise one.
 const ALLOWED: Record<string, number> = {
-  'fetch-outside-http:api.ts': 1,
-  'storage-outside-storage:App.tsx': 2,
-  'storage-outside-storage:components/DataQualityBar.tsx': 2,
-  'raw-control-in-page:pages/AccountSettings.tsx': 29,
-  'raw-control-in-page:pages/b2b/B2B.tsx': 39,
-  'raw-control-in-page:pages/b2b/Collections.tsx': 30,
-  'raw-control-in-page:pages/b2b/Invoices.tsx': 22,
-  'raw-control-in-page:pages/b2b/Masters.tsx': 38,
-  'raw-control-in-page:pages/Channels.tsx': 11,
-  'raw-control-in-page:pages/customers/Customers.tsx': 16,
-  'raw-control-in-page:pages/exceptions/Exceptions.tsx': 27,
-  'raw-control-in-page:pages/Help.tsx': 3,
-  'raw-control-in-page:pages/inventory/Inventory.tsx': 38,
-  'raw-control-in-page:pages/Login.tsx': 7,
-  'raw-control-in-page:pages/MyAccess.tsx': 3,
-  'raw-control-in-page:pages/profit/Chart.tsx': 1,
-  'raw-control-in-page:pages/profit/Mix.tsx': 6,
-  'raw-control-in-page:pages/profit/OrderItems.tsx': 8,
-  'raw-control-in-page:pages/profit/Overview.tsx': 11,
-  'page-imports-page:pages/profit/Overview.tsx': 1,
-  'raw-control-in-page:pages/profit/PnL.tsx': 6,
-  'raw-control-in-page:pages/profit/Regions.tsx': 9,
-  'raw-control-in-page:pages/profit/Trends.tsx': 7,
-  'raw-control-in-page:pages/reports/Reports.tsx': 32,
-  'raw-control-in-page:pages/settings/AccountTabs.tsx': 19,
-  'raw-control-in-page:pages/settings/Diagnostics.tsx': 5,
-  'raw-control-in-page:pages/settings/ParallelRun.tsx': 31,
-  'raw-control-in-page:pages/ShopifyReporting.tsx': 8,
-  'raw-control-in-page:pages/Summary.tsx': 4,
-  'raw-control-in-page:pages/Targets.tsx': 12,
-  'raw-control-in-page:pages/Users.tsx': 15,
-  // visual-class-in-page baseline (rule added 2026-12-16 with the costs migration)
-  'visual-class-in-page:pages/AccountSettings.tsx': 44,
-  'visual-class-in-page:pages/b2b/B2B.tsx': 87,
-  'visual-class-in-page:pages/b2b/Collections.tsx': 143,
-  'visual-class-in-page:pages/b2b/Invoices.tsx': 74,
-  'visual-class-in-page:pages/b2b/Masters.tsx': 104,
-  'visual-class-in-page:pages/Channels.tsx': 29,
-  'visual-class-in-page:pages/customers/Customers.tsx': 111,
-  'visual-class-in-page:pages/exceptions/Exceptions.tsx': 87,
-  'visual-class-in-page:pages/Help.tsx': 15,
-  'visual-class-in-page:pages/inventory/Inventory.tsx': 133,
-  'visual-class-in-page:pages/Login.tsx': 20,
-  'visual-class-in-page:pages/MyAccess.tsx': 10,
-  'visual-class-in-page:pages/profit/Chart.tsx': 20,
-  'visual-class-in-page:pages/profit/format.tsx': 1,
-  'visual-class-in-page:pages/profit/Mix.tsx': 69,
-  'visual-class-in-page:pages/profit/OrderItems.tsx': 26,
-  'visual-class-in-page:pages/profit/Overview.tsx': 57,
-  'visual-class-in-page:pages/profit/PnL.tsx': 24,
-  'visual-class-in-page:pages/profit/Regions.tsx': 45,
-  'visual-class-in-page:pages/profit/Trends.tsx': 33,
-  'visual-class-in-page:pages/reports/Reports.tsx': 109,
-  'visual-class-in-page:pages/settings/AccountTabs.tsx': 43,
-  'visual-class-in-page:pages/settings/Diagnostics.tsx': 32,
-  'visual-class-in-page:pages/settings/ParallelRun.tsx': 103,
-  'visual-class-in-page:pages/ShopifyReporting.tsx': 24,
-  'visual-class-in-page:pages/Stub.tsx': 2,
-  'visual-class-in-page:pages/Summary.tsx': 39,
-  'visual-class-in-page:pages/Targets.tsx': 38,
-  'visual-class-in-page:pages/Users.tsx': 41,
+
 };
 
 const srcDir = join(process.cwd(), 'src');
@@ -229,5 +172,8 @@ describe('web architecture guard', () => {
       .toEqual({ 'fetch-outside-http': 1, 'storage-outside-storage': 1 });
     expect(violationsIn('services/http/http.service.ts', "/* fetch( in a comment */ fetch('/x');")).toEqual({});
     expect(violationsIn('components/organisms/Table/Table.Component.tsx', "import { Button } from '../../atoms/Button';")).toEqual({});
+    expect(violationsIn('components/molecules/X/X.Types.ts', "import type { MoneyValue } from '../../../services/profit';")).toEqual({});
+    expect(violationsIn('components/molecules/X/X.Component.tsx', "import { profitPath } from '../../../services/profit';"))
+      .toEqual({ 'layer-direction': 1 });
   });
 });

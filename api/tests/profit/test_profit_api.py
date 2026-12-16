@@ -11,6 +11,8 @@ from alembic import command
 from alembic.config import Config
 from app.ledger.service.demo_seed import seed_demo
 from app.main import create_app
+from app.profit.domain import pnl
+from app.profit.service import views
 from app.settings import Settings
 from app.workspace.service.auth import PASSWORDS
 from app.workspace.service.auth_secrets import AuthSecrets
@@ -221,6 +223,25 @@ def test_missing_cogs_is_null_and_incomplete_never_zero(api):
 def test_missing_fx_rate_nulls_money(api):
     m = _get(api, "finance", "summary", currency="JPY", **WINDOW)["metrics"]
     assert "FX_MISSING" in m["flags"] and m["sales"] is None and m["status"] == "incomplete"
+    # Money-based ratios are unknown too (never a ratio of placeholder-zero sums, CALC-026);
+    # the unit-based refund rate does not depend on FX.
+    for key in ("np_margin", "gp_margin", "roi", "roas", "poas", "mer", "tacos", "aov"):
+        assert m[key] is None, key
+    assert m["units"] > 0 and m["pct_refunds"] is not None
+
+
+def test_missing_fx_rate_nulls_the_tile_change():
+    """Tiles follow today, which the seeded window does not reach, so the rule is pinned on the
+    helper: a rate gap on either side -> no change; an empty period stays a true 0 vs 0."""
+    sold = pnl.Components(gross=Decimal("100"))
+    gap = pnl.Components(gross=Decimal("40"))
+    gap.flags.add("FX_MISSING")
+    assert views.sales_change(sold, gap, "JPY", []) == {"delta": None, "pct": None}
+    assert views.sales_change(gap, sold, "JPY", ["FX_MISSING"]) == {"delta": None, "pct": None}
+    empty = views.sales_change(pnl.Components(), pnl.Components(), "JPY", [])
+    assert empty == {"delta": {"amount": "0.0000", "currency": "JPY"}, "pct": None}
+    up = views.sales_change(sold, pnl.Components(gross=Decimal("80")), "INR", [])
+    assert up == {"delta": {"amount": "20.0000", "currency": "INR"}, "pct": "0.2500"}
 
 
 def test_market_scope_limits_stores(api):

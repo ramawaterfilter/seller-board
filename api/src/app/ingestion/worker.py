@@ -17,20 +17,15 @@ import signal
 import time
 from uuid import UUID, uuid4
 
+from app.ingestion.repo import sync_jobs
+from app.ingestion.repo.sync_jobs import queue_call as _call  # noqa: F401  (tests call it)
 from app.ingestion.service import shopify
 from app.platform.audit import append_audit
 from app.platform.database import Database
 from app.settings import Settings, get_settings
-from sqlalchemy import text
 
 log = logging.getLogger("rci.sync_worker")
 SCHEDULE_EVERY_SECONDS = 300  # how often due connectors are looked up (the interval is a setting)
-
-
-async def _call(database: Database, sql: str, params: dict | None = None) -> list:
-    """A queue function call; no workspace is set (the definer function spans workspaces)."""
-    async with database.sessions.begin() as session:
-        return list((await session.execute(text(sql), params or {})).mappings().all())
 
 
 def stale_seconds(settings: Settings) -> int:
@@ -39,31 +34,20 @@ def stale_seconds(settings: Settings) -> int:
 
 
 async def schedule(database: Database, settings: Settings) -> int:
-    due = await _call(
-        database,
-        "SELECT * FROM ing.due_sync_connectors(make_interval(mins => :m))",
-        {"m": settings.sync_interval_minutes},
-    )
+    due = await sync_jobs.due_connectors(database, settings.sync_interval_minutes)
     queued = 0
     for row in due:
         job_id, trace = uuid4(), uuid4().hex
         async with database.transaction(row["workspace_id"]) as session:
             # A manual sync queued meanwhile wins (ux_shopify_sync_active); skip quietly.
-            inserted = (
-                await session.execute(
-                    text("""INSERT INTO ing.sync_job(id,workspace_id,connector_id,job_type,
-                      trace_id,params) VALUES (:id,:ws,:c,'shopify.scheduled',:trace,
-                      jsonb_build_object('requested_by',CAST(:u AS text),'trigger','schedule'))
-                      ON CONFLICT DO NOTHING RETURNING id"""),
-                    {
-                        "id": job_id,
-                        "ws": row["workspace_id"],
-                        "c": row["connector_id"],
-                        "trace": trace,
-                        "u": str(row["requested_by"]),
-                    },
-                )
-            ).scalar_one_or_none()
+            inserted = await sync_jobs.insert_scheduled(
+                session,
+                job_id,
+                row["workspace_id"],
+                row["connector_id"],
+                trace,
+                str(row["requested_by"]),
+            )
             if inserted is None:
                 continue
             await append_audit(
@@ -91,11 +75,7 @@ async def run_job(database: Database, settings: Settings, job) -> None:
         user = None
     if user is None:
         async with database.transaction(ws) as session:
-            await session.execute(
-                text("""UPDATE ing.sync_job SET state='failed',error_code='SYNC_NO_REQUESTER',
-                  finished_at=now() WHERE id=:id AND workspace_id=:ws"""),
-                {"id": job_id, "ws": ws},
-            )
+            await sync_jobs.fail_no_requester(session, ws, job_id)
             await append_audit(
                 session,
                 workspace_id=ws,
@@ -111,11 +91,7 @@ async def run_job(database: Database, settings: Settings, job) -> None:
             database, settings, ws, user, job["connector_id"], job_id, job["trace_id"]
         )
     async with database.transaction(ws) as session:
-        state, error = (
-            await session.execute(
-                text("SELECT state, error_code FROM ing.sync_job WHERE id=:id"), {"id": job_id}
-            )
-        ).one()
+        state, error = await sync_jobs.outcome(session, job_id)
     log.info(
         "sync job=%s connector=%s state=%s error=%s", job_id, job["connector_id"], state, error
     )
@@ -135,19 +111,13 @@ async def run(settings: Settings, *, once: bool = False, poll_seconds: float = 5
         while True:
             job = None
             try:
-                swept = (
-                    await _call(
-                        database,
-                        "SELECT ing.fail_stale_sync_jobs(make_interval(secs => :s)) AS n",
-                        {"s": stale_seconds(settings)},
-                    )
-                )[0]["n"]
+                swept = await sync_jobs.fail_stale(database, stale_seconds(settings))
                 if swept:
                     log.warning("sync stale jobs failed=%s error=SYNC_INTERRUPTED", swept)
                 if once or time.monotonic() >= next_schedule:
                     await schedule(database, settings)
                     next_schedule = time.monotonic() + SCHEDULE_EVERY_SECONDS
-                claimed = await _call(database, "SELECT * FROM ing.claim_sync_job()")
+                claimed = await sync_jobs.claim(database)
                 job = claimed[0] if claimed else None
                 if job:
                     # A cancel inside run_sync marks the job SYNC_INTERRUPTED and returns.

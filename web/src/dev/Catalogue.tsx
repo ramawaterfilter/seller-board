@@ -1,10 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Download, Trash2, Upload } from 'lucide-react';
-import { Badge, Button, Checkbox, IconButton, Input, MoneyText, Select, Text, Textarea } from '../components/atoms';
-import { Field, Notice, Panel, StatCard } from '../components/molecules';
-import { DataTable } from '../components/organisms';
+import { Badge, Brand, Button, Checkbox, IconButton, Input, MoneyText, Select, Text, Textarea, When } from '../components/atoms';
+import { ConfirmDelete, Field, Flags, MorePopover, Notice, Panel, ShareBar, StatCard, Tabs, ThemeToggle, ToggleGroup } from '../components/molecules';
+import { DataQualityBar, DataTable, Dialog } from '../components/organisms';
 import { EmptyState, ErrorState } from '../components/templates';
-import { Button as LegacyButton, Money, StaleBadge, StatusBadge, When } from '../components/ui';
 import { cx } from '../utils/cx';
 import '../design/themes/rama.css'; // dev-only preview of the RAMA token swap (not shipped)
 
@@ -34,6 +33,9 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function Catalogue() {
+  const [tab, setTab] = useState<'entity' | 'tax' | 'retention'>('entity');
+  const [view, setView] = useState<'compat' | 'cm'>('compat');
+  const [dialog, setDialog] = useState(false);
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? 'dark');
   const pick = (next: string) => { document.documentElement.dataset.theme = next; setTheme(next); };
   return <main className="mx-auto flex max-w-6xl flex-col gap-4 bg-bg p-6 font-ui text-md text-text">
@@ -98,6 +100,15 @@ export function Catalogue() {
         <StatCard label="Sellable returns" value="28.6%" detail="2 restocked" />
         <StatCard label="Refunded · GBP" value={<MoneyText value={{ amount: '928.8500', currency: 'GBP' }} />} detail="COGS restored —" />
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <ConfirmDelete name="Royal Mail profile" onConfirm={() => undefined} />
+        <Flags flags={['COGS_MISSING', 'AD_SPEND_ESTIMATE']} />
+      </div>
+      <Tabs label="Account settings" idPrefix="cat" active={tab} onSelect={setTab}
+        tabs={[{ id: 'entity', label: 'Entity & market' }, { id: 'tax', label: 'Tax' }, { id: 'retention', label: 'Retention' }]} />
+      <ToggleGroup label="P&L view" value={view} onChange={setView} options={[['compat', 'Compat mode'], ['cm', 'Contribution']]} />
+      <ShareBar segments={[{ key: 'shopify', percent: 62 }, { key: 'b2b', percent: 30 }, { key: 'other', percent: 8 }]} />
+      <div role="tabpanel" id={`cat-panel-${tab}`} aria-labelledby={`cat-tab-${tab}`}><Text tone="muted">Panel for {tab}</Text></div>
       <div className="flex flex-col gap-2">
         <Notice>Read only: downloads work; saving needs costing write access</Notice>
         <Notice tone="warning">41 products sold without a cost batch</Notice>
@@ -129,21 +140,20 @@ export function Catalogue() {
       <ErrorState message="Could not load costs" retry={() => undefined} />
     </Section>
 
-    <Section title="Legacy components (components/ui, before the layer migration)">
-      <div className="flex flex-wrap items-center gap-3">
-        <LegacyButton>Primary</LegacyButton><LegacyButton variant="secondary">Secondary</LegacyButton><LegacyButton variant="text">Text</LegacyButton>
-        <LegacyButton disabled>Disabled</LegacyButton>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        {(['success', 'warning', 'danger', 'info', 'neutral'] as const).map(t => <StatusBadge key={t} tone={t} label={t} />)}
-        <StaleBadge stale /><StaleBadge stale={false} />
-      </div>
+    <Section title="Shell and trust layer">
       <div className="flex flex-wrap items-center gap-4">
-        <Money value="1234567.8900" currency="INR" /><Money value="-178541.3400" currency="GBP" />
-        <Money value="0.0000" currency="USD" /><When value="2026-12-16T10:24:00+00:00" tz="Europe/London" />
+        <Brand /><ThemeToggle theme={theme} toggle={() => pick(theme === 'dark' ? 'light' : 'dark')} />
+        <When value="2026-12-16T10:24:00+00:00" tz="Europe/London" /><When value={null} tz="Asia/Kolkata" />
       </div>
-      <EmptyState title="No records match" detail="Empty state: what is missing and the next action." />
-      <ErrorState message="Error state: a safe message with a retry." retry={() => undefined} />
+      <div className="flex flex-wrap items-center gap-3">
+        <MorePopover label="More · P&L"><Text>Net sales (ex tax) <MoneyText value={{ amount: '148845.8800', currency: 'GBP' }} /></Text></MorePopover>
+        <Button variant="secondary" onClick={() => setDialog(true)}>Open dialog</Button>
+      </div>
+      <DataQualityBar workspace="" preview onSessionExpired={() => undefined} go={() => undefined}
+        note="Preview: sign in to a workspace to see source freshness" />
+      <Dialog open={dialog} title="Screen contract" onClose={() => setDialog(false)}>
+        <p className="m-0 px-5 pb-5 text-sm text-muted">Dialog body</p>
+      </Dialog>
     </Section>
   </main>;
 }

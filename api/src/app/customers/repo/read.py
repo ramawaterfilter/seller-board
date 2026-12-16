@@ -1,4 +1,4 @@
-"""Read model for customer economics: buyer identity per order and replenishment cycles.
+"""Read model for customer economics: buyer identity per order.
 Hashed customer ids only (no names, e-mails or addresses are stored anywhere, §4.2)."""
 
 from uuid import UUID
@@ -18,19 +18,3 @@ def order_buyers(conn, workspace: UUID, order_ids: list) -> dict:
         {"ws": workspace, "ids": order_ids},
     ).mappings()
     return {str(r["id"]): dict(r) for r in rows}
-
-
-def cycles(conn, workspace: UUID) -> list[dict]:
-    return [
-        dict(r)
-        for r in conn.execute(
-            text("""
-        SELECT c.id, c.variant_id, c.cycle_days, c.grace_days, c.revision, v.variant_sku AS sku,
-               p.title
-        FROM cust.replenishment_cycle c
-        JOIN cost.product_variant v ON v.id = c.variant_id
-        JOIN cost.product p ON p.id = v.product_id
-        WHERE c.workspace_id = :ws AND c.deleted_at IS NULL ORDER BY p.title, v.variant_sku"""),
-            {"ws": workspace},
-        ).mappings()
-    ]

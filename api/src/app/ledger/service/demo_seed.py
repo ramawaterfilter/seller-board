@@ -18,9 +18,8 @@ from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from app.ledger.domain.facts import Fee, Order, OrderLine, Refund, SpendDay
+from app.ledger.repo import demo
 from app.ledger.service.writer import StoreRef, WriteResult, ingest
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
 
 NS = UUID("0c4b8a52-6f1e-4d3a-9b7c-1e2f3a4b5c6d")
 CENT = Decimal("0.01")
@@ -166,20 +165,12 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
     stores: dict[str, StoreRef] = {}
     for m in MARKETS:
         entity = uuid5(NS, f"{workspace}:entity:{m.key}")
-        conn.execute(
-            text("""
-            INSERT INTO ws.legal_entity(id,workspace_id,name,country)
-            VALUES (:id,:ws,:name,:country)
-            ON CONFLICT DO NOTHING"""),
-            {"id": entity, "ws": workspace, "name": m.entity, "country": m.country},
+        demo.insert_legal_entity(
+            conn, {"id": entity, "ws": workspace, "name": m.entity, "country": m.country}
         )
         store = uuid5(NS, f"{workspace}:store:{m.key}")
-        conn.execute(
-            text("""
-            INSERT INTO ws.store(id,workspace_id,name,channel,market,currency,timezone,
-              legal_entity_id,tax_basis)
-            VALUES (:id,:ws,:name,'shopify',:market,:currency,:tz,:entity,:basis)
-            ON CONFLICT DO NOTHING"""),
+        demo.insert_store(
+            conn,
             {
                 "id": store,
                 "ws": workspace,
@@ -191,8 +182,8 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
                 "basis": "inclusive" if m.tax_inclusive else "exclusive",
             },
         )
-        conn.execute(
-            text("UPDATE ws.store SET tax_basis=:basis WHERE id=:id AND workspace_id=:ws"),
+        demo.set_store_tax_basis(
+            conn,
             {
                 "id": store,
                 "ws": workspace,
@@ -200,12 +191,8 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
             },
         )
         connector = uuid5(NS, f"{workspace}:connector:{m.key}")
-        conn.execute(
-            text("""
-            INSERT INTO ing.connector(id,workspace_id,store_id,connector_code,mode,status,
-              api_version,config,credential_ref)
-            VALUES (:id,:ws,:store,'CON-05','read','disconnected','2026-07',:config,:ref)
-            ON CONFLICT DO NOTHING""").bindparams(bindparam("config", type_=JSONB)),
+        demo.insert_connector(
+            conn,
             {
                 "id": connector,
                 "ws": workspace,
@@ -219,12 +206,8 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
                 },
             },
         )
-        conn.execute(
-            text("""
-            INSERT INTO ads.ad_account(workspace_id,connector_id,platform,spend_source,
-              external_account_id,legal_entity_id,currency,timezone)
-            VALUES (:ws,:connector,'meta_ads','connector',:ext,:entity,:currency,:tz)
-            ON CONFLICT DO NOTHING"""),
+        demo.insert_ad_account(
+            conn,
             {
                 "ws": workspace,
                 "connector": connector,
@@ -235,13 +218,7 @@ def _setup(conn, workspace: UUID) -> dict[str, StoreRef]:
             },
         )
         for code, line in FEE_TAXONOMY.items():
-            conn.execute(
-                text("""
-                INSERT INTO ledger.fee_taxonomy(workspace_id,channel,fee_code,pnl_line,
-                  classified_at)
-                VALUES (:ws,'shopify',:code,:line,now()) ON CONFLICT DO NOTHING"""),
-                {"ws": workspace, "code": code, "line": line},
-            )
+            demo.insert_fee_taxonomy(conn, {"ws": workspace, "code": code, "line": line})
         stores[m.key] = StoreRef(store, workspace, "shopify", entity, connector)
     return stores
 
@@ -250,10 +227,8 @@ def _catalogue(conn, workspace: UUID, stores: dict[str, StoreRef], start: date, 
     for sku, (title, cogs, _) in PRODUCTS.items():
         product = uuid5(NS, f"{workspace}:product:{sku}")
         variant = uuid5(NS, f"{workspace}:variant:{sku}")
-        conn.execute(
-            text("""
-            INSERT INTO cost.product(id,workspace_id,internal_sku,title,tags) VALUES
-            (:id,:ws,:sku,:title,:tags) ON CONFLICT DO NOTHING"""),
+        demo.insert_product(
+            conn,
             {
                 "id": product,
                 "ws": workspace,
@@ -262,18 +237,10 @@ def _catalogue(conn, workspace: UUID, stores: dict[str, StoreRef], start: date, 
                 "tags": ["synthetic", "filters" if "GF" in sku else "consumables"],
             },
         )
-        conn.execute(
-            text("""
-            INSERT INTO cost.product_variant(id,workspace_id,product_id,variant_sku) VALUES
-            (:id,:ws,:product,:sku) ON CONFLICT DO NOTHING"""),
-            {"id": variant, "ws": workspace, "product": product, "sku": sku},
-        )
+        demo.insert_variant(conn, {"id": variant, "ws": workspace, "product": product, "sku": sku})
         for ref in stores.values():
-            conn.execute(
-                text("""
-                INSERT INTO cost.sku_map(workspace_id,store_id,variant_id,channel_sku,matched_by)
-                VALUES (:ws,:store,:variant,:sku,'sku') ON CONFLICT DO NOTHING"""),
-                {"ws": workspace, "store": ref.id, "variant": variant, "sku": sku},
+            demo.insert_sku_map(
+                conn, {"ws": workspace, "store": ref.id, "variant": variant, "sku": sku}
             )
         # Quarterly multi-channel batches in INR; candle COGS starts 90 days late so the
         # early candle sales stay cogs_missing (GV-018), never zero.
@@ -282,12 +249,8 @@ def _catalogue(conn, workspace: UUID, stores: dict[str, StoreRef], start: date, 
             m for m in _months(first, end) if m.month in (1, 4, 7, 10) or m == first.replace(day=1)
         ):
             batch = uuid5(NS, f"{workspace}:batch:{sku}:{quarter}")
-            conn.execute(
-                text("""
-                INSERT INTO cost.cost_batch(id,workspace_id,variant_id,method,receipt_date,
-                  unit_cost,currency,source,comment)
-                VALUES (:id,:ws,:variant,'period',:day,:cost,'INR','manual','SYNTH quarterly batch')
-                ON CONFLICT DO NOTHING"""),
+            demo.insert_cost_batch(
+                conn,
                 {
                     "id": batch,
                     "ws": workspace,
@@ -304,10 +267,8 @@ def _fx(conn, workspace: UUID, start: date, end: date) -> None:
             continue
         for month in _months(start, end):
             drift = Decimal((month.month % 5) - 2) * Decimal("0.35")
-            conn.execute(
-                text("""
-                INSERT INTO ws.currency_rate(workspace_id,base,quote,rate_date,rate,source)
-                VALUES (:ws,:base,'INR',:day,:rate,'manual') ON CONFLICT DO NOTHING"""),
+            demo.insert_currency_rate(
+                conn,
                 {"ws": workspace, "base": m.currency, "day": month, "rate": m.fx_to_inr + drift},
             )
 
@@ -459,7 +420,7 @@ def seed_demo(
     not_after: datetime | None = None,
 ) -> WriteResult:
     """Seed (or top up, idempotently) the demo workspace up to `as_of` inclusive."""
-    conn.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(workspace)})
+    demo.set_workspace(conn, {"ws": str(workspace)})
     start = as_of - timedelta(days=days - 1)
     stores = _setup(conn, workspace)
     _catalogue(conn, workspace, stores, start, as_of)

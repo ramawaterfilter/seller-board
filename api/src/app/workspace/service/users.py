@@ -7,10 +7,11 @@ from uuid import UUID, uuid4
 
 from app.errors import AppError
 from app.platform.audit import append_audit
+from app.workspace.repo import grants as grant_rows
+from app.workspace.repo import invitations, sessions
+from app.workspace.repo import users as user_rows
 from app.workspace.service.auth import PASSWORDS
 from app.workspace.service.session import token_hash
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -86,18 +87,7 @@ def _guards(actor_id: UUID, target_id: UUID, grants: list[dict]) -> None:
 async def _admin_count(
     session: AsyncSession, workspace: UUID, *, exclude: UUID | None = None
 ) -> int:
-    row = await session.execute(
-        text("""
-        SELECT count(DISTINCT p.user_id) FROM ws.permission_scope p
-        JOIN ws."user" u ON u.id = p.user_id
-        WHERE p.workspace_id = :ws AND u.status = 'active'
-          AND p.function_code IN ('*','users.manage')
-          AND p.user_id <> COALESCE(CAST(:exclude AS uuid),
-                '00000000-0000-0000-0000-000000000000'::uuid)
-    """),
-        {"ws": workspace, "exclude": str(exclude) if exclude else None},
-    )
-    return int(row.scalar_one())
+    return await grant_rows.admin_count(session, workspace, exclude)
 
 
 def _assert_admin_remains(count: int) -> None:
@@ -106,74 +96,18 @@ def _assert_admin_remains(count: int) -> None:
 
 
 async def _role_id(session: AsyncSession, workspace: UUID, name: str) -> UUID:
-    found = (
-        await session.execute(
-            text("SELECT id FROM ws.role WHERE workspace_id=:ws AND name=:name"),
-            {"ws": workspace, "name": name},
-        )
-    ).scalar_one_or_none()
+    found = await grant_rows.role_id(session, workspace, name)
     if found:
         return found
     created = uuid4()
-    await session.execute(
-        text(
-            "INSERT INTO ws.role(id,workspace_id,name) VALUES (:id,:ws,:name) "
-            "ON CONFLICT DO NOTHING"
-        ),
-        {"id": created, "ws": workspace, "name": name},
-    )
-    return (
-        await session.execute(
-            text("SELECT id FROM ws.role WHERE workspace_id=:ws AND name=:name"),
-            {"ws": workspace, "name": name},
-        )
-    ).scalar_one()
+    await grant_rows.insert_role(session, created, workspace, name)
+    return await grant_rows.existing_role_id(session, workspace, name)
 
 
 async def list_users(session: AsyncSession, workspace: UUID) -> list[dict]:
-    users = (
-        (
-            await session.execute(
-                text("""
-            SELECT DISTINCT u.id,u.email,u.display_name,u.status,u.mfa_email_enabled
-            FROM ws."user" u JOIN ws.permission_scope p ON p.user_id=u.id
-            WHERE p.workspace_id=:ws
-            ORDER BY u.display_name,u.id
-        """),
-                {"ws": workspace},
-            )
-        )
-        .mappings()
-        .all()
-    )
-    grants = (
-        (
-            await session.execute(
-                text("""
-            SELECT p.user_id,p.function_code,p.product_scope,p.market_scope,r.name AS role_name
-            FROM ws.permission_scope p
-            JOIN ws.role r ON r.id=p.role_id AND r.workspace_id=p.workspace_id
-            WHERE p.workspace_id=:ws
-            ORDER BY p.user_id,p.function_code,p.product_scope,p.market_scope
-        """),
-                {"ws": workspace},
-            )
-        )
-        .mappings()
-        .all()
-    )
-    last_login = dict(
-        (
-            await session.execute(
-                text("""
-            SELECT user_id,max(created_at) FROM ws.session
-            WHERE user_id IN (SELECT user_id FROM ws.permission_scope WHERE workspace_id=:ws)
-            GROUP BY user_id
-        """),
-                {"ws": workspace},
-            )
-        ).all()
-    )
+    users = await user_rows.directory(session, workspace)
+    grants = await grant_rows.workspace_grants(session, workspace)
+    last_login = await sessions.last_logins(session, workspace)
     by_user: dict[UUID, list[dict]] = {}
     roles: dict[UUID, str] = {}
     for grant in grants:
@@ -203,19 +137,7 @@ async def list_users(session: AsyncSession, workspace: UUID) -> list[dict]:
 
 
 async def list_invitations(session: AsyncSession, workspace: UUID) -> list[dict]:
-    rows = (
-        (
-            await session.execute(
-                text("""
-            SELECT id,email,role_name,grants,status,created_at,expires_at,accepted_at
-            FROM ws.invitation WHERE workspace_id=:ws ORDER BY created_at DESC,id
-        """),
-                {"ws": workspace},
-            )
-        )
-        .mappings()
-        .all()
-    )
+    rows = await invitations.list_for(session, workspace)
     now = datetime.now(UTC)
     return [
         {
@@ -248,26 +170,14 @@ async def create_invitation(
 ) -> dict:
     email = email.strip()
     normalized = normalize_grants(grants)
-    existing = (
-        await session.execute(
-            text("""
-        SELECT 1 FROM ws."user" u JOIN ws.permission_scope p ON p.user_id=u.id
-        WHERE lower(u.email::text)=lower(:email) AND p.workspace_id=:ws
-    """),
-            {"email": email, "ws": workspace},
-        )
-    ).scalar_one_or_none()
+    existing = await user_rows.member_by_email(session, email, workspace)
     if existing:
         raise AppError(409, "ALREADY_A_MEMBER", "That person already has access to this workspace.")
     invitation_id, token = uuid4(), secrets.token_urlsafe(32)
     now = datetime.now(UTC)
     try:
-        await session.execute(
-            text("""
-            INSERT INTO ws.invitation(id,workspace_id,email,role_name,grants,token_hash,
-                                      invited_by,expires_at)
-            VALUES (:id,:ws,:email,:role,:grants,:hash,:actor,:expires)
-        """).bindparams(bindparam("grants", type_=JSONB)),
+        await invitations.insert(
+            session,
             {
                 "id": invitation_id,
                 "ws": workspace,
@@ -309,15 +219,7 @@ async def create_invitation(
 async def revoke_invitation(
     session: AsyncSession, *, workspace: UUID, actor_id: UUID, invitation_id: UUID, trace_id: str
 ) -> None:
-    changed = (
-        await session.execute(
-            text("""
-        UPDATE ws.invitation SET status='revoked', revision=revision+1
-        WHERE id=:id AND workspace_id=:ws AND status='pending'
-    """),
-            {"id": invitation_id, "ws": workspace},
-        )
-    ).rowcount
+    changed = await invitations.revoke(session, invitation_id, workspace)
     if not changed:
         raise AppError(404, "NOT_FOUND", "Invitation was not found.")
     await append_audit(
@@ -341,74 +243,35 @@ async def accept_invitation(
     now = datetime.now(UTC)
     async with database.sessions.begin() as session:
         # Reach the row by proving possession of the token; workspace context follows.
-        await session.execute(
-            text("SELECT set_config('app.invitation_lookup', :hash, true)"),
-            {"hash": token_hash(token)},
-        )
-        invitation = (
-            (
-                await session.execute(
-                    text("SELECT * FROM ws.invitation WHERE token_hash=:hash FOR UPDATE"),
-                    {"hash": token_hash(token)},
-                )
-            )
-            .mappings()
-            .one_or_none()
-        )
+        await invitations.unlock_by_token(session, token_hash(token))
+        invitation = await invitations.by_token_for_update(session, token_hash(token))
         if invitation is None:
             raise AppError(404, "NOT_FOUND", "Invitation was not found.")
         if invitation["status"] != "pending" or invitation["expires_at"] <= now:
             raise AppError(409, "INVITATION_UNAVAILABLE", "This invitation is no longer valid.")
-        await session.execute(
-            text("SELECT set_config('app.workspace_id', :ws, true)"),
-            {"ws": str(invitation["workspace_id"])},
-        )
+        await invitations.scope_to_workspace(session, invitation["workspace_id"])
         workspace = invitation["workspace_id"]
-        user = (
-            (
-                await session.execute(
-                    text('SELECT id,password_hash,status FROM ws."user" WHERE email=:email'),
-                    {"email": invitation["email"]},
-                )
-            )
-            .mappings()
-            .one_or_none()
-        )
+        user = await user_rows.credential_by_email(session, invitation["email"])
         hashed = await asyncio.to_thread(PASSWORDS.hash, password)
         if user is None:
             user_id = uuid4()
-            await session.execute(
-                text("""
-                INSERT INTO ws."user"(id,email,display_name,password_hash,status)
-                VALUES (:id,:email,:name,:hash,'active')
-            """),
-                {
-                    "id": user_id,
-                    "email": invitation["email"],
-                    "name": display_name.strip(),
-                    "hash": hashed,
-                },
+            await user_rows.insert_active(
+                session,
+                user_id=user_id,
+                email=invitation["email"],
+                name=display_name.strip(),
+                hashed=hashed,
             )
         else:
             user_id = user["id"]
             # Never overwrite an existing credential; only activate and fill a blank password.
-            await session.execute(
-                text("""
-                UPDATE ws."user" SET status='active', display_name=:name,
-                  password_hash=COALESCE(password_hash,:hash), failed_attempts=0, locked_until=NULL
-                WHERE id=:id
-            """),
-                {"id": user_id, "name": display_name.strip(), "hash": hashed},
+            await user_rows.activate(
+                session, user_id=user_id, name=display_name.strip(), hashed=hashed
             )
         role_id = await _role_id(session, workspace, invitation["role_name"])
         for grant in invitation["grants"]:
-            await session.execute(
-                text("""
-                INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,function_code,
-                                                product_scope,market_scope,granted_by)
-                VALUES (:ws,:user,:role,:code,:product,:market,:actor)
-                ON CONFLICT DO NOTHING
-            """),
+            await grant_rows.insert_grant_if_absent(
+                session,
                 {
                     "ws": workspace,
                     "user": user_id,
@@ -419,13 +282,7 @@ async def accept_invitation(
                     "actor": invitation["invited_by"],
                 },
             )
-        await session.execute(
-            text("""
-            UPDATE ws.invitation SET status='accepted', accepted_at=:now,
-              accepted_user_id=:user, revision=revision+1 WHERE id=:id
-        """),
-            {"id": invitation["id"], "now": now, "user": user_id},
-        )
+        await invitations.mark_accepted(session, invitation["id"], now, user_id)
         await append_audit(
             session,
             workspace_id=workspace,
@@ -451,42 +308,20 @@ async def replace_grants(
 ) -> dict:
     normalized = normalize_grants(grants)
     _guards(actor_id, user_id, normalized)
-    target = (
-        await session.execute(text('SELECT status FROM ws."user" WHERE id=:id'), {"id": user_id})
-    ).scalar_one_or_none()
+    target = await user_rows.status(session, user_id)
     if target is None:
         raise AppError(404, "NOT_FOUND", "User was not found.")
-    before = (
-        (
-            await session.execute(
-                text("""
-            SELECT function_code,product_scope,market_scope FROM ws.permission_scope
-            WHERE workspace_id=:ws AND user_id=:user
-            ORDER BY function_code,product_scope,market_scope
-        """),
-                {"ws": workspace, "user": user_id},
-            )
-        )
-        .mappings()
-        .all()
-    )
+    before = await grant_rows.user_grants(session, workspace, user_id)
     if target == "active":
         others = await _admin_count(session, workspace, exclude=user_id)
         _assert_admin_remains(
             others + (1 if any(g["function_code"] in ADMIN_FUNCTIONS for g in normalized) else 0)
         )
     role_id = await _role_id(session, workspace, role_name)
-    await session.execute(
-        text("DELETE FROM ws.permission_scope WHERE workspace_id=:ws AND user_id=:user"),
-        {"ws": workspace, "user": user_id},
-    )
+    await grant_rows.delete_user_grants(session, workspace, user_id)
     for grant in normalized:
-        await session.execute(
-            text("""
-            INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,function_code,
-                                            product_scope,market_scope,granted_by)
-            VALUES (:ws,:user,:role,:code,:product,:market,:actor)
-        """),
+        await grant_rows.insert_grant(
+            session,
             {
                 "ws": workspace,
                 "user": user_id,
@@ -530,26 +365,14 @@ async def set_user_status(
             raise AppError(403, "SELF_DEACTIVATION_FORBIDDEN", "You cannot deactivate yourself.")
         # Every caller of this route already holds users.manage, so they are themselves an
         # active administrator and the "at least one admin remains" rule cannot be broken here.
-    before = (
-        await session.execute(text('SELECT status FROM ws."user" WHERE id=:id'), {"id": user_id})
-    ).scalar_one_or_none()
+    before = await user_rows.status(session, user_id)
     if before is None:
         raise AppError(404, "NOT_FOUND", "User was not found.")
     # Membership of this workspace is what the actor may change; other workspaces are untouched.
-    member = (
-        await session.execute(
-            text("SELECT 1 FROM ws.permission_scope WHERE workspace_id=:ws AND user_id=:user"),
-            {"ws": workspace, "user": user_id},
-        )
-    ).scalar_one_or_none()
+    member = await grant_rows.is_member(session, workspace, user_id)
     if not member:
         raise AppError(404, "NOT_FOUND", "User was not found.")
-    changed = (
-        await session.execute(
-            text('UPDATE ws."user" SET status=:status,revision=revision+1 WHERE id=:id'),
-            {"status": status, "id": user_id},
-        )
-    ).rowcount
+    changed = await user_rows.set_status(session, user_id, status)
     if changed:
         await append_audit(
             session,

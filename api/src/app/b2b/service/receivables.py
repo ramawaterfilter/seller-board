@@ -3,62 +3,30 @@
 Receipts are append-only (a reversal is a new row); allocations go to posted invoices only and
 never below zero outstanding (DB trigger). TDS withheld is a recoverable asset, never bad debt.
 Export receivables stay in the invoice currency; INR is at the invoice rate, and the gain or loss
-at the receipt rate is recorded on the allocation (CALC-099). ⚠ settings need CA confirmation."""
+at the receipt rate is recorded on the allocation (CALC-099). ⚠ settings need CA confirmation.
+SQL in repo/receivables.py."""
 
+import json
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal
-
-from sqlalchemy import text
+from decimal import Decimal, InvalidOperation
 
 from app.b2b.domain.receivables import BUCKETS, dso, ecl, receivable, tds_incremental
+from app.b2b.repo import customers as customer_repo
+from app.b2b.repo import receivables as repo
 from app.b2b.service.common import dec, guarded
 from app.errors import AppError
 
 ZERO = Decimal(0)
-LIVE_RECEIPT = (
-    "r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM b2b.receipt x WHERE x.reversal_of = r.id)"
-)
-SETTLED = f"""
-  SELECT a.invoice_id, sum(a.allocated_amount) AS paid, sum(a.tds_allocated) AS tds,
-         sum(a.bank_charges_allocated) AS charges, sum(a.fx_gain_loss) AS fx_gain
-    FROM b2b.receipt_allocation a JOIN b2b.receipt r ON r.id = a.receipt_id
-   WHERE a.workspace_id = :ws AND {LIVE_RECEIPT}
-   GROUP BY a.invoice_id"""
 DEFAULT_ECL = {"0-30": "0.005", "31-45": "0.01", "46-60": "0.05", "61-90": "0.10", ">90": "0.25"}
 
 
 def open_invoices(conn, workspace, customer_id=None) -> list[dict]:
     """Posted invoices with what is settled and credited, oldest first."""
-    return [
-        dict(r)
-        for r in conn.execute(
-            text(f"""
-            WITH settled AS ({SETTLED})
-            SELECT i.id, i.doc_no, i.doc_date, i.due_date, i.doc_type, i.currency, i.fx_rate, i.grand_total,
-                   i.taxable_total, i.customer_id, i.legal_entity_id, i.credit_terms_days, i.realisation_due_date,
-                   c.legal_name AS customer, c.customer_code, c.tds_194q_deductor, c.credit_limit,
-                   COALESCE(s.paid, 0) AS paid, COALESCE(s.tds, 0) AS tds, COALESCE(s.charges, 0) AS charges,
-                   COALESCE(s.fx_gain, 0) AS fx_gain,
-                   COALESCE((SELECT sum(n.grand_total) FROM b2b.credit_note n
-                             WHERE n.linked_invoice_id = i.id AND n.status = 'posted'), 0) AS credited
-            FROM b2b.invoice i JOIN b2b.customer c ON c.id = i.customer_id
-            LEFT JOIN settled s ON s.invoice_id = i.id
-            WHERE i.workspace_id = :ws AND i.status = 'posted' {"AND i.customer_id = :cust" if customer_id else ""}
-            ORDER BY i.doc_date, i.created_at"""),
-            {"ws": workspace, "cust": customer_id},
-        ).mappings()
-    ]
+    return repo.open_invoices(conn, workspace, customer_id)
 
 
 def _settings(conn, workspace) -> dict:
-    rows = conn.execute(
-        text("""SELECT e.id, s.udyam_registered, COALESCE(s.msme_payment_days, 45) AS msme_days,
-                       COALESCE(s.tds_194q_rate, 0.001) AS tds_rate, COALESCE(s.tds_threshold, 5000000) AS tds_threshold,
-                       COALESCE(p.dso_window_days, 90) AS window, p.ecl_matrix
-                FROM ws.legal_entity e LEFT JOIN tax.entity_setting s ON s.legal_entity_id = e.id
-                LEFT JOIN b2b.policy p ON p.legal_entity_id = e.id WHERE e.workspace_id = :ws"""),
-        {"ws": workspace},
-    ).mappings()
+    rows = repo.entity_settings(conn, workspace)
     return {r["id"]: dict(r) | {"ecl_matrix": r["ecl_matrix"] or DEFAULT_ECL} for r in rows}
 
 
@@ -158,16 +126,7 @@ def aging(conn, workspace, as_of: date | None = None) -> dict:
 
 def record_receipt(conn, workspace, user_id, body: dict) -> dict:
     """A receipt with explicit allocations, or FIFO to the oldest open invoices in its currency."""
-    customer = (
-        conn.execute(
-            text(
-                "SELECT id, legal_entity_id FROM b2b.customer WHERE id = :c AND workspace_id = :ws"
-            ),
-            {"c": body["customer_id"], "ws": workspace},
-        )
-        .mappings()
-        .first()
-    )
+    customer = customer_repo.entity_of(conn, workspace, body["customer_id"])
     if customer is None:
         raise AppError(404, "NOT_FOUND", "Customer was not found.")
     amount, tds, charges = (
@@ -181,10 +140,8 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
     if body["currency"] == "INR" and fx != 1:
         raise AppError(422, "VALIDATION_ERROR", "INR receipts have a rate of 1.")
     invoices = {str(i["id"]): i for i in open_invoices(conn, workspace, customer["id"])}
-    receipt_id = conn.execute(
-        text("""INSERT INTO b2b.receipt (workspace_id, legal_entity_id, customer_id, receipt_date, mode, bank_ref,
-                amount_received, currency, fx_rate, tds_withheld, tds_section, bank_charges, maker_id)
-                VALUES (:ws, :e, :c, :d, :mode, :ref, :amt, :cur, :fx, :tds, :sec, :chg, :u) RETURNING id"""),
+    receipt_id = repo.insert_receipt(
+        conn,
         {
             "ws": workspace,
             "e": customer["legal_entity_id"],
@@ -200,7 +157,7 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
             "chg": charges,
             "u": user_id,
         },
-    ).scalar_one()
+    )
     if body.get("allocations"):
         plan = [
             (
@@ -242,10 +199,8 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
                     422, "CURRENCY_MISMATCH", "The receipt and invoice currencies differ."
                 )
             gain = paid * (fx - inv["fx_rate"])  # CALC-099: realised FX difference, never Sales
-            conn.execute(
-                text("""INSERT INTO b2b.receipt_allocation (workspace_id, receipt_id, invoice_id, allocated_amount,
-                        tds_allocated, bank_charges_allocated, fx_gain_loss, currency)
-                        VALUES (:ws, :r, :i, :a, :t, :c, :g, :cur)"""),
+            repo.insert_allocation(
+                conn,
                 {
                     "ws": workspace,
                     "r": receipt_id,
@@ -278,83 +233,41 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
 
 def reverse_receipt(conn, workspace, user_id, receipt_id, reason: str) -> dict:
     """A bounced cheque or a wrong entry: a new reversal row; the original stays as evidence."""
-    r = (
-        conn.execute(
-            text(
-                "SELECT * FROM b2b.receipt WHERE id = :id AND workspace_id = :ws AND reversal_of IS NULL"
-            ),
-            {"id": receipt_id, "ws": workspace},
-        )
-        .mappings()
-        .first()
-    )
+    r = repo.original_receipt(conn, workspace, receipt_id)
     if r is None:
         raise AppError(404, "NOT_FOUND", "Receipt was not found.")
-    row = conn.execute(
-        text("""INSERT INTO b2b.receipt (workspace_id, legal_entity_id, customer_id, receipt_date, mode, bank_ref,
-                amount_received, currency, fx_rate, tds_withheld, tds_section, bank_charges, reversal_of, reason, maker_id)
-                SELECT workspace_id, legal_entity_id, customer_id, :d, mode, bank_ref, amount_received, currency, fx_rate,
-                       tds_withheld, tds_section, bank_charges, id, :reason, :u FROM b2b.receipt WHERE id = :id
-                ON CONFLICT DO NOTHING RETURNING id"""),
-        {"d": datetime.now(UTC).date(), "reason": reason, "u": user_id, "id": receipt_id},
-    ).scalar_one_or_none()
+    row = repo.insert_reversal(conn, receipt_id, datetime.now(UTC).date(), reason, user_id)
     if row is None:
         raise AppError(409, "ALREADY_REVERSED", "This receipt is already reversed.")
     return {"id": row, "reversal_of": receipt_id}
 
 
 def list_receipts(conn, workspace) -> list[dict]:
-    return [
-        dict(r)
-        for r in conn.execute(
-            text("""
-        SELECT r.id, r.receipt_date, r.mode, r.bank_ref, r.amount_received, r.currency, r.fx_rate, r.tds_withheld,
-               r.bank_charges, r.reversal_of, r.reason, c.legal_name AS customer,
-               EXISTS (SELECT 1 FROM b2b.receipt x WHERE x.reversal_of = r.id) AS reversed,
-               COALESCE((SELECT sum(a.allocated_amount + a.tds_allocated + a.bank_charges_allocated)
-                         FROM b2b.receipt_allocation a WHERE a.receipt_id = r.id), 0) AS allocated
-        FROM b2b.receipt r JOIN b2b.customer c ON c.id = r.customer_id
-        WHERE r.workspace_id = :ws ORDER BY r.receipt_date DESC, r.created_at DESC LIMIT 300"""),
-            {"ws": workspace},
-        ).mappings()
-    ]
+    return repo.list_receipts(conn, workspace)
 
 
 def policy(conn, workspace) -> list[dict]:
     return [
         dict(r) | {"ecl_matrix": r["ecl_matrix"] or DEFAULT_ECL}
-        for r in conn.execute(
-            text("""SELECT e.id AS legal_entity_id, e.name, COALESCE(p.dso_window_days, 90) AS dso_window_days,
-                       p.ecl_matrix, COALESCE(p.stock_deduction, false) AS stock_deduction, p.revision
-                FROM ws.legal_entity e LEFT JOIN b2b.policy p ON p.legal_entity_id = e.id
-                WHERE e.workspace_id = :ws AND e.active AND e.country IN ('IN', 'India') ORDER BY e.name"""),
-            {"ws": workspace},
-        ).mappings()
+        for r in repo.policies(conn, workspace)
     ]
 
 
 def put_policy(conn, workspace, user_id, entity_id, body: dict) -> dict:
-    current = conn.execute(
-        text(
-            "SELECT revision FROM b2b.policy WHERE legal_entity_id = :e AND workspace_id = :ws FOR UPDATE"
-        ),
-        {"e": entity_id, "ws": workspace},
-    ).scalar_one_or_none()
+    current = repo.lock_policy_revision(conn, workspace, entity_id)
     if current != body.get("revision"):
         raise AppError(409, "REVISION_CONFLICT", "The policy changed; reload and try again.")
-    conn.execute(
-        text("""INSERT INTO b2b.policy (legal_entity_id, workspace_id, dso_window_days, ecl_matrix, stock_deduction, updated_by)
-                VALUES (:e, :ws, :w, CAST(:m AS jsonb), :sd, :u)
-                ON CONFLICT (legal_entity_id) DO UPDATE SET dso_window_days = EXCLUDED.dso_window_days,
-                  ecl_matrix = EXCLUDED.ecl_matrix, stock_deduction = EXCLUDED.stock_deduction,
-                  updated_by = EXCLUDED.updated_by, updated_at = now(), revision = b2b.policy.revision + 1"""),
-        {
-            "e": entity_id,
-            "ws": workspace,
-            "w": body["dso_window_days"],
-            "m": body["ecl_matrix_json"],
-            "sd": body["stock_deduction"],
-            "u": user_id,
-        },
-    )
+    repo.upsert_policy(conn, workspace, entity_id, user_id, body)
     return {"legal_entity_id": entity_id, "revision": (current or 0) + 1}
+
+
+def ecl_matrix_json(matrix: dict) -> str:
+    """Validate the provision rates (fractions 0..1) and serialise them for b2b.policy."""
+    try:
+        if any(not (0 <= Decimal(v) <= 1) for v in matrix.values()):
+            raise InvalidOperation
+    except InvalidOperation as exc:
+        raise AppError(
+            422, "VALIDATION_ERROR", "Provision rates are fractions between 0 and 1."
+        ) from exc
+    return json.dumps(matrix)

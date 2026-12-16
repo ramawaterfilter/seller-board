@@ -7,11 +7,11 @@ from uuid import UUID, uuid4
 
 from app.errors import AppError
 from app.platform.audit import append_audit
+from app.workspace.repo import challenges, sessions, users
 from app.workspace.service.session import issue_session, token_hash
 from app.workspace.service.totp import verify_totp
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
-from sqlalchemy import text
 
 PASSWORDS = PasswordHasher()
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(32))
@@ -65,32 +65,19 @@ class AuthService:
         )
 
     async def failed(self, session, user, now):
-        await session.execute(
-            text("""
-            UPDATE ws."user" SET failed_attempts=failed_attempts+1,
-              locked_until=CASE WHEN failed_attempts+1>=5 THEN :until ELSE locked_until END
-            WHERE id=:id
-        """),
-            {"id": user["id"], "until": now + timedelta(minutes=15)},
-        )
+        await users.record_failure(session, user["id"], now + timedelta(minutes=15))
 
     async def login(
         self, email: str, password: str, method: str, trace_id: str, old_token: str | None = None
     ):
         now = datetime.now(UTC)
         async with self.database.sessions.begin() as session:
-            result = await session.execute(
-                text('SELECT * FROM ws."user" WHERE email=:email FOR UPDATE'), {"email": email}
-            )
-            user = result.mappings().one_or_none()
+            user = await users.by_email_for_update(session, email)
             valid = await asyncio.to_thread(
                 password_matches, user["password_hash"] if user else None, password
             )
             if user and user["locked_until"] and user["locked_until"] <= now:
-                await session.execute(
-                    text('UPDATE ws."user" SET failed_attempts=0, locked_until=NULL WHERE id=:id'),
-                    {"id": user["id"]},
-                )
+                await users.clear_lock(session, user["id"])
             locked = user and user["locked_until"] and user["locked_until"] > now
             if not valid or user is None or user["status"] != "active" or locked:
                 if user and not locked:
@@ -101,74 +88,37 @@ class AuthService:
             if self.password_only:
                 if PASSWORDS.check_needs_rehash(user["password_hash"]):
                     hashed = await asyncio.to_thread(PASSWORDS.hash, password)
-                    await session.execute(
-                        text('UPDATE ws."user" SET password_hash=:hash WHERE id=:id'),
-                        {"hash": hashed, "id": user["id"]},
-                    )
-                await session.execute(
-                    text('UPDATE ws."user" SET failed_attempts=0, locked_until=NULL WHERE id=:id'),
-                    {"id": user["id"]},
-                )
-                await session.execute(
-                    text(
-                        "UPDATE ws.auth_challenge SET consumed_at=:now "
-                        "WHERE user_id=:user AND consumed_at IS NULL"
-                    ),
-                    {"now": now, "user": user["id"]},
-                )
+                    await users.set_password_hash(session, user["id"], hashed)
+                await users.clear_lock(session, user["id"])
+                await challenges.consume_open(session, now, user["id"])
                 if old_token:
-                    await session.execute(
-                        text("UPDATE ws.session SET revoked_at=:now WHERE token_hash=:h"),
-                        {"now": now, "h": token_hash(old_token)},
-                    )
+                    await sessions.revoke_at(session, now, token_hash(old_token))
                 token = await issue_session(session, user["id"], now, mfa_verified=False)
                 await self.record(session, "login.success", trace_id, user["id"], "password_local")
                 return token
             if method == "totp":
-                secret = (
-                    await session.execute(
-                        text("""
-                    SELECT id FROM ws.mfa_secret WHERE user_id=:user AND method='totp'
-                      AND consumed_at IS NULL
-                """),
-                        {"user": user["id"]},
-                    )
-                ).scalar_one_or_none()
+                secret = await challenges.totp_secret_id(session, user["id"])
                 if secret is None:
                     return AppError(403, "MFA_NOT_ENROLLED", "Authenticator is not enrolled.")
             elif not user["mfa_email_enabled"]:
                 return AppError(403, "MFA_NOT_ENROLLED", "Email verification is not enabled.")
-            await session.execute(
-                text(
-                    "UPDATE ws.auth_challenge SET consumed_at=:now "
-                    "WHERE user_id=:user AND consumed_at IS NULL"
-                ),
-                {"now": now, "user": user["id"]},
-            )
+            await challenges.consume_open(session, now, user["id"])
             challenge = uuid4()
             code = f"{secrets.randbelow(1000000):06d}" if method == "email" else None
-            await session.execute(
-                text("""
-                INSERT INTO ws.auth_challenge(id,user_id,method,code_hash,expires_at)
-                VALUES (:id,:user,:method,:hash,:expires)
-            """),
-                {
-                    "id": challenge,
-                    "user": user["id"],
-                    "method": method,
-                    "hash": self.secrets.otp_digest(challenge, code) if code else None,
-                    "expires": now + timedelta(minutes=5),
-                },
+            await challenges.insert(
+                session,
+                challenge_id=challenge,
+                user_id=user["id"],
+                method=method,
+                hash=self.secrets.otp_digest(challenge, code) if code else None,
+                expires=now + timedelta(minutes=5),
             )
             if code:
                 try:
                     async with asyncio.timeout(10):
                         await self.sender.send(user["email"], code)
                 except Exception:
-                    await session.execute(
-                        text("UPDATE ws.auth_challenge SET consumed_at=:now WHERE id=:id"),
-                        {"id": challenge, "now": now},
-                    )
+                    await challenges.consume(session, challenge, now)
                     await self.record(session, "login.delivery_failure", trace_id, user["id"])
                     return AppError(
                         503,
@@ -177,10 +127,7 @@ class AuthService:
                     )
             if PASSWORDS.check_needs_rehash(user["password_hash"]):
                 hashed = await asyncio.to_thread(PASSWORDS.hash, password)
-                await session.execute(
-                    text('UPDATE ws."user" SET password_hash=:hash WHERE id=:id'),
-                    {"hash": hashed, "id": user["id"]},
-                )
+                await users.set_password_hash(session, user["id"], hashed)
             await self.record(session, "login.mfa_required", trace_id, user["id"], method)
             return {"challenge_id": str(challenge), "method": method, "expires_in": 300}
 
@@ -188,33 +135,12 @@ class AuthService:
         now = datetime.now(UTC)
         error = AppError(401, "INVALID_MFA_CODE", "Verification code is invalid or expired.")
         async with self.database.sessions.begin() as session:
-            user_id = (
-                await session.execute(
-                    text("SELECT user_id FROM ws.auth_challenge WHERE id=:id"), {"id": challenge_id}
-                )
-            ).scalar_one_or_none()
+            user_id = await challenges.owner(session, challenge_id)
             if user_id is None:
                 await self.record(session, "login.mfa_failure", trace_id)
                 return error
-            user = (
-                (
-                    await session.execute(
-                        text('SELECT * FROM ws."user" WHERE id=:id FOR UPDATE'), {"id": user_id}
-                    )
-                )
-                .mappings()
-                .one()
-            )
-            challenge = (
-                (
-                    await session.execute(
-                        text("SELECT * FROM ws.auth_challenge WHERE id=:id FOR UPDATE"),
-                        {"id": challenge_id},
-                    )
-                )
-                .mappings()
-                .one()
-            )
+            user = await users.by_id_for_update(session, user_id)
+            challenge = await challenges.for_update(session, challenge_id)
             if (
                 user["status"] != "active"
                 or challenge["consumed_at"] is not None
@@ -225,29 +151,14 @@ class AuthService:
                 await self.record(session, "login.mfa_failure", trace_id, user_id)
                 return error
             if user["locked_until"] and user["locked_until"] <= now:
-                await session.execute(
-                    text('UPDATE ws."user" SET failed_attempts=0, locked_until=NULL WHERE id=:id'),
-                    {"id": user_id},
-                )
+                await users.clear_lock(session, user_id)
             step = None
             if challenge["method"] == "email":
                 valid = hmac.compare_digest(
                     self.secrets.otp_digest(challenge_id, code), challenge["code_hash"]
                 )
             else:
-                enrolled = (
-                    (
-                        await session.execute(
-                            text("""
-                    SELECT * FROM ws.mfa_secret WHERE user_id=:id AND method='totp'
-                      AND consumed_at IS NULL FOR UPDATE
-                """),
-                            {"id": user_id},
-                        )
-                    )
-                    .mappings()
-                    .one_or_none()
-                )
+                enrolled = await challenges.totp_secret_for_update(session, user_id)
                 if enrolled:
                     step = verify_totp(
                         self.secrets.decrypt(bytes(enrolled["secret_enc"])),
@@ -257,33 +168,18 @@ class AuthService:
                     )
                 valid = step is not None
             if not valid:
-                await session.execute(
-                    text("UPDATE ws.auth_challenge SET attempts=attempts+1 WHERE id=:id"),
-                    {"id": challenge_id},
-                )
+                await challenges.add_attempt(session, challenge_id)
                 await self.failed(session, user, now)
                 await self.record(
                     session, "login.mfa_failure", trace_id, user_id, challenge["method"]
                 )
                 return error
             if step is not None:
-                await session.execute(
-                    text("UPDATE ws.mfa_secret SET last_verified_step=:step WHERE id=:id"),
-                    {"step": step, "id": enrolled["id"]},
-                )
-            await session.execute(
-                text("UPDATE ws.auth_challenge SET consumed_at=:now WHERE id=:id"),
-                {"now": now, "id": challenge_id},
-            )
-            await session.execute(
-                text('UPDATE ws."user" SET failed_attempts=0,locked_until=NULL WHERE id=:id'),
-                {"id": user_id},
-            )
+                await challenges.set_totp_step(session, step, enrolled["id"])
+            await challenges.consume(session, challenge_id, now)
+            await users.clear_lock(session, user_id)
             if old_token:
-                await session.execute(
-                    text("UPDATE ws.session SET revoked_at=:now WHERE token_hash=:h"),
-                    {"now": now, "h": token_hash(old_token)},
-                )
+                await sessions.revoke_at(session, now, token_hash(old_token))
             token = await issue_session(session, user_id, now)
             await self.record(session, "login.success", trace_id, user_id, challenge["method"])
             return token

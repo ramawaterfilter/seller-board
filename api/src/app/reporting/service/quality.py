@@ -11,11 +11,11 @@ but are not an issue (a store with no data yet is not an error).
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import text
-
+from app.costing.service.products import hidden_variant_ids
 from app.platform.diagnostics import STORE_SOURCES, _source
 from app.profit.domain import calcs
 from app.profit.service import report
+from app.reporting.repo import quality as repo
 
 MAX_AGE_HOURS = Decimal(24)
 SEVERITY = {"error": 0, "warning": 1, "info": 2}
@@ -68,68 +68,16 @@ def _counts(conn, workspace, ids, start: date, end: date) -> dict:
     params = {"ws": workspace, "stores": ids, "from": start, "to": end}
     # ponytail: ignores inclusion rules that drop an excluded order's fees (the amount, from
     # the book, does not); count via the profit read model if that gap ever matters.
-    fees = conn.execute(
-        text("""
-        SELECT count(*) FROM ledger.fee_event f
-        JOIN ws.store s ON s.id = f.store_id
-        LEFT JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
-        WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores)
-          AND (f.posted_ts AT TIME ZONE s.timezone)::date BETWEEN :from AND :to
-          AND coalesce(t.pnl_line, 'unclassified') = 'unclassified'"""),
-        params,
-    ).scalar_one()
-    courier = conn.execute(  # the rows report.add_courier_unallocated keeps in totals
-        text("""
-        SELECT count(*) FROM ing.courier_charge c
-        WHERE c.workspace_id = :ws AND c.store_id = ANY(:stores)
-          AND c.invoice_date BETWEEN :from AND :to AND c.matched_order_id IS NULL
-          AND c.match_status IN ('unmatched', 'ambiguous', 'disputed')
-          AND NOT EXISTS (SELECT 1 FROM ing.courier_invoice i WHERE i.id = c.courier_invoice_id
-                          AND i.footing_status = 'unbalanced')"""),
-        params,
-    ).scalar_one()
-    ad_days = conn.execute(
-        text("""
-        SELECT count(DISTINCT (ad_account_id, day)) FROM ads.ad_spend_day
-        WHERE workspace_id = :ws AND store_id = ANY(:stores) AND day BETWEEN :from AND :to
-          AND source = 'csv_upload'"""),
-        params,
-    ).scalar_one()
-    # Current state, not period-bound: latest inventory level per Shopify object whose
-    # location has no inv.location_map row (shopify_normalize skips those levels).
-    locations = conn.execute(
-        text("""
-        SELECT count(DISTINCT l.body->'location'->>'name') FROM (
-          SELECT DISTINCT ON (r.connector_id, r.external_id) r.workspace_id, r.body
-          FROM ing.raw_payload r JOIN ing.connector c ON c.id = r.connector_id
-          WHERE r.workspace_id = :ws AND c.store_id = ANY(:stores)
-            AND r.object_type = 'inventory_level'
-          ORDER BY r.connector_id, r.external_id, r.received_at DESC) l
-        WHERE NOT EXISTS (SELECT 1 FROM inv.location_map m
-          WHERE m.workspace_id = l.workspace_id AND m.source = 'shopify_location'
-            AND m.location = l.body->'location'->>'name')"""),
-        params,
-    ).scalar_one()
+    fees = repo.unclassified_fee_events(conn, params)
+    courier = repo.unmatched_courier_charges(conn, params)
+    ad_days = repo.csv_ad_account_days(conn, params)
+    locations = repo.unmapped_locations(conn, params)
     return {"fees": fees, "courier": courier, "ad_days": ad_days, "locations": locations}
 
 
 def sources(conn, workspace, ids) -> list[dict]:
     """SCR-114 store sources (same SQL and CALC-013 rule as diagnostics), scoped stores only."""
-    rows = conn.execute(
-        text("""
-        SELECT now() AS as_of, s.id AS store_id, s.name AS store_name,
-          (SELECT max(o.order_ts) FROM ledger.order_header o
-            WHERE o.workspace_id = s.workspace_id AND o.store_id = s.id) AS orders,
-          (SELECT max(f.posted_ts) FROM ledger.fee_event f
-            WHERE f.workspace_id = s.workspace_id AND f.store_id = s.id) AS fees,
-          (SELECT (max(a.day) + 1)::timestamp AT TIME ZONE s.timezone
-             FROM ads.ad_spend_day a
-            WHERE a.workspace_id = s.workspace_id AND a.store_id = s.id) AS ad_spend,
-          (SELECT max(c.last_success_at) FROM ing.connector c
-            WHERE c.workspace_id = s.workspace_id AND c.store_id = s.id) AS connector
-        FROM ws.store s WHERE s.workspace_id = :ws AND s.id = ANY(:stores) ORDER BY s.name"""),
-        {"ws": workspace, "stores": ids},
-    ).mappings()
+    rows = repo.store_sources(conn, workspace, ids)
     return [
         {"store_id": r["store_id"], "store_name": r["store_name"]}
         | _source(src, r[src], r["as_of"], MAX_AGE_HOURS)
@@ -162,6 +110,8 @@ def quality(conn, workspace, stores: list[dict], currency: str, start: date, end
         for c in cells
         if c.variant and ("COGS_MISSING" in c.c.flags or (c.c.cogs is None and c.c.units))
     }
+    # Hidden products (SCR-020 display filter) leave data-quality checks; totals keep them.
+    no_cogs -= hidden_variant_ids(conn, workspace)
     if no_cogs:
         checks.append(
             _check(
@@ -263,3 +213,18 @@ def quality(conn, workspace, stores: list[dict], currency: str, start: date, end
             c["amount"] = c["share"] = None
     checks.sort(key=lambda c: (SEVERITY[c["severity"]], -c["count"]))
     return {"checks": checks, "sources": found}
+
+
+async def data_quality(db, workspace, user_id, f) -> tuple:
+    """Same scope and period as /profit/summary -> (currency, start, end, quality(...))."""
+
+    def build(conn):
+        stores, currency, today = report.context(
+            conn, workspace, user_id, f.entity, f.channel, f.store, f.currency
+        )
+        first = report.first_day(conn, workspace, stores)
+        start, end = report.resolve_period(f.period, today, first, f.start, f.end)
+        return currency, start, end, quality(conn, workspace, stores, currency, start, end)
+
+    async with db.transaction(workspace) as session:
+        return await session.run_sync(build)

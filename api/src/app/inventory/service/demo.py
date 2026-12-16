@@ -12,7 +12,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import text
+from app.inventory.repo import demo as repo
 
 NS = uuid5(NAMESPACE_URL, "rci:synthetic:inventory")
 WAREHOUSES = {  # market -> (code, name, kind)
@@ -28,37 +28,27 @@ def _id(workspace, *parts) -> str:
 
 
 def seed_inventory(conn, workspace, as_of: date, days: int = 365) -> int:
-    conn.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(workspace)})
+    repo.set_workspace(conn, workspace)
     start = as_of - timedelta(days=days - 1)
-    stores = conn.execute(
-        text("SELECT id, market FROM ws.store WHERE workspace_id = :ws"), {"ws": workspace}
-    ).all()
-    variants = dict(
-        conn.execute(
-            text("SELECT id, variant_sku FROM cost.product_variant WHERE workspace_id = :ws"),
-            {"ws": workspace},
-        ).all()
-    )
+    stores = repo.stores(conn, workspace)
+    variants = dict(repo.variants(conn, workspace))
     wh_of_store = {}
     for store_id, market in stores:
         code, name, kind = WAREHOUSES[market]
         wh = _id(workspace, "warehouse", code)
-        conn.execute(
-            text("""INSERT INTO inv.warehouse (id, workspace_id, code, name, kind)
-                    VALUES (:id, :ws, :code, :name, :kind) ON CONFLICT DO NOTHING"""),
+        repo.insert_warehouse(
+            conn,
             {"id": wh, "ws": workspace, "code": code, "name": name, "kind": kind},
         )
-        conn.execute(
-            text("""INSERT INTO inv.fulfilment_source (store_id, workspace_id, warehouse_id)
-                    VALUES (:s, :ws, :wh) ON CONFLICT DO NOTHING"""),
+        repo.insert_fulfilment_source(
+            conn,
             {"s": store_id, "ws": workspace, "wh": wh},
         )
         wh_of_store[store_id] = wh
     factory = _id(workspace, "warehouse", "WH-IN-FACTORY")
     for source, location in (("shopify_location", "Rama Factory"), ("b2b_warehouse", "Factory")):
-        conn.execute(
-            text("""INSERT INTO inv.location_map (id, workspace_id, source, location, warehouse_id)
-                    VALUES (:id, :ws, :src, :loc, :wh) ON CONFLICT DO NOTHING"""),
+        repo.insert_location_map(
+            conn,
             {
                 "id": _id(workspace, "map", source, location),
                 "ws": workspace,
@@ -68,15 +58,7 @@ def seed_inventory(conn, workspace, as_of: date, days: int = 365) -> int:
             },
         )
     sold: dict = defaultdict(int)
-    for store_id, variant, day, units in conn.execute(
-        text("""SELECT h.store_id, l.variant_id, ((h.order_ts) AT TIME ZONE s.timezone)::date,
-                       sum(l.qty_ordered)
-                FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
-                JOIN ws.store s ON s.id = h.store_id
-                WHERE h.workspace_id = :ws AND l.variant_id IS NOT NULL
-                GROUP BY 1, 2, 3"""),
-        {"ws": workspace},
-    ):
+    for store_id, variant, day, units in repo.units_sold_by_store(conn, workspace):
         if store_id in wh_of_store and start <= day <= as_of:
             sold[(wh_of_store[store_id], variant, day)] += int(units)
     snapshots, movements = [], []
@@ -135,18 +117,10 @@ def seed_inventory(conn, workspace, as_of: date, days: int = 365) -> int:
                     }
                 )
     if snapshots:
-        conn.execute(
-            text("""INSERT INTO inv.stock_snapshot (workspace_id, warehouse_id, variant_id, day,
-                      available, reserved, damaged, source)
-                    VALUES (:ws, :wh, :v, :day, :available, :reserved, :damaged, 'synthetic')
-                    ON CONFLICT DO NOTHING"""),
-            snapshots,
-        )
+        repo.insert_snapshots(conn, snapshots)
     if movements:
-        conn.execute(
-            text("""INSERT INTO inv.stock_movement (id, workspace_id, warehouse_id, variant_id,
-                      day, kind, qty, reference)
-                    VALUES (:id, :ws, :wh, :v, :day, :kind, :qty, :ref) ON CONFLICT DO NOTHING"""),
+        repo.insert_movements(
+            conn,
             [
                 {
                     "id": m[0],
@@ -173,19 +147,13 @@ def _suppliers_and_orders(conn, workspace, variants: dict, as_of: date) -> None:
         (filters, "SYNTH Filters Pvt Ltd", 30, 10),
         (candles, "SYNTH Candle Works", 20, 7),
     ):
-        conn.execute(
-            text("""INSERT INTO inv.supplier (id, workspace_id, name, currency, mfg_days, ship_days,
-                      payment_terms)
-                    VALUES (:id, :ws, :name, 'INR', :mfg, :ship, '30 days net')
-                    ON CONFLICT DO NOTHING"""),
+        repo.insert_supplier(
+            conn,
             {"id": sid, "ws": workspace, "name": name, "mfg": mfg, "ship": ship},
         )
     if "SKU-CANDLE-2" in by_sku:
-        conn.execute(
-            text("""INSERT INTO inv.product_setting (workspace_id, variant_id, supplier_id,
-                      mfg_days,
-                      ship_days, buffer_days, target_days, moq, carton)
-                    VALUES (:ws, :v, :s, 20, 7, 5, 60, 48, 24) ON CONFLICT DO NOTHING"""),
+        repo.insert_product_setting(
+            conn,
             {"ws": workspace, "v": by_sku["SKU-CANDLE-2"], "s": candles},
         )
     orders = (
@@ -194,12 +162,8 @@ def _suppliers_and_orders(conn, workspace, variants: dict, as_of: date) -> None:
     )
     for number, supplier, code, status, lines in orders:
         po = _id(workspace, "po", number)
-        conn.execute(
-            text("""INSERT INTO inv.purchase_order (id, workspace_id, number, supplier_id,
-                      warehouse_id, status, currency, freight, ordered_on, expected_on, shipped_on)
-                    VALUES (:id, :ws, :n, :s, :wh, :status, 'INR', 2400, :ordered, :expected,
-                      CASE WHEN :status = 'shipped' THEN CAST(:ordered AS date) + 20 END)
-                    ON CONFLICT DO NOTHING"""),
+        repo.insert_purchase_order(
+            conn,
             {
                 "id": po,
                 "ws": workspace,
@@ -213,11 +177,8 @@ def _suppliers_and_orders(conn, workspace, variants: dict, as_of: date) -> None:
         )
         for sku, qty, price, shipped, received in lines:
             if sku in by_sku:
-                conn.execute(
-                    text("""INSERT INTO inv.purchase_order_line (id, workspace_id,
-                              purchase_order_id,
-                              variant_id, qty, unit_price, shipped_qty, received_qty)
-                            VALUES (:id, :ws, :po, :v, :q, :p, :sh, :rc) ON CONFLICT DO NOTHING"""),
+                repo.insert_purchase_order_line(
+                    conn,
                     {
                         "id": _id(workspace, "po-line", number, sku),
                         "ws": workspace,

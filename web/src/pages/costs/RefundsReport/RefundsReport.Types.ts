@@ -1,4 +1,4 @@
-import type { MoneyValue } from '../../../profitApi';
+import type { MoneyValue } from '../../../services/profit';
 
 export interface RefundsReportProps { workspace: string; csrf: string; preview: boolean; readOnly: boolean; onSessionExpired: () => void }
 

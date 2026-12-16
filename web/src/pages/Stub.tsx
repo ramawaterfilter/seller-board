@@ -1,4 +1,4 @@
-import { EmptyState } from '../components/ui';
+import { EmptyState } from '../components/templates';
 import { SCREEN_CONTRACTS } from '../screenContracts.generated';
 import type { ScreenId } from '../routes';
 
@@ -7,8 +7,6 @@ import type { ScreenId } from '../routes';
    renders the title, breadcrumb and screen contract. */
 export function Stub({ screenId }: { screenId: ScreenId }) {
   const wps = SCREEN_CONTRACTS[screenId].wps;
-  return <section className="panel stub-panel">
-    <EmptyState title="Arrives in a later work package"
-      detail={`The screen exists in the register${wps.length ? ` (${wps.join(', ')})` : ''}; its data and calculations are not implemented yet.`} />
-  </section>;
+  return <EmptyState title="Arrives in a later work package"
+    detail={`The screen exists in the register${wps.length ? ` (${wps.join(', ')})` : ''}; its data and calculations are not implemented yet.`} />;
 }

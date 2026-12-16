@@ -1,0 +1,169 @@
+import { useState, type FormEvent } from 'react';
+import { Plus } from 'lucide-react';
+import { Badge, Button, Checkbox, Input, MoneyText, Select, Text } from '../../../components/atoms';
+import { Field, Panel, StatCard } from '../../../components/molecules';
+import { DataTable, type DataColumn } from '../../../components/organisms';
+import { EmptyState, ErrorState } from '../../../components/templates';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useRunner } from '../../../hooks/useRunner';
+import { BUCKETS, type Aging, type CollectionsProps, type Cust, type Inv, type Policy, type Receipt } from './CollectionsList.Types';
+
+/* Collections (SCR-125; REQ-110, REQ-111). Receipts are append-only (a bounced cheque is reversed
+   by a new row); TDS withheld is recoverable, never bad debt; amounts come from the API in INR at
+   the invoice rate. ECL and loss rates are management estimates; TDS, MSME and FEMA settings are
+   UNVERIFIED until the CA confirms them. */
+const AMOUNT = '^\\d{1,14}(\\.\\d{1,4})?$';
+const FORM = 'grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4';
+const money = (amount: string | null, currency: string) => (amount == null ? null : { amount, currency });
+const inr = (amount: string | null) => money(amount, 'INR');
+
+type AgingRow = Cust & { total?: boolean };
+const strong = (r: AgingRow, v: string | null) => (r.total
+  ? <Text weight="medium" tabular><MoneyText value={inr(v)} /></Text> : <MoneyText value={inr(v)} />);
+const AGING: DataColumn<AgingRow>[] = [
+  { key: 'customer', header: 'Customer', rowHeader: true, cell: c => <>{c.customer}{!c.total && <Text block tone="muted" size="xs">{c.customer_code}</Text>}</> },
+  ...BUCKETS.map((b): DataColumn<AgingRow> => ({ key: b, header: `${b} days`, align: 'right', cell: c => strong(c, c.buckets[b]) })),
+  { key: 'outstanding', header: 'Outstanding', align: 'right', cell: c => strong(c, c.outstanding) },
+  { key: 'dso', header: 'DSO', align: 'right', cell: c => (c.total ? '' : c.dso ?? '—') },
+  { key: 'ecl', header: 'ECL', align: 'right', cell: c => <MoneyText value={inr(c.ecl)} /> },
+  { key: 'available', header: 'Available credit', align: 'right', cell: c => (c.total ? '' : <MoneyText value={inr(c.available_credit)} />) },
+];
+const INVOICES: DataColumn<Inv>[] = [
+  { key: 'invoice', header: 'Invoice', rowHeader: true, cell: i => <>{i.doc_no}<Text block tone="muted" size="xs">{i.doc_date}</Text></> },
+  { key: 'customer', header: 'Customer', cell: i => i.customer },
+  { key: 'due', header: 'Due', cell: i => i.due_date, className: 'whitespace-nowrap' },
+  { key: 'total', header: 'Invoice', align: 'right', cell: i => <MoneyText value={money(i.grand_total, i.currency)} /> },
+  { key: 'paid', header: 'Received', align: 'right', cell: i => <MoneyText value={money(i.paid, i.currency)} /> },
+  { key: 'tds', header: 'TDS', align: 'right', cell: i => <><MoneyText value={money(i.tds, i.currency)} />
+    {i.expected_tds !== '0.0000' && <Text block tone="muted" size="xs">expected <MoneyText value={inr(i.expected_tds)} /></Text>}</> },
+  { key: 'credited', header: 'Credits', align: 'right', cell: i => <MoneyText value={money(i.credited, i.currency)} /> },
+  { key: 'outstanding', header: 'Outstanding', align: 'right', cell: i => <MoneyText value={money(i.outstanding, i.currency)} /> },
+  { key: 'age', header: 'Age · overdue', align: 'right', cell: i => <>{i.age_days} d{i.days_overdue > 0 && <Text block size="xs">{i.days_overdue} d overdue</Text>}</> },
+  { key: 'flags', header: 'Flags', cell: i => <div className="flex flex-col items-start gap-1">
+    {i.msme_flag === true && <Badge tone="warning" label="MSME 45-day" />}
+    {i.realisation_overdue && <Badge tone="danger" label="Export not realised" />}
+    {i.realisation_due_date && !i.realisation_overdue && <Text size="xs">Realise by {i.realisation_due_date}</Text>}
+    {i.fx_gain !== '0.0000' && <Text size="xs">FX difference <MoneyText value={inr(i.fx_gain)} /></Text>}</div> },
+];
+
+export function Collections(p: CollectionsProps) {
+  const [asOf, setAsOf] = useState('');
+  const off = p.preview || !p.workspace;
+  const data = useApiGet<Aging>(off ? null : `/b2b/receivables${asOf ? `?as_of=${asOf}` : ''}`, p.workspace, p.onSessionExpired);
+  const customers = useApiGet<{ items: { id: string; legal_name: string; customer_code: string; status: string }[] }>(
+    off ? null : '/b2b/customers', p.workspace, p.onSessionExpired);
+  const { busy, error, run } = useRunner(p.onSessionExpired, data.retry);
+  const blank = { customer_id: '', receipt_date: '', mode: 'bank_transfer', bank_ref: '', amount_received: '', currency: 'INR', fx_rate: '1',
+    tds_withheld: '0', bank_charges: '0', invoice_id: '' };
+  const [r, setR] = useState(blank);
+  if (p.preview) return <Panel title="B2B"><EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to work with B2B documents" /></Panel>;
+
+  const d = data.data;
+  const openFor = (d?.invoices ?? []).filter(i => i.customer_id === r.customer_id && i.outstanding !== '0.0000');
+  const trimmed = (k: keyof typeof blank) => (e: { target: { value: string } }) => setR({ ...r, [k]: e.target.value.trim() });
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const { invoice_id, ...body } = r;
+    void run(() => send('POST', '/b2b/receipts', p.workspace, p.csrf, { ...body, bank_ref: body.bank_ref || null,
+      allocations: invoice_id ? [{ invoice_id, amount: body.amount_received, tds: body.tds_withheld, bank_charges: body.bank_charges }] : [] }))
+      .then(ok => { if (ok) setR(blank); });
+  }
+  const agingRows: AgingRow[] = d?.customers.length ? [...d.customers, { customer_id: '__total', customer: 'Total', customer_code: '',
+    outstanding: d.outstanding, overdue: '', dso: null, ecl: d.ecl, credit_limit: null, available_credit: null, msme_overdue: 0,
+    buckets: d.buckets, total: true }] : [];
+  const receipts: DataColumn<Receipt>[] = [
+    { key: 'receipt', header: 'Receipt', rowHeader: true, cell: x => <>{x.receipt_date}
+      <Text block tone="muted" size="xs">{x.mode.replace('_', ' ')}{x.bank_ref ? ` · ${x.bank_ref}` : ''}</Text></> },
+    { key: 'customer', header: 'Customer', cell: x => x.customer },
+    { key: 'amount', header: 'Amount', align: 'right', cell: x => <MoneyText value={money(x.amount_received, x.currency)} /> },
+    { key: 'tds', header: 'TDS', align: 'right', cell: x => <MoneyText value={money(x.tds_withheld, x.currency)} /> },
+    { key: 'charges', header: 'Charges', align: 'right', cell: x => <MoneyText value={money(x.bank_charges, x.currency)} /> },
+    { key: 'allocated', header: 'Allocated', align: 'right', cell: x => <MoneyText value={money(x.allocated, x.currency)} /> },
+    { key: 'status', header: 'Status', cell: x => (x.reversal_of ? <Badge tone="neutral" label={`Reversal: ${x.reason ?? ''}`} />
+      : x.reversed ? <Badge tone="danger" label="Reversed" /> : <Badge tone="success" label="Recorded" />) },
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: x => p.canApprove && !x.reversal_of && !x.reversed &&
+      <Button variant="secondary" disabled={busy} aria-label={`Reverse receipt of ${x.receipt_date}`} onClick={() => {
+        const why = window.prompt('Why is this receipt reversed?');
+        if (why) void run(() => send('POST', `/b2b/receipts/${x.id}/reverse`, p.workspace, p.csrf, { reason: why }));
+      }}>Reverse</Button> },
+  ];
+
+  return <div className="flex flex-col gap-4">
+    {(error || data.error) && <ErrorState message={error || data.error!} />}
+    {d && <section className="grid gap-4 sm:grid-cols-3" aria-label="Receivables summary">
+      <StatCard label="Outstanding" value={<MoneyText value={inr(d.outstanding)} />} detail={`After receipts, TDS and credit notes · as of ${d.as_of}`} />
+      <StatCard label="Expected credit loss (estimate)" value={<MoneyText value={inr(d.ecl)} />} detail="Bucket × loss rate; TDS never counts as bad debt" />
+      <StatCard label="Overdue invoices" value={d.invoices.filter(i => i.days_overdue > 0 && i.outstanding !== '0.0000').length}
+        detail={d.udyam_unknown ? 'MSME 45-day flag unknown until the seller’s Udyam status is set' : 'MSME 45-day flag uses the seller’s Udyam status'} />
+    </section>}
+    <Panel title="Aging by customer" flush actions={<Field label="As of">{c =>
+      <Input {...c} type="date" value={asOf} onChange={e => setAsOf(e.target.value)} />}</Field>}>
+      <DataTable caption="Receivables aging by customer" columns={AGING} rows={agingRows} rowKey={c => c.customer_id}
+        loading={data.loading && !d} empty={{ title: 'Nothing outstanding', detail: 'Posted invoices appear here until they are paid.' }} />
+    </Panel>
+    <Panel title="Invoices" flush>
+      <DataTable caption="Invoice receivables" columns={INVOICES} rows={d?.invoices ?? []} rowKey={i => i.id}
+        loading={data.loading && !d} empty={{ title: 'No posted invoices', detail: 'Receivables start when an invoice is posted.' }} />
+    </Panel>
+    {p.canWrite && <form onSubmit={submit} aria-label="Record receipt"><Panel title="Record receipt"
+      footer="Receipts are never edited; a bounced cheque is reversed by a checker. Foreign-currency receipts record the exchange difference against the invoice rate.">
+      <div className={FORM}>
+        <Field label="Customer" className="sm:col-span-2">{c => <Select {...c} required value={r.customer_id}
+          onChange={e => setR({ ...r, customer_id: e.target.value, invoice_id: '' })}><option value="">Choose…</option>
+          {(customers.data?.items ?? []).map(x => <option key={x.id} value={x.id}>{x.legal_name} · {x.customer_code}</option>)}</Select>}</Field>
+        <Field label="Date">{c => <Input {...c} type="date" required value={r.receipt_date} onChange={e => setR({ ...r, receipt_date: e.target.value })} />}</Field>
+        <Field label="Mode">{c => <Select {...c} value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>
+          <option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="upi">UPI</option>
+          <option value="card">Card</option><option value="cash">Cash</option><option value="other">Other</option></Select>}</Field>
+        <Field label="Bank reference">{c => <Input {...c} maxLength={60} value={r.bank_ref} onChange={e => setR({ ...r, bank_ref: e.target.value })} />}</Field>
+        <Field label="Amount received">{c => <Input {...c} required inputMode="decimal" pattern={AMOUNT} value={r.amount_received} onChange={trimmed('amount_received')} />}</Field>
+        <Field label="Currency">{c => <Select {...c} value={r.currency} onChange={e => setR({ ...r, currency: e.target.value, fx_rate: e.target.value === 'INR' ? '1' : '' })}>
+          {['INR', 'USD', 'GBP', 'EUR'].map(x => <option key={x}>{x}</option>)}</Select>}</Field>
+        {r.currency !== 'INR' && <Field label="Rate to INR">{c => <Input {...c} required inputMode="decimal" pattern="^\d{1,10}(\.\d{1,10})?$"
+          value={r.fx_rate} onChange={trimmed('fx_rate')} />}</Field>}
+        <Field label="TDS withheld">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.tds_withheld} onChange={trimmed('tds_withheld')} />}</Field>
+        <Field label="Bank charges">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.bank_charges} onChange={trimmed('bank_charges')} />}</Field>
+        <Field label="Apply to" className="sm:col-span-2">{c => <Select {...c} value={r.invoice_id} onChange={e => setR({ ...r, invoice_id: e.target.value })}>
+          <option value="">Oldest open invoices first</option>
+          {openFor.map(i => <option key={i.id} value={i.id}>{i.doc_no} · {i.outstanding} {i.currency} open</option>)}</Select>}</Field>
+        <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Record receipt</Button></div>
+      </div>
+    </Panel></form>}
+    <Panel title="Receipts" flush>
+      <DataTable caption="Receipts" columns={receipts} rows={d?.receipts ?? []} rowKey={x => x.id}
+        empty={{ title: 'No receipts', detail: 'Record money received against posted invoices.' }} />
+    </Panel>
+    {p.canApprove && <CollectionPolicy {...p} onSaved={data.retry} />}
+    <Text as="p" size="xs" tone="muted">Records only: the app never generates an e-invoice (IRN) or e-way bill and never files GST returns.
+      GST rates come from the approved rate master (Tax masters) and are not CA-confirmed.</Text>
+  </div>;
+}
+
+function CollectionPolicy(p: CollectionsProps & { onSaved: () => void }) {
+  const list = useApiGet<{ items: Policy[] }>('/b2b/policy', p.workspace, p.onSessionExpired);
+  const { busy, error, run } = useRunner(p.onSessionExpired, () => { list.retry(); p.onSaved(); });
+  const [edit, setEdit] = useState<Record<string, Policy>>({});
+  return <Panel title="Collection policy" description="Loss rates are management estimates">
+    <div className="flex flex-col gap-6">
+      {error && <ErrorState message={error} />}
+      {(list.data?.items ?? []).map(pol => {
+        const f = edit[pol.legal_entity_id] ?? pol;
+        const set = (patch: Partial<Policy>) => setEdit({ ...edit, [pol.legal_entity_id]: { ...f, ...patch } });
+        return <form key={`${pol.legal_entity_id}:${pol.revision}`} aria-label={`Collection policy for ${pol.name}`} className="flex flex-col gap-4"
+          onSubmit={e => { e.preventDefault(); void run(() => send('PUT', `/b2b/policy/${pol.legal_entity_id}`, p.workspace, p.csrf,
+            { revision: pol.revision, dso_window_days: f.dso_window_days, ecl_matrix: f.ecl_matrix, stock_deduction: f.stock_deduction })); }}>
+          <Text weight="medium" size="md">{pol.name}</Text>
+          <div className={FORM}>
+            {BUCKETS.map(b => <Field key={b} label={`Loss rate ${b} days`}>{c => <Input {...c} pattern="^(0(\.\d{1,6})?|1(\.0{1,6})?)$"
+              value={f.ecl_matrix[b] ?? ''} onChange={e => set({ ecl_matrix: { ...f.ecl_matrix, [b]: e.target.value.trim() } })} />}</Field>)}
+            <Field label="DSO window (days)">{c => <Input {...c} inputMode="numeric" pattern="^\d{1,3}$" value={String(f.dso_window_days)}
+              onChange={e => set({ dso_window_days: Number(e.target.value) || 0 })} />}</Field>
+            <Checkbox label="Deduct stock when an invoice is posted" checked={f.stock_deduction} onChange={e => set({ stock_deduction: e.target.checked })} />
+            <div><Button type="submit" variant="secondary" disabled={busy}>Save policy</Button></div>
+          </div>
+        </form>;
+      })}
+    </div>
+  </Panel>;
+}

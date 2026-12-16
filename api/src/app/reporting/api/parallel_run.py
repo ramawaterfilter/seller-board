@@ -2,17 +2,15 @@
 costing.write uploads, compares, explains and signs off (CSRF, demo read-only, audit). Sign-off
 needs a second person (403 SECOND_PERSON_REQUIRED) and met exit criteria (422)."""
 
-from datetime import date
 from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict, Field
 
-from app.platform.audit import append_audit
 from app.platform.http.deps import database, require_permission, selected_workspace
+from app.reporting.api.schemas import ExplainBody, ImportBody, SignOff, ToleranceBody
+from app.reporting.api.schemas import ParallelRunBody as RunBody
 from app.reporting.service import parallel_run as svc
 
 router = APIRouter(tags=["parallel run"])
@@ -22,44 +20,6 @@ Q4, Q6 = Decimal("0.0001"), Decimal("0.000001")
 # The spec stores sellerboard_mirror; the wire uses a neutral name (no vendor name in the UI).
 PROFILE = {"mirror": "sellerboard_mirror", "as_configured": "as_configured"}
 WIRE_PROFILE = {v: k for k, v in PROFILE.items()}
-
-
-class Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class RunBody(Strict):
-    store_id: UUID
-    name: str = Field(min_length=1, max_length=120)
-    starts_on: date
-    ends_on: date
-    settings_profile: Literal["mirror", "as_configured"] = "mirror"
-
-
-class ImportBody(Strict):
-    file_name: str = Field(min_length=1, max_length=200)
-    export_kind: Literal["dashboard_by_day", "dashboard_by_month"]
-    content: str = Field(min_length=1, max_length=1_000_000)
-    validate_only: bool = True
-
-
-class ExplainBody(Strict):
-    explained_by: Literal[
-        "known_config_gap", "timing_lag", "fx_presentation", "data_fix", "vendor_defect", "other"
-    ]
-    explanation: str = Field(min_length=1, max_length=500)
-
-
-class SignOff(Strict):
-    revision: int
-
-
-class ToleranceBody(Strict):
-    metric_code: str = Field(max_length=40)
-    grain: Literal["day", "month"]
-    abs_tolerance: str = Field(pattern=r"^\d{1,14}(\.\d{1,4})?$")
-    pct_tolerance: str = Field(pattern=r"^0(\.\d{1,6})?$")
-    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
 
 
 def _amount(value, q=Q4):
@@ -96,24 +56,20 @@ def _tolerance_out(t: dict) -> dict:
 
 
 async def _read(request, workspace, fn):
-    async with database(request).transaction(workspace) as session:
-        return await session.run_sync(fn)
+    return await svc.read(database(request), workspace, fn)
 
 
 async def _write(request, workspace, user, fn, action, entity_id, after=None):
-    async with database(request).transaction(workspace) as session:
-        out = await session.run_sync(fn)
-        await append_audit(
-            session,
-            workspace_id=workspace,
-            actor_user_id=user["id"],
-            action=action,
-            trace_id=request.state.trace_id,
-            entity_type="parallel_run",
-            entity_id=str(entity_id or out),
-            after=jsonable_encoder(after) if after else None,
-        )
-    return out
+    return await svc.write(
+        database(request),
+        workspace,
+        user["id"],
+        request.state.trace_id,
+        fn,
+        action,
+        entity_id,
+        after,
+    )
 
 
 @router.get("/parallel-runs")

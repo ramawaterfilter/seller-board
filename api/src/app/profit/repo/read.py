@@ -163,7 +163,8 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
             WHERE b.workspace_id = h.workspace_id AND b.variant_id = l.variant_id
               AND (b.store_id IS NULL OR b.store_id = h.store_id) AND b.deleted_at IS NULL
               AND b.receipt_date <= {day}
-            ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
+            LIMIT 1) cb ON true
           WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
             AND NOT {EXCLUDED})
         SELECT store_id, day, variant_id, detail, currency, min(channel_sku) AS channel_sku,
@@ -233,7 +234,8 @@ def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> l
             WHERE b.workspace_id = r.workspace_id AND b.variant_id = l.variant_id
               AND (b.store_id IS NULL OR b.store_id = r.store_id) AND b.deleted_at IS NULL
               AND b.receipt_date <= coalesce({order_day}, {refund_day})
-            ORDER BY (b.store_id IS NULL), b.receipt_date DESC LIMIT 1) cb ON true
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
+            LIMIT 1) cb ON true
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {EXCLUDED} AND NOT {FREE_ITEM_REMOVAL}
         GROUP BY r.store_id, {day}, l.variant_id, 4, r.currency""",

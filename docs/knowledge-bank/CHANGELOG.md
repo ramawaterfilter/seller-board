@@ -1226,3 +1226,126 @@ check_register exit 0. mypy not installed in the venv (NOT RUN).
   baseline; allow-list 56 -> 31 entries before the new rule's baseline; costs group has none.
 Checks: web 57 files / 199 tests pass, tsc -b clean, build ok; browser: Products, Import / export,
 Expenses, Refunds, Shipping profiles on the UK workspace (dark, desktop).
+
+## 2026-12-16 — web: every screen group migrated to the atomic layout
+
+- Shared prep (committed separately): ConfirmDelete molecule, Panel as form, useRunner reloads
+  on 409; Flags molecule, utils/pnl, utils/geo out of pages/profit.
+- Five parallel agents migrated profit (9 screens), b2b (7), settings (5 incl. Parts for account
+  tabs and parallel run), channels (1 + Parts/ShopifyReporting) and reports (4), inventory (6),
+  customers (4), exceptions (4). New shared components from that work: molecules Tabs,
+  ToggleGroup, ShareBar, MetricTile, TargetRule; organisms ReportTable, RegionTileMap (barrels,
+  registry and catalogue updated here). 14 re-export shims removed; App.tsx imports screen
+  folders directly. Old per-group test files moved into <Screen>.Tests.tsx (names / REQ ids kept).
+- Fixes during integration: Panel header/footer are divs (in a form they became duplicate
+  banner/contentinfo landmarks); Tabs points only the selected tab at its panel; StatCard actions
+  slot (Overview lineage / details buttons inside the card); SVG allow-list and ASSETS.md paths.
+- Visible: titled panels, Badges for statuses, StatCards for KPIs, sentence-case headings
+  (several uppercase eyebrows dropped), delete confirmation on schedules and cash entries.
+Checks: web 92 files / 223 tests pass, tsc -b clean, build ok; browser on the UK workspace:
+Business overview, B2B invoices, Users & access, Stores & data sources (dark, desktop).
+Guard allow-list: 6 entries left (Login, Stub, api.ts fetch, two storage reads).
+
+## 2026-12-16 — web phases 4-6: services boundary, app chrome, legacy CSS removed
+
+- Phase 4 (0384315): api.ts / costsApi.ts / profitApi.ts / xlsx.ts / shell/filters / shell/nav split
+  into services/{http,auth,costs,profit,storage}, hooks/{useApiGet,useReportFilter},
+  utils/{reportFilter,xlsx}, config/nav (127 importers re-pointed by symbol; routes.ts and the
+  generated screen contracts stay at src/ root, their paths are named by the spec packs).
+- Chrome (e030f8a, two parallel agents, verified): templates AppShell / AuthLayout; organisms
+  Sidebar, TopBar, CommandPalette, ScreenContractDrawer, ReportFilters, Dialog, DataQualityBar,
+  LineageDrawer; molecules ThemeToggle, MorePopover, ChoiceCard, PasswordInput; atoms When, Brand;
+  hooks usePreference, useWorkspaceDirectory; pages/auth/{Login,WorkspacePicker} (copy unchanged).
+- Phase 6: design/app.css deleted; Tailwind Preflight + design/base.css (body, placeholder, focus
+  ring, thin token scrollbars, reduced motion). CSS bundle 44 KB -> 31 KB. Fixes from the browser
+  check: tab strip stray vertical scrollbar (overflow-y-hidden), top bar overflowing at 375 px
+  (wrapping action row; Ctrl K hint from sm). Guard allow-list empty.
+Checks: web 106 files / 245 tests pass, tsc -b clean, build ok; browser: workspace picker, Business
+overview (dark + light), Expenses, 375x812 layout measured (document width == viewport).
+
+## 2026-12-16 — API B2: costing context split (behaviour-preserving)
+
+costing/api/routes.py (1,762 lines, 39 SQL calls) and api/costs.py (410, 6 SQL) became thin
+routers products / fees / expenses / fulfilment / order_rules / costs (largest 196 lines) with all
+24 models in api/schemas.py (three clashing model names keep their pre-split OpenAPI schema names
+via __module__); services per use case (products, costs, feeds, fees, expenses, fulfilment,
+order_rules, stores, records helpers); all 70 SQL statements moved verbatim to costing/repo/*
+(products, batches, bundles, imports, feeds, fees, expenses, fulfilment, payment_rules,
+order_rules, return_costs, stores, common). costing/README.md from the context template. Known
+leftover: repo/stores.py and repo/fees.py still write ws.store and ledger.fee_taxonomy directly
+(to move behind the workspace / ledger services in a later phase).
+Checks: OpenAPI byte-identical (agent and re-generated independently); full suite 509 passed /
+33 xfailed before and after; architecture guard 12 passed with every costing entry removed; ruff clean;
+check_register exit 0.
+
+## 2026-12-16 — API B3: all remaining contexts split (six parallel agents, worktrees)
+
+Six agents, each in its own git worktree (.tmp/wt/b3-*, shared venv via UV_PROJECT_ENVIRONMENT) with
+its own throwaway Postgres 16 (55441-55446) and Redis db index, split b2b + tax, workspace + platform,
+ingestion (+ connector registry service/registry.py), reporting + alerts, inventory + customers, and
+ledger + moneyback + profit (profit/service/report.py 803 -> 231 lines: book, fulfilment, cells, fx,
+periods; report.py re-exports old names) into thin routers, schemas.py, services and repo modules;
+every SQL statement moved verbatim (agents AST-compared all text() literals); READMEs per context;
+clashing OpenAPI schema names pinned. Branches merged with no conflicts; caps lowered by a lower-only
+script: the API architecture allow-list is now EMPTY.
+Checks on the merged code: OpenAPI byte-identical to the pre-B3 dump; architecture guard 12 passed;
+ruff check clean (8 pre-existing unformatted files untouched by B3: alembic env/0001/0002 and five
+old tests); check_register exit 0; reference_calcs 155/155; golden 111 passed / 33 xfailed per agent;
+worker import ok; full suite on the merged code 509 passed, 33 xfailed (exit 0).
+Known leftovers (pre-existing cross-context writes, now visible in repo modules): costing/repo/stores.py
+(ws.store), costing/repo/fees.py (ledger.fee_taxonomy), ingestion/repo/normalize.py (cost.*,
+inv.stock_snapshot), ingestion/repo/courier.py (ledger.fulfilment_tracking); profit/repo/read.py 541
+lines (tests import it by name).
+
+## 2026-12-16 — Products: Hide / Show hidden (SCR-020, REQ-021)
+
+Owner asked to remove the team's test products from the app. Per the spec (UI atlas SCR-020 bulk
+actions Hide / Show hidden, default filter "Hidden = excluded"; data dictionary product.hidden) and
+the cookbook's display-filter rule, hiding is a display filter: hidden products leave the Products
+table and the data-quality "Missing COGS" check; their orders and costs stay in every total (test
+orders leave totals through Order rules, CALC-090). Shopify sync never writes cost.product.hidden,
+so the flag survives syncs. No migration (column existed since 0007).
+- API: PATCH /products/{product_id} {revision, hidden} (costing.write, CSRF, demo read-only,
+  409 REVISION_CONFLICT on a stale revision, audit product.hidden / product.shown);
+  GET /products adds product_revision; reporting quality skips hidden variants via
+  costing.service.products.hidden_variant_ids.
+- Web: Products screen row checkboxes, Hide selected / Show selected, "Show hidden products (n)"
+  toggle, Hidden badge, footer note on totals.
+- Tests: costing (hide audited + revisioned, totals unchanged; reader 404, demo 403, extra field
+  rejected), data quality (hidden products leave COGS_MISSING, other checks identical), web (5).
+Also: restarted the background sync worker (it had stopped with the previous session; the last
+sync was 10:22 local); the API on :8000 is a separate --reload process left as is.
+
+## 2026-12-16 — API B4: flow LLDs
+
+Four parallel agents wrote docs/lld/{shopify-sync-job (346 lines), cost-import (244), profit-book-build
+(255), b2b-post (369)}.md from the code at 9eb3efa using docs/architecture/lld-template.md (call graph,
+mermaid sequence with retry / failure branches, state machine, data touched, edge cases found in code,
+errors, tests + gaps). Verified here: every register ID valid (same rules as check_register, which
+does not scan docs/lld/), no omitted / retired scope, no PII or secret patterns, 113 / 113
+path::function references resolve. docs/lld/README.md indexes them and lists the findings; the
+cost-import same-date duplicate was confirmed in code (manual entry has _ensure_unique, import does
+not; non-unique index; COGS lookup ORDER BY receipt_date DESC LIMIT 1 without tie-break).
+
+## 2026-12-16 — fix the two High LLD findings
+
+- Cost import (WP-09):
+  - `run_import` now enforces one live batch per product and date, as manual entry does.
+  - A repeat inside the file is rejected as DUPLICATE_ROW.
+  - An existing batch with a different cost is rejected as BATCH_EXISTS ("edit it on COGS
+    batches or use a new date").
+  - An existing batch with the same cost is skipped and counted as `unchanged`.
+  - Commit inserts only new batches.
+  - New repo reader: `costing.repo.imports.batches_on`.
+  - Every "latest batch on or before a date" lookup now breaks ties deterministically by
+    `created_at DESC, id DESC`, so the most recently entered batch wins. That is 11 queries
+    across b2b, profit, costing, inventory and moneyback.
+  - Web: the import result shows the unchanged count.
+- FX_MISSING (WP-34): money ratios are now null when the FX rate is missing, instead of being
+  computed from placeholder-zero sums.
+  - New helper `views.fx_ratio`, used by `metrics_out` and the lineage drawer.
+  - Unit ratios such as `pct_refunds` are kept.
+  - Tile `sales_vs_prior` delta and pct are null when either side lacks FX (`views.sales_change`).
+- Tests:
+  - Costing: same-date import cases, and latest-entered batch wins.
+  - Profit: FX-missing ratios in metrics and in the drawer; tile change unit test.

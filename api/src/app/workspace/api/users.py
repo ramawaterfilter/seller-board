@@ -1,4 +1,5 @@
-from typing import Literal
+"""Users, invitations and grants (F-A06 / REQ-006 / SCR-115)."""
+
 from uuid import UUID
 
 from app.platform.http.deps import (
@@ -9,42 +10,12 @@ from app.platform.http.deps import (
     require_permission,
     selected_workspace,
 )
+from app.workspace.api.schemas import AcceptBody, GrantsBody, InviteBody, StatusBody
 from app.workspace.service import users as service
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 router = APIRouter(tags=["users and roles"])
 MANAGE = require_permission("users.manage", product="*", market="*")
-ROLE_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9 _-]{0,63}$"
-
-
-class GrantBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    function_code: str = Field(min_length=1, max_length=64)
-    product_scope: str = Field(default="*", max_length=64)
-    market_scope: str = Field(default="*", max_length=64)
-
-
-class GrantsBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    role_name: str = Field(default="member", min_length=1, max_length=64, pattern=ROLE_PATTERN)
-    grants: list[GrantBody] = Field(min_length=1, max_length=50)
-
-
-class InviteBody(GrantsBody):
-    email: str = Field(min_length=3, max_length=254, pattern=service.EMAIL_PATTERN)
-
-
-class StatusBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    status: Literal["active", "disabled"]
-
-
-class AcceptBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    token: str = Field(min_length=16, max_length=256)
-    password: SecretStr = Field(min_length=1, max_length=1024)
-    display_name: str = Field(min_length=1, max_length=120)
 
 
 @router.get("/users")

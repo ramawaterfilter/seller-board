@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { ApiError } from '../../../api';
-import { AMOUNT_PATTERN, send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { AMOUNT_PATTERN } from '../../../services/costs';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { Button, Input, MoneyText, Select } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { useRunner } from '../../../hooks/useRunner';
@@ -18,22 +18,12 @@ import type { Fields, ProductOption, Profile, ShippingProfilesProps, StorePolicy
 const CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
 
 // ponytail: confirm-before-delete is copied per screen (no cross-screen imports); a shared molecule replaces it.
-function DeleteButton({ name, onConfirm, busy }: { name: string; onConfirm: () => void; busy: boolean }) {
-  const [confirming, setConfirming] = useState(false);
-  return confirming
-    ? <Button variant="danger" disabled={busy} onClick={onConfirm}>Confirm delete</Button>
-    : <Button variant="secondary" onClick={() => setConfirming(true)}>Delete<span className="sr-only"> {name}</span></Button>;
-}
-
 export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSessionExpired, renderCourier }: ShippingProfilesProps) {
   const list = useApiGet<{ items: Profile[]; stores: StorePolicy[] }>(preview || !workspace ? null : '/fulfilment-profiles',
     workspace, onSessionExpired);
   const products = useApiGet<{ items: ProductOption[] }>(preview || !workspace ? null : '/products', workspace, onSessionExpired);
   const runner = useRunner(onSessionExpired, list.retry);
-  const run = (action: () => Promise<unknown>) => runner.run(() => action().catch((err: unknown) => {
-    if (err instanceof ApiError && err.status === 409) list.retry();  // stale revision: reload
-    throw err;
-  }));
+  const { run } = runner;
   const { busy, error } = runner;
   const [kind, setKind] = useState<Profile['kind']>('shipping');
   const [f, setF] = useState<Fields>({ currency: 'INR' });
@@ -73,7 +63,7 @@ export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSession
       ...costs,
       { key: 'starts', header: 'Starts', cell: p => p.starts_on },
       { key: 'ends', header: 'Ends', cell: p => p.ends_on ?? 'Open' },
-      { key: 'actions', header: <span className="sr-only">Actions</span>, cell: p => !readOnly && <DeleteButton name={p.name}
+      { key: 'actions', header: <span className="sr-only">Actions</span>, cell: p => !readOnly && <ConfirmDelete name={p.name}
         busy={busy} onConfirm={() => void run(() => send('DELETE', `/fulfilment-profiles/${p.id}?revision=${p.revision}`,
           workspace, csrf))} /> },
     ];

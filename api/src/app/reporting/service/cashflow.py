@@ -15,11 +15,10 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import text
-
 from app.profit.domain import pnl
 from app.profit.service import report
 from app.reporting.domain import finance
+from app.reporting.repo import finance as finance_repo
 
 ZERO = Decimal("0")
 JOURNAL_LINES = (
@@ -89,23 +88,10 @@ def monthly(conn, workspace, stores, currency: str, start: date, end: date, toda
             return ZERO
         return Decimal(amount) * found[0]
 
-    for day, cur, value in conn.execute(
-        text("""
-        SELECT o.ordered_on, o.currency,
-               o.freight + coalesce((SELECT sum(l.qty * l.unit_price) FROM inv.purchase_order_line l
-                                     WHERE l.purchase_order_id = o.id), 0)
-        FROM inv.purchase_order o WHERE o.workspace_id = :ws AND o.ordered_on BETWEEN :a AND :b
-          AND o.status NOT IN ('draft', 'cancelled')"""),
-        {"ws": workspace, "a": start, "b": end},
-    ).all():
+    for day, cur, value in finance_repo.purchase_order_values(conn, workspace, start, end):
         flows[day.strftime("%Y-%m")]["goods"] += convert(value, cur, day)
     opening = ZERO
-    entries = conn.execute(
-        text("""
-        SELECT day, kind, amount, currency FROM rep.cash_entry
-        WHERE workspace_id = :ws AND deleted_at IS NULL AND day <= :b ORDER BY day"""),
-        {"ws": workspace, "b": end},
-    ).all()
+    entries = finance_repo.entries_until(conn, workspace, end)
     for day, kind, amount, cur in entries:
         value = convert(amount, cur, day)
         if kind == "opening" or day < start:
