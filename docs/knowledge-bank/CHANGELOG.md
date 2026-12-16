@@ -1296,3 +1296,22 @@ Known leftovers (pre-existing cross-context writes, now visible in repo modules)
 (ws.store), costing/repo/fees.py (ledger.fee_taxonomy), ingestion/repo/normalize.py (cost.*,
 inv.stock_snapshot), ingestion/repo/courier.py (ledger.fulfilment_tracking); profit/repo/read.py 541
 lines (tests import it by name).
+
+## 2026-12-16 — Products: Hide / Show hidden (SCR-020, REQ-021)
+
+Owner asked to remove the team's test products from the app. Per the spec (UI atlas SCR-020 bulk
+actions Hide / Show hidden, default filter "Hidden = excluded"; data dictionary product.hidden) and
+the cookbook's display-filter rule, hiding is a display filter: hidden products leave the Products
+table and the data-quality "Missing COGS" check; their orders and costs stay in every total (test
+orders leave totals through Order rules, CALC-090). Shopify sync never writes cost.product.hidden,
+so the flag survives syncs. No migration (column existed since 0007).
+- API: PATCH /products/{product_id} {revision, hidden} (costing.write, CSRF, demo read-only,
+  409 REVISION_CONFLICT on a stale revision, audit product.hidden / product.shown);
+  GET /products adds product_revision; reporting quality skips hidden variants via
+  costing.service.products.hidden_variant_ids.
+- Web: Products screen row checkboxes, Hide selected / Show selected, "Show hidden products (n)"
+  toggle, Hidden badge, footer note on totals.
+- Tests: costing (hide audited + revisioned, totals unchanged; reader 404, demo 403, extra field
+  rejected), data quality (hidden products leave COGS_MISSING, other checks identical), web (5).
+Also: restarted the background sync worker (it had stopped with the previous session; the last
+sync was 10:22 local); the API on :8000 is a separate --reload process left as is.

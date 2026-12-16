@@ -11,6 +11,7 @@ but are not an issue (a store with no data yet is not an error).
 from datetime import date
 from decimal import Decimal
 
+from app.costing.service.products import hidden_variant_ids
 from app.platform.diagnostics import STORE_SOURCES, _source
 from app.profit.domain import calcs
 from app.profit.service import report
@@ -109,6 +110,8 @@ def quality(conn, workspace, stores: list[dict], currency: str, start: date, end
         for c in cells
         if c.variant and ("COGS_MISSING" in c.c.flags or (c.c.cogs is None and c.c.units))
     }
+    # Hidden products (SCR-020 display filter) leave data-quality checks; totals keep them.
+    no_cogs -= hidden_variant_ids(conn, workspace)
     if no_cogs:
         checks.append(
             _check(

@@ -31,6 +31,13 @@ class BatchBody(Strict):
     comment: str | None = Field(default=None, max_length=500)
 
 
+class ProductPatch(Strict):
+    """Hide / show a product (SCR-020): a display filter, totals are unchanged."""
+
+    revision: int
+    hidden: bool
+
+
 class BatchPatch(Strict):
     revision: int
     receipt_date: date | None = None

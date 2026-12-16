@@ -8,7 +8,8 @@ async def list_with_cogs(session, workspace, today):
         (
             await session.execute(
                 text("""
-            SELECT p.id, p.internal_sku, p.title, p.tags, p.hidden, p.cogs_method,
+            SELECT p.id, p.internal_sku, p.title, p.tags, p.hidden, p.revision AS product_revision,
+                   p.cogs_method,
                    v.id AS variant_id, v.variant_sku, cb.unit_cost, cb.currency, cb.receipt_date,
                    (SELECT count(*) FROM cost.cost_batch b
                      WHERE b.variant_id = v.id AND b.deleted_at IS NULL) AS batches,
@@ -56,4 +57,16 @@ async def variant(session, workspace, variant_id):
         )
         .mappings()
         .one_or_none()
+    )
+
+
+def hidden_variant_ids(conn, workspace) -> set:
+    """Variants of hidden products (SCR-020 display filter); sync connection for run_sync."""
+    return set(
+        conn.execute(
+            text("""
+            SELECT v.id FROM cost.product_variant v JOIN cost.product p ON p.id = v.product_id
+            WHERE p.workspace_id = :ws AND p.hidden AND p.deleted_at IS NULL"""),
+            {"ws": workspace},
+        ).scalars()
     )

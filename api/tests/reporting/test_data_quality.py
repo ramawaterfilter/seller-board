@@ -186,6 +186,8 @@ def env():
             "client": client,
             "s": sessions,
             "stores": {k: str(v) for k, v in stores.items()},
+            "engine": engine,
+            "ws": ws,
         }
     engine.dispose()
 
@@ -310,3 +312,24 @@ def test_user_without_profit_scope_gets_empty_result(env):
     assert body["checks"] == [] and body["sources"] == []
     r = env["client"].get("/api/v1/data-quality?period=bogus", headers=env["s"]["finance"])
     assert r.status_code == 422 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.req("REQ-169")
+def test_hidden_products_leave_the_missing_cogs_check_but_not_the_totals(env):
+    """SCR-020 Hide is a display filter: hidden products leave data-quality checks; every other
+    check (and every total) is unchanged."""
+    query = f"store={env['stores']['IN']}&{SEPT}&currency=INR"
+    before = by_code(get(env, query))
+    assert before["COGS_MISSING"]["count"] >= 1
+    hide = "UPDATE cost.product SET hidden = :h WHERE workspace_id = :ws"
+    with env["engine"].begin() as c:
+        c.execute(text(hide), {"h": True, "ws": env["ws"]})
+    try:
+        after = by_code(get(env, query))
+        assert "COGS_MISSING" not in after
+        assert {k: v for k, v in after.items()} == {
+            k: v for k, v in before.items() if k != "COGS_MISSING"
+        }
+    finally:
+        with env["engine"].begin() as c:
+            c.execute(text(hide), {"h": False, "ws": env["ws"]})

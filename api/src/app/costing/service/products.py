@@ -154,3 +154,39 @@ async def delete_batch(db, workspace, actor, trace_id, batch_id, revision: int) 
                 "currency": row["currency"],
             },
         )
+
+
+PRODUCT_COLUMNS = "id, hidden, revision"
+
+
+async def set_hidden(
+    db, workspace, actor, trace_id, product_id, revision: int, hidden: bool
+) -> dict:
+    """Hide / show a product with its revision (409 when stale), audited in the same transaction.
+    Hiding is a display filter (SCR-020, data dictionary product.hidden): the product leaves product
+    tables and data-quality checks; its orders and costs stay in every total."""
+    async with db.transaction(workspace) as session:
+        before = await records.locked(
+            session, workspace, "cost.product", PRODUCT_COLUMNS, product_id, revision
+        )
+        if before["hidden"] == hidden:
+            return before
+        return dict(
+            await records.patch(
+                session,
+                trace_id,
+                workspace,
+                actor,
+                "cost.product",
+                PRODUCT_COLUMNS,
+                product_id,
+                {"hidden": hidden},
+                before,
+                "product.hidden" if hidden else "product.shown",
+            )
+        )
+
+
+def hidden_variant_ids(conn, workspace) -> set:
+    """For other contexts (reporting data quality): variants of hidden products."""
+    return products.hidden_variant_ids(conn, workspace)

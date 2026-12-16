@@ -3,7 +3,10 @@ import type { MoneyValue } from '../profit';
 /* Wire types for /api/v1 costing endpoints (replica M5a). Amounts go out as
    decimal strings exactly as typed (validated server-side), never as JS numbers. */
 export interface ProductItem {
-  product_id: string; variant_id: string; sku: string; title: string; tags: string[]; hidden: boolean;
+  product_id: string; product_revision: number; variant_id: string; sku: string; title: string; tags: string[];
+  /** Hidden = display filter only (SCR-020): left out of product tables and data-quality checks;
+      its orders and costs stay in every total. */
+  hidden: boolean;
   cogs_method: string; current_unit_cost: MoneyValue | null; current_since: string | null;
   batches: number; units_sold: number; units_without_cogs: number;
   cogs_status: 'present' | 'partial' | 'missing';

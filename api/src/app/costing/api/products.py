@@ -4,7 +4,7 @@ Profit figures are computed on read, so a change applies to the next report requ
 from uuid import UUID
 
 from app.costing.api.common import READ, WRITE, money
-from app.costing.api.schemas import BatchBody, BatchPatch
+from app.costing.api.schemas import BatchBody, BatchPatch, ProductPatch
 from app.costing.service import products as service
 from app.platform.http.deps import database, selected_workspace
 from fastapi import APIRouter, Depends, Query, Request
@@ -37,6 +37,7 @@ async def products(request: Request, workspace=Depends(selected_workspace), user
     items = [
         {
             "product_id": r["id"],
+            "product_revision": r["product_revision"],
             "variant_id": r["variant_id"],
             "sku": r["variant_sku"],
             "internal_sku": r["internal_sku"],
@@ -54,6 +55,27 @@ async def products(request: Request, workspace=Depends(selected_workspace), user
         for r in rows
     ]
     return {"items": items, "as_of": today}
+
+
+@router.patch("/products/{product_id}")
+async def update_product(
+    product_id: UUID,
+    body: ProductPatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    """Hide or show a product (SCR-020 display filter; totals unchanged)."""
+    row = await service.set_hidden(
+        database(request),
+        workspace,
+        user["id"],
+        request.state.trace_id,
+        product_id,
+        body.revision,
+        body.hidden,
+    )
+    return {"product_id": row["id"], "hidden": row["hidden"], "revision": row["revision"]}
 
 
 @router.get("/variants/{variant_id}/cost-batches")

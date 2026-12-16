@@ -314,6 +314,7 @@ Next: B4 (per-flow LLDs: sync job, cost import, profit book build, B2B post); cr
 writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
 ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading
 (App.tsx -> Router); owner decisions on sign-in copy, eyebrows, period tile colours.
+Products: Hide / Show hidden shipped (display filter; test orders leave totals via Order rules).
 Follow-ups: forms default currency to INR (pre-existing); refunds report shows Shopify order GIDs
 (pre-existing); '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save
 (audited, not by the agent; owner to confirm).

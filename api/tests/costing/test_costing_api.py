@@ -315,3 +315,57 @@ def test_reclassifying_a_fee_moves_the_line_but_never_the_total(env):
     after = call(env, "writer", "GET", "/profit/summary", params=window).json()["metrics"]
     assert "UNCLASSIFIED_FEE" in before["flags"] and "UNCLASSIFIED_FEE" not in after["flags"]
     assert Decimal(after["net_profit"]["amount"]) == Decimal(before["net_profit"]["amount"])
+
+
+@pytest.mark.req("REQ-021")
+def test_hiding_a_product_is_audited_revisioned_and_leaves_totals_alone(env):
+    """SCR-020 Hide / Show hidden: a display filter with revision and audit; profit unchanged."""
+    item, _ = candle(env)
+    path, totals = f"/products/{item['product_id']}", july(env)
+    stale = call(
+        env,
+        "writer",
+        "PATCH",
+        path,
+        json={"revision": item["product_revision"] + 5, "hidden": True},
+    )
+    assert stale.status_code == 409 and stale.json()["error"]["code"] == "REVISION_CONFLICT"
+    hidden = call(
+        env, "writer", "PATCH", path, json={"revision": item["product_revision"], "hidden": True}
+    )
+    assert hidden.status_code == 200, hidden.text
+    assert (
+        hidden.json()["hidden"] is True
+        and hidden.json()["revision"] == item["product_revision"] + 1
+    )
+    again, _ = candle(env)
+    assert again["hidden"] is True and again["product_revision"] == item["product_revision"] + 1
+    assert july(env) == totals  # display filter only: every total is unchanged
+    with env["engine"].connect() as conn:
+        actions = (
+            conn.execute(
+                text(
+                    "SELECT action FROM platform.audit_log"
+                    " WHERE workspace_id = :ws AND entity_id = :id"
+                ),
+                {"ws": env["workspace"], "id": str(item["product_id"])},
+            )
+            .scalars()
+            .all()
+        )
+    assert "product.hidden" in actions
+    shown = call(
+        env, "writer", "PATCH", path, json={"revision": again["product_revision"], "hidden": False}
+    )
+    assert shown.status_code == 200 and shown.json()["hidden"] is False
+
+
+def test_reader_and_demo_cannot_hide_products(env):
+    item, _ = candle(env)
+    body = {"revision": item["product_revision"], "hidden": True}
+    path = f"/products/{item['product_id']}"
+    assert call(env, "reader", "PATCH", path, json=body).status_code == 404
+    demo = call(env, "writer", "PATCH", path, workspace=env["demo"], json=body)
+    assert demo.status_code == 403 and demo.json()["error"]["code"] == "DEMO_READ_ONLY"
+    extra = call(env, "writer", "PATCH", path, json={**body, "title": "renamed"})
+    assert extra.status_code in (400, 422)
