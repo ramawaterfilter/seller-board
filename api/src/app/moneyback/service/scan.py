@@ -13,10 +13,11 @@ from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import text
-
 from app.inventory.service import planner as inventory
 from app.moneyback.domain import claims
+from app.moneyback.repo import scan as repo
+from app.platform.audit import append_audit
+from app.profit.service import report
 
 LD_WINDOW_DAYS = 60
 WEIGHT_TOLERANCE = Decimal("1.10")
@@ -24,23 +25,11 @@ WEIGHT_TOLERANCE = Decimal("1.10")
 
 def _decided(conn, workspace) -> dict:
     """Latest decision day per base key for candidates no longer open."""
-    rows = conn.execute(
-        text("""SELECT split_part(source_key, '@', 1) AS base, max(updated_at)::date AS day
-                FROM mb.reimbursement_candidate WHERE workspace_id = :ws AND status <> 'open'
-                GROUP BY 1"""),
-        {"ws": workspace},
-    ).all()
-    return {base: day for base, day in rows}
+    return {base: day for base, day in repo.decided(conn, workspace)}
 
 
 def _unit_costs(conn, workspace, today) -> dict:
-    rows = conn.execute(
-        text("""SELECT DISTINCT ON (variant_id) variant_id, unit_cost, currency FROM cost.cost_batch
-                WHERE workspace_id = :ws AND deleted_at IS NULL AND receipt_date <= :d
-                ORDER BY variant_id, (store_id IS NOT NULL), receipt_date DESC"""),
-        {"ws": workspace, "d": today},
-    ).all()
-    return {v: (Decimal(c), cur) for v, c, cur in rows}
+    return {v: (Decimal(c), cur) for v, c, cur in repo.unit_costs(conn, workspace, today)}
 
 
 def scan(conn, workspace, stores: list[dict], today: date) -> list[dict]:
@@ -50,12 +39,7 @@ def scan(conn, workspace, stores: list[dict], today: date) -> list[dict]:
     whs = inventory.visible_warehouses(conn, workspace, stores)
     since = today - timedelta(days=LD_WINDOW_DAYS - 1)
     damaged_now = defaultdict(int)
-    for wh, v, d in conn.execute(
-        text("""SELECT DISTINCT ON (warehouse_id, variant_id) warehouse_id, variant_id, damaged
-                FROM inv.stock_snapshot WHERE workspace_id = :ws AND day <= :d
-                ORDER BY warehouse_id, variant_id, day DESC"""),
-        {"ws": workspace, "d": today},
-    ).all():
+    for wh, v, d in repo.damaged(conn, workspace, today):
         damaged_now[(wh, v)] = d
     for kind_type in ("lost", "damaged"):
         for wh in whs:
@@ -102,27 +86,15 @@ def scan(conn, workspace, stores: list[dict], today: date) -> list[dict]:
                     }
                 )
     store_ids = [s["id"] for s in stores]
-    for r in conn.execute(
-        text("""SELECT r.id, r.store_id, h.external_order_id, l.variant_id, r.qty,
-                       (r.posted_ts AT TIME ZONE s.timezone)::date AS day,
-                       r.refunded_amount + r.refunded_tax AS amount, r.currency,
-                       EXISTS (SELECT 1 FROM mb.reimbursement_candidate c
-                               WHERE c.workspace_id = r.workspace_id
-                                 AND c.source_key = 'refund:' || r.id
-                                 AND c.status IN ('claimed', 'auto_reimbursed')) AS reimbursed
-                FROM ledger.refund_event r JOIN ws.store s ON s.id = r.store_id
-                LEFT JOIN ledger.order_header h ON h.id = r.order_id
-                LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
-                WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND r.qty > 0
-                  AND coalesce(r.return_condition, 'UNKNOWN') IN ('PENDING', 'UNKNOWN')
-                  AND (r.posted_ts AT TIME ZONE s.timezone)::date BETWEEN :since AND :today"""),
+    for r in repo.refunds_pending(
+        conn,
         {
             "ws": workspace,
             "stores": store_ids,
             "since": today - timedelta(days=105),
             "today": today,
         },
-    ).mappings():
+    ):
         candidate, amount, deadline = claims.refund_without_return(
             r["day"], today, False, r["reimbursed"], Decimal(r["amount"])
         )
@@ -146,13 +118,10 @@ def scan(conn, workspace, stores: list[dict], today: date) -> list[dict]:
                     "currency": r["currency"],
                 }
             )
-    for c in conn.execute(
-        text("""SELECT id, store_id, provider_code, awb, order_ref, invoice_date, forward_charge,
-                       charged_weight_g, declared_weight_g, currency FROM ing.courier_charge
-                WHERE workspace_id = :ws AND store_id = ANY(:stores) AND declared_weight_g > 0
-                  AND charged_weight_g > declared_weight_g * :tol AND match_status <> 'ignored'"""),
+    for c in repo.weight_overcharges(
+        conn,
         {"ws": workspace, "stores": store_ids, "tol": WEIGHT_TOLERANCE},
-    ).mappings():
+    ):
         fee = Decimal(c["forward_charge"])
         ref = fee * c["declared_weight_g"] / c["charged_weight_g"]
         over = claims.fee_overcharge(fee, ref, 1, Decimal(0))
@@ -181,27 +150,31 @@ def scan(conn, workspace, stores: list[dict], today: date) -> list[dict]:
 
 def persist(conn, workspace, found: list[dict], today: date) -> dict:
     for f in found:
-        conn.execute(
-            text("""
-            INSERT INTO mb.reimbursement_candidate (workspace_id, store_id, warehouse_id,
-              candidate_type, source_key, counterparty, claimable, variant_id, order_external_id,
-              reference, event_day, eligibility_deadline, qty, unit_cost, estimated_amount,
-              currency)
-            VALUES (:ws, :store, :warehouse, :type, :key, :counterparty, :claimable, :variant,
-              :order, :reference, :day, :deadline, :qty, :unit_cost, :amount, :currency)
-            ON CONFLICT (workspace_id, source_key) DO UPDATE SET
-              qty = EXCLUDED.qty, estimated_amount = EXCLUDED.estimated_amount,
-              unit_cost = EXCLUDED.unit_cost, eligibility_deadline = EXCLUDED.eligibility_deadline,
-              updated_at = now(), revision = mb.reimbursement_candidate.revision + 1
-            WHERE mb.reimbursement_candidate.status = 'open'
-              AND (mb.reimbursement_candidate.qty, mb.reimbursement_candidate.estimated_amount)
-                  IS DISTINCT FROM (EXCLUDED.qty, EXCLUDED.estimated_amount)"""),
-            {**f, "ws": workspace},
-        )
-    expired = conn.execute(
-        text("""UPDATE mb.reimbursement_candidate SET status = 'expired', updated_at = now(),
-                  revision = revision + 1
-                WHERE workspace_id = :ws AND status = 'open' AND eligibility_deadline < :d"""),
-        {"ws": workspace, "d": today},
-    ).rowcount
+        repo.upsert_candidate(conn, {**f, "ws": workspace})
+    expired = repo.expire(conn, workspace, today)
     return {"found": len(found), "expired": expired}
+
+
+async def run(db, workspace, user_id, trace_id, f) -> dict:
+    """Scan the stores in the caller's filter scope and upsert the candidates (audited)."""
+
+    def build(conn):
+        stores, _, today = report.context(
+            conn, workspace, user_id, f.entity, f.channel, f.store, f.currency
+        )
+        found = scan(conn, workspace, stores, today)
+        return persist(conn, workspace, found, today)
+
+    async with db.transaction(workspace) as session:
+        result = await session.run_sync(build)
+        await append_audit(
+            session,
+            workspace_id=workspace,
+            actor_user_id=user_id,
+            action="moneyback.scanned",
+            trace_id=trace_id,
+            entity_type="workspace",
+            entity_id=str(workspace),
+            after=result,
+        )
+    return result

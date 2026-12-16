@@ -17,8 +17,8 @@ from uuid import UUID
 from app.errors import AppError
 from app.profit.domain import calcs, pnl
 from app.profit.repo import read
+from app.profit.repo import targets as repo
 from app.profit.service import report
-from sqlalchemy import text
 
 METRICS = {
     "sales": "Sales",
@@ -34,20 +34,13 @@ Q4 = Decimal("0.0001")
 PERIOD = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 CHANNEL = re.compile(r"[a-z][a-z0-9_]{1,30}")
 MAX_ROWS = 5000
-KEY = """workspace_id = :ws AND scope_type = :kind
-  AND legal_entity_id IS NOT DISTINCT FROM CAST(:entity AS uuid)
-  AND channel_code IS NOT DISTINCT FROM CAST(:channel AS text)
-  AND store_id IS NULL AND salesperson_id IS NULL AND territory_id IS NULL
-  AND period_grain = 'month' AND version = :version"""
 
 
 # --- periods ------------------------------------------------------------------------------
 
 
 def fiscal_start(conn, workspace) -> int:
-    return conn.execute(
-        text("SELECT fiscal_year_start_month FROM ws.workspace WHERE id = :ws"), {"ws": workspace}
-    ).scalar_one()
+    return repo.fiscal_start(conn, workspace)
 
 
 def fiscal_months(year: int, start: int) -> list[str]:
@@ -80,19 +73,11 @@ def scope_of(entity: str | None, channel: str | None) -> dict:
 
 
 def _scope_exists(conn, workspace, scope: dict) -> bool:
-    if (
-        scope["legal_entity_id"]
-        and not conn.execute(
-            text("SELECT 1 FROM ws.legal_entity WHERE id = :id AND workspace_id = :ws"),
-            {"id": scope["legal_entity_id"], "ws": workspace},
-        ).first()
+    if scope["legal_entity_id"] and not repo.entity_exists(
+        conn, workspace, scope["legal_entity_id"]
     ):
         return False
-    return not scope["channel_code"] or bool(
-        conn.execute(
-            text("SELECT 1 FROM ws.channel WHERE code = :c"), {"c": scope["channel_code"]}
-        ).first()
-    )
+    return not scope["channel_code"] or repo.channel_exists(conn, scope["channel_code"])
 
 
 def _check_scope(conn, workspace, scope: dict) -> None:
@@ -199,22 +184,12 @@ def cell(metric, period_key, row, m, currency, today) -> dict:
 
 
 def _targets(conn, workspace, scope, version, months) -> dict:
-    rows = conn.execute(
-        text(f"""SELECT id, metric_code, period_key, target_value, currency, revision
-                 FROM profit.target WHERE {KEY} AND period_key = ANY(:months)"""),
-        _key(workspace, scope, version) | {"months": months},
-    ).mappings()
+    rows = repo.targets(conn, _key(workspace, scope, version), months)
     return {(r["metric_code"], r["period_key"]): dict(r) for r in rows}
 
 
 def _locked(conn, workspace, year: int, version: str) -> bool:
-    return bool(
-        conn.execute(
-            text("""SELECT 1 FROM profit.target_lock
-                    WHERE workspace_id = :ws AND fiscal_year = :y AND version = :v"""),
-            {"ws": workspace, "y": str(year), "v": version},
-        ).first()
-    )
+    return repo.locked(conn, workspace, year, version)
 
 
 def _ensure_open(conn, workspace, year: int, version: str) -> None:
@@ -294,13 +269,8 @@ def parse_value(raw: str, metric: str) -> Decimal | None:
 
 
 def _insert(conn, workspace, user_id, scope, metric, pk, version, value, currency) -> int:
-    return conn.execute(
-        text("""INSERT INTO profit.target(workspace_id, scope_type, legal_entity_id, channel_code,
-                  metric_code, period_grain, period_key, version, target_value, currency,
-                  created_by)
-                VALUES (:ws, :kind, :entity, :channel, :metric, 'month', :pk, :version, :value,
-                        :currency, :user)
-                ON CONFLICT DO NOTHING"""),
+    return repo.insert(
+        conn,
         _key(workspace, scope, version)
         | {
             "metric": metric,
@@ -309,29 +279,21 @@ def _insert(conn, workspace, user_id, scope, metric, pk, version, value, currenc
             "currency": None if metric in COUNTS else currency,
             "user": user_id,
         },
-    ).rowcount
+    )
 
 
 def _upsert(conn, workspace, user_id, scope, metric, pk, version, value, currency, revision, check):
     """An existing row needs its current revision (409 otherwise) unless check is False: the
     import path, where the file's value wins."""
     params = _key(workspace, scope, version) | {"metric": metric, "pk": pk}
-    row = conn.execute(
-        text(f"""SELECT id, revision FROM profit.target
-                 WHERE {KEY} AND metric_code = :metric AND period_key = :pk FOR UPDATE"""),
-        params,
-    ).first()
+    row = repo.lock_row(conn, params)
     if row is None:
         if not _insert(conn, workspace, user_id, scope, metric, pk, version, value, currency):
             raise AppError(409, "REVISION_CONFLICT", "The target changed; reload and try again.")
         return
     if check and row.revision != revision:
         raise AppError(409, "REVISION_CONFLICT", "The target changed; reload and try again.")
-    conn.execute(
-        text("""UPDATE profit.target SET target_value = :value, currency = :currency,
-                  updated_at = now(), revision = revision + 1 WHERE id = :id"""),
-        {"id": row.id, "value": value, "currency": None if metric in COUNTS else currency},
-    )
+    repo.update(conn, row.id, value, None if metric in COUNTS else currency)
 
 
 def put(conn, workspace, user_id, body: dict) -> dict:
@@ -437,9 +399,5 @@ def copy_last_year(conn, workspace, user_id, year, version, uplift: Decimal, ent
 
 
 def lock(conn, workspace, user_id, year: int, version: str) -> dict:
-    conn.execute(
-        text("""INSERT INTO profit.target_lock(workspace_id, fiscal_year, version, locked_by)
-                VALUES (:ws, :y, :v, :u) ON CONFLICT DO NOTHING"""),
-        {"ws": workspace, "y": str(year), "v": version, "u": user_id},
-    )
+    repo.insert_lock(conn, workspace, year, version, user_id)
     return {"locked": True}

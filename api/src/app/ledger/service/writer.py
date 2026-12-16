@@ -14,8 +14,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4, uuid5
 
 from app.ledger.domain.facts import Fee, Order, Refund, SpendDay, external_id, to_body
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
+from app.ledger.repo import events, orders, raw, revisions
 
 SPEND_NS = UUID("5b2f9c1e-0d7a-4c8e-9f1a-2c3d4e5f6a7b")
 
@@ -54,10 +53,8 @@ def append_raw(conn, store: StoreRef, kind: str, fact, source_ts: datetime | Non
     ext = external_id(kind, fact)
     idem = hashlib.sha256(f"{store.connector_id}:{kind}:{ext}:{digest}".encode()).hexdigest()
     raw_id, now = uuid4(), datetime.now(UTC)
-    claimed = conn.execute(
-        text("""
-        INSERT INTO ing.raw_receipt(workspace_id,connector_id,idempotency_key,raw_id,received_at)
-        VALUES (:ws,:connector,:idem,:raw,:now) ON CONFLICT DO NOTHING RETURNING raw_id"""),
+    claimed = raw.claim_receipt(
+        conn,
         {
             "ws": store.workspace_id,
             "connector": store.connector_id,
@@ -65,15 +62,11 @@ def append_raw(conn, store: StoreRef, kind: str, fact, source_ts: datetime | Non
             "raw": raw_id,
             "now": now,
         },
-    ).scalar_one_or_none()
+    )
     if claimed is None:
         return None
-    conn.execute(
-        text("""
-        INSERT INTO ing.raw_payload(id,workspace_id,connector_id,source_system,object_type,
-          external_id,external_version,idempotency_key,received_at,source_ts,content_hash,body)
-        VALUES (:raw,:ws,:connector,'synthetic',:kind,:ext,:version,:idem,:now,:ts,:hash,:body)
-        """).bindparams(bindparam("body", type_=JSONB)),
+    raw.insert_payload(
+        conn,
         {
             "raw": raw_id,
             "ws": store.workspace_id,
@@ -92,7 +85,7 @@ def append_raw(conn, store: StoreRef, kind: str, fact, source_ts: datetime | Non
 
 
 def _revision_id(conn) -> int:
-    return conn.execute(text("SELECT nextval('ledger.revision_id_seq')")).scalar_one()
+    return revisions.next_id(conn)
 
 
 def _record_revision(
@@ -107,12 +100,8 @@ def _record_revision(
     diff: dict | None = None,
     supersedes: int | None = None,
 ) -> None:
-    conn.execute(
-        text("""
-        INSERT INTO ledger.revision(id,workspace_id,entity_type,entity_id,revision_no,cause,
-          raw_payload_id,diff,supersedes_revision_id)
-        VALUES (:id,:ws,:type,:entity,:no,:cause,:raw,:diff,:supersedes)
-        """).bindparams(bindparam("diff", type_=JSONB)),
+    revisions.insert(
+        conn,
         {
             "id": rev_id,
             "ws": store.workspace_id,
@@ -129,15 +118,10 @@ def _record_revision(
 
 def _variant_ids(conn, store: StoreRef, order: Order) -> dict[str, UUID]:
     skus = sorted({line.channel_sku for line in order.lines})
-    rows = conn.execute(
-        text("""
-        SELECT channel_sku, variant_id FROM cost.sku_map
-        WHERE workspace_id=:ws AND store_id=:store AND channel_sku = ANY(:skus)
-          AND valid_from <= CAST(:day AS date)
-          AND (valid_to IS NULL OR valid_to >= CAST(:day AS date))
-        """),
+    rows = orders.variant_ids(
+        conn,
         {"ws": store.workspace_id, "store": store.id, "skus": skus, "day": order.order_ts.date()},
-    ).all()
+    )
     return {sku: variant for sku, variant in rows}
 
 
@@ -160,13 +144,9 @@ def write_order(
         "ship_region": order.ship_region,
         "tags": list(order.tags),
     }
-    existing = conn.execute(
-        text("""
-        SELECT h.id, h.revision_id, r.revision_no FROM ledger.order_header h
-        JOIN ledger.revision r ON r.id = h.revision_id
-        WHERE h.workspace_id=:ws AND h.store_id=:store AND h.external_order_id=:ext"""),
-        {"ws": store.workspace_id, "store": store.id, "ext": order.external_order_id},
-    ).one_or_none()
+    existing = orders.find_header(
+        conn, {"ws": store.workspace_id, "store": store.id, "ext": order.external_order_id}
+    )
     rev_id = _revision_id(conn)
     params = {
         **header,
@@ -182,17 +162,8 @@ def write_order(
     if existing is None:
         order_id = uuid4()
         _record_revision(conn, rev_id, store, "order_header", order_id, 1, cause, raw_id)
-        conn.execute(
-            text("""
-            INSERT INTO ledger.order_header(id,workspace_id,store_id,external_order_id,channel,
-              legal_entity_id,sales_channel_detail,payment_method,fulfillment_channel,status,
-              order_ts,currency,order_total,subtotal,tax_total,shipping_total,discount_total,
-              customer_id,ship_country,ship_region,ship_region_source,raw_payload_id,revision_id,
-              tags)
-            VALUES (:id,:ws,:store,:ext,:channel,:entity,:sales_channel_detail,:payment_method,
-              'SHOPIFY',:status,:order_ts,:currency,:order_total,:subtotal,:tax_total,
-              :shipping_total,:discount_total,:customer_id,:ship_country,:ship_region,
-              :region_source,:raw,:rev,:tags)"""),
+        orders.insert_header(
+            conn,
             {**params, "id": order_id},
         )
     else:
@@ -210,16 +181,8 @@ def write_order(
             {"restated": sorted(header)},
             supersedes=previous_rev,
         )
-        conn.execute(
-            text("""
-            UPDATE ledger.order_header SET status=:status, order_ts=:order_ts, currency=:currency,
-              order_total=:order_total, subtotal=:subtotal, tax_total=:tax_total,
-              shipping_total=:shipping_total, discount_total=:discount_total,
-              payment_method=:payment_method, sales_channel_detail=:sales_channel_detail,
-              customer_id=:customer_id, ship_country=:ship_country, ship_region=:ship_region,
-              ship_region_source=:region_source, raw_payload_id=:raw, revision_id=:rev,
-              tags=:tags, updated_at=now()
-            WHERE id=:id AND workspace_id=:ws"""),
+        orders.update_header(
+            conn,
             {**params, "id": order_id},
         )
     variants = _variant_ids(conn, store, order)
@@ -227,19 +190,8 @@ def write_order(
         variant = variants.get(line.channel_sku)
         if variant is None:
             result.unmapped_skus.add(line.channel_sku)  # SKU_UNMAPPED: never guessed (§4.2)
-        conn.execute(
-            text("""
-            INSERT INTO ledger.order_line(workspace_id,order_id,external_line_id,channel_sku,
-              variant_id,qty_ordered,qty_shipped,item_price,item_tax,promo_discount,shipping_price,
-              shipping_tax,currency,revision_id)
-            VALUES (:ws,:order,:ext,:sku,:variant,:qty,:qty,:price,:tax,:promo,:ship,:ship_tax,
-              :currency,:rev)
-            ON CONFLICT (order_id, external_line_id) DO UPDATE SET channel_sku=EXCLUDED.channel_sku,
-              variant_id=EXCLUDED.variant_id, qty_ordered=EXCLUDED.qty_ordered,
-              qty_shipped=EXCLUDED.qty_shipped, item_price=EXCLUDED.item_price,
-              item_tax=EXCLUDED.item_tax, promo_discount=EXCLUDED.promo_discount,
-              shipping_price=EXCLUDED.shipping_price, shipping_tax=EXCLUDED.shipping_tax,
-              currency=EXCLUDED.currency, revision_id=EXCLUDED.revision_id"""),
+        orders.upsert_line(
+            conn,
             {
                 "ws": store.workspace_id,
                 "order": order_id,
@@ -261,13 +213,10 @@ def write_order(
 def _order_refs(conn, store: StoreRef, external_order: str | None, external_line: str | None):
     if external_order is None:
         return None, None
-    row = conn.execute(
-        text("""
-        SELECT h.id, l.id FROM ledger.order_header h
-        LEFT JOIN ledger.order_line l ON l.order_id = h.id AND l.external_line_id = :line
-        WHERE h.workspace_id=:ws AND h.store_id=:store AND h.external_order_id=:ext"""),
+    row = orders.order_refs(
+        conn,
         {"ws": store.workspace_id, "store": store.id, "ext": external_order, "line": external_line},
-    ).one_or_none()
+    )
     return (row[0], row[1]) if row else (None, None)
 
 
@@ -276,14 +225,8 @@ def write_refund(
 ) -> None:
     order_id, line_id = _order_refs(conn, store, refund.external_order_id, refund.external_line_id)
     rev_id = _revision_id(conn)
-    refund_id = conn.execute(
-        text("""
-        INSERT INTO ledger.refund_event(workspace_id,store_id,order_id,order_line_id,
-          external_refund_id,posted_ts,qty,refunded_amount,refunded_tax,refunded_shipping,currency,
-          reason,return_condition,raw_payload_id,revision_id)
-        VALUES (:ws,:store,:order,:line,:ext,:ts,:qty,:amount,:tax,:ship,:currency,:reason,
-          :condition,:raw,:rev)
-        ON CONFLICT DO NOTHING RETURNING id"""),
+    refund_id = events.insert_refund(
+        conn,
         {
             "ws": store.workspace_id,
             "store": store.id,
@@ -301,7 +244,7 @@ def write_refund(
             "raw": raw_id,
             "rev": rev_id,
         },
-    ).scalar_one_or_none()
+    )
     if refund_id is None:
         result.duplicates += 1
         return
@@ -311,25 +254,10 @@ def write_refund(
 def taxonomy_id(conn, store: StoreRef, fee_code: str, result: WriteResult) -> UUID:
     """Registered taxonomy row for a fee code; unknown codes become 'unclassified' (GV-011)."""
     params = {"ws": store.workspace_id, "channel": store.channel, "code": fee_code}
-    row = conn.execute(
-        text("""
-        SELECT id, pnl_line FROM ledger.fee_taxonomy
-        WHERE workspace_id=:ws AND channel=:channel AND fee_code=:code"""),
-        params,
-    ).one_or_none()
+    row = events.find_taxonomy(conn, params)
     if row is None:
-        conn.execute(
-            text("""
-            INSERT INTO ledger.fee_taxonomy(workspace_id,channel,fee_code,pnl_line)
-            VALUES (:ws,:channel,:code,'unclassified') ON CONFLICT DO NOTHING"""),
-            params,
-        )
-        row = conn.execute(
-            text("""
-            SELECT id, pnl_line FROM ledger.fee_taxonomy
-            WHERE workspace_id=:ws AND channel=:channel AND fee_code=:code"""),
-            params,
-        ).one()
+        events.insert_unclassified(conn, params)
+        row = events.get_taxonomy(conn, params)
     if row[1] == "unclassified":
         result.unclassified_fee_codes.add(fee_code)  # UNKNOWN_FEE_CODE; still in totals
     return row[0]
@@ -340,14 +268,8 @@ def write_fee(
 ) -> None:
     order_id, _ = _order_refs(conn, store, fee.external_order_id, None)
     rev_id = _revision_id(conn)
-    fee_id = conn.execute(
-        text("""
-        INSERT INTO ledger.fee_event(workspace_id,store_id,order_id,external_event_id,event_group,
-          fee_code,taxonomy_id,posted_ts,amount,currency,tax_amount,raw_json,raw_payload_id,
-          revision_id)
-        VALUES (:ws,:store,:order,:ext,:group,:code,:taxonomy,:ts,:amount,:currency,:tax,:raw_json,
-          :raw,:rev)
-        ON CONFLICT DO NOTHING RETURNING id""").bindparams(bindparam("raw_json", type_=JSONB)),
+    fee_id = events.insert_fee(
+        conn,
         {
             "ws": store.workspace_id,
             "store": store.id,
@@ -364,7 +286,7 @@ def write_fee(
             "raw": raw_id,
             "rev": rev_id,
         },
-    ).scalar_one_or_none()
+    )
     if fee_id is None:
         result.duplicates += 1
         return
@@ -374,26 +296,16 @@ def write_fee(
 def write_spend(
     conn, store: StoreRef, spend: SpendDay, raw_id: UUID, cause: str, result: WriteResult
 ) -> None:
-    account = conn.execute(
-        text("""
-        SELECT id FROM ads.ad_account WHERE workspace_id=:ws AND platform=:platform
-          AND external_account_id=:ext"""),
+    account = events.ad_account(
+        conn,
         {"ws": store.workspace_id, "platform": spend.platform, "ext": spend.external_account_id},
-    ).scalar_one_or_none()
+    )
     if account is None:
         raise ValueError("ad account is not registered for this workspace")
     rev_id = _revision_id(conn)
     # API spend supersedes CSV spend for the same account x day, never the reverse (rule 15).
-    written = conn.execute(
-        text("""
-        INSERT INTO ads.ad_spend_day(workspace_id,store_id,day,ad_account_id,platform,level,spend,
-          currency,source,built_from_revision_id)
-        VALUES (:ws,:store,:day,:account,:platform,'account',:spend,:currency,:source,:rev)
-        ON CONFLICT (store_id, day, ad_account_id, level, ad_entity_id, product_master_id)
-        DO UPDATE SET spend=EXCLUDED.spend, currency=EXCLUDED.currency, source=EXCLUDED.source,
-          restated_at=now(), built_from_revision_id=EXCLUDED.built_from_revision_id, built_at=now()
-        WHERE ads.ad_spend_day.source = 'csv_upload' OR EXCLUDED.source = 'api'
-        RETURNING 1"""),
+    written = events.upsert_spend(
+        conn,
         {
             "ws": store.workspace_id,
             "store": store.id,
@@ -405,16 +317,12 @@ def write_spend(
             "source": spend.source,
             "rev": rev_id,
         },
-    ).scalar_one_or_none()
+    )
     if written is None:
         result.duplicates += 1
         return
     entity = uuid5(SPEND_NS, f"{store.id}:{account}:{spend.day.isoformat()}")
-    count = conn.execute(
-        text("""
-        SELECT count(*) FROM ledger.revision WHERE entity_type='ad_spend_day' AND entity_id=:id"""),
-        {"id": entity},
-    ).scalar_one()
+    count = revisions.count_for_spend_day(conn, entity)
     _record_revision(
         conn,
         rev_id,

@@ -9,8 +9,9 @@ from typing import Annotated, Literal
 
 from app.platform.http.deps import current_user, selected_workspace
 from app.platform.http.report_query import Filters, money, ratio
-from app.profit.api.routes import _range, _run
+from app.profit.api.common import run
 from app.profit.service import mix, report
+from app.profit.service.views import period_range
 from fastapi import APIRouter, Depends, Request
 
 router = APIRouter(tags=["mix"])
@@ -29,7 +30,7 @@ async def profit_mix(
         stores, currency, today = report.context(
             conn, workspace, user["id"], "consolidated", "", "", f.currency
         )
-        start, end = _range(conn, workspace, stores, f, today)
+        start, end = period_range(conn, workspace, stores, f, today)
         body = mix.mix(conn, workspace, stores, start, end, currency, basis, fx)
         for row in body["rows"]:
             row["cells"] = {
@@ -46,4 +47,4 @@ async def profit_mix(
             rate["rate"] = format(rate["rate"], "f")  # NUMERIC(20,10) as stored
         return {"currency": currency, "from": start, "to": end, "basis": basis, "fx": fx, **body}
 
-    return await _run(request, workspace, build)
+    return await run(request, workspace, build)
