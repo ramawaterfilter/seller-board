@@ -163,3 +163,25 @@ store, period key, currency) live in the URL query; period boundaries stay serve
   Decimals whose two groupings can differ in the 28th digit; comparing unquantized
   values raised a false PL_MODE_MISMATCH (found in the M4 browser check, regression
   test added).
+
+## 2026-12-16 — architecture: atomic web layers + Tailwind, enforced API layers
+
+Owner approved WEB_ARCHITECTURE_PLAN.md (2026-12-16) after studying the
+system-design-journey frontend/backend projects, Atomic Design (Brad Frost) and the
+Atlassian "design system with AI" approach.
+- Web: five atomic layers (atoms → molecules → organisms → templates → pages) with
+  one-way imports, pages never import pages, one service boundary (`services/http` is
+  the only fetch, `services/storage` the only localStorage), suffix naming from the
+  reference repo (`X.Component.tsx`, `X.Types.ts`, `X.Tests.tsx`, pages `X.Layout.tsx`,
+  `X.Services.ts`, `Parts/`). Styling moves to Tailwind v4 mapped onto the existing
+  tokens (`@theme inline`, default palette reset), approved dev dependencies
+  `tailwindcss` + `@tailwindcss/vite`. Not adopted: Redux/redux-saga, CSS Modules,
+  mocks-first data.
+- API: keep the spec §2 contexts (domain / service / repo / api); the code drifted
+  (SQL in routers, repo layer mostly unused). SQL belongs in `repo/`, routers stay thin,
+  cross-context access only through services, shared HTTP deps move to `platform/`.
+- Enforcement: the `import-linter` contracts named in AGENTS.md were never configured.
+  Until that dependency is approved, a pytest AST guard (`api/tests/architecture/`) and a
+  Vitest guard (`web/src/test/guards/`) enforce the layer rules, each with an allow-list
+  of today's violations that may only shrink (a fixed file must leave the list).
+- Migration is phased (web 0–6, API B0–B4), behaviour-preserving, one PR per phase.

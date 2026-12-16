@@ -1,6 +1,6 @@
 # Project status — read first each session
 
-Last updated: 2026-12-14. Application development started; no work package has
+Last updated: 2026-12-16. Application development started; no work package has
 passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED.
 
 ## Completed locally
@@ -300,6 +300,15 @@ setting UV_CACHE_DIR to `.tmp/uv-cache` resolved it. Dependencies installed and
 uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 
 ## Next concrete task
+
+Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16): web phase 0 and API
+B0 are done on wp-03/architecture-guards (guards in report mode with shrinking allow-lists,
+web/docs rulebook, docs/architecture templates). Next: web phase 1 (Tailwind v4 without
+Preflight, @theme token mapping, utils/cx, /dev/components) and API B1 (workspace/api/deps.py
+-> platform/http with a re-export shim; remove router-to-router imports), in parallel.
+Guard baselines: web 56 file entries (raw page controls, 23 cross-page imports, 2 fetch,
+4 storage); API sql-outside-repo 493 calls / 47 files, cross-context 68, api-imports 8,
+module-size 11 files.
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
 M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the

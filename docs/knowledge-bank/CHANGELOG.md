@@ -1167,3 +1167,19 @@ return_lines and the refunds report; ledger rows are kept as evidence. A paid it
 no money (exchange) still counts. Test api/tests/profit/test_free_item_removal.py (2).
 Checks: profit / costing / golden / reporting / moneyback 277 passed + 33 xfailed; ruff clean.
 Local result: returned units 705 -> 22, % refunds 29.9 % -> 0.93 %; sales unchanged.
+
+## 2026-12-16 — architecture plan approved; web phase 0 + API B0 guards
+
+Studied system-design-journey (frontend boilerplate + backend apps), Atomic Design ch. 2 and
+Atlassian's design-system-with-AI approach; plan in WEB_ARCHITECTURE_PLAN.md, decision in
+DECISIONS.md (Tailwind v4 dev deps approved; Redux, CSS Modules, mocks-first not adopted).
+Added web/src/test/guards/structure.test.ts (raw controls in pages, page -> page imports, fetch
+outside services/http, storage outside services/storage, layer direction, arbitrary colours,
+folder contract; count ratchet), web/docs/{conventions,components,templates,review-checklist}.md
+and a pointer in web/AGENTS.md. API: api/tests/architecture/test_layers.py + allowlist.json
+(ast; sql-outside-repo, domain-purity, api-imports, cross-context, module-size; count ratchet;
+platform/audit.py and platform/database.py are permanent SQL exceptions), templates
+docs/architecture/{context-README-template,lld-template}.md. No app code changed.
+Checks: web vitest 28 files / 171 passed, tsc -b exit 0, build ok; API architecture guard
+12 passed, ruff clean; pytest --collect-only 542 collected; check_register exit 0. Full API
+suite NOT RUN: test Postgres (55432) not running; the change touches tests/docs only.
