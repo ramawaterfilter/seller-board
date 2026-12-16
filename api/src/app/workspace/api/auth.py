@@ -1,8 +1,6 @@
-from typing import Literal
-from uuid import UUID
+"""Sign-in, MFA verification, the signed-in identity and logout."""
 
 from app.errors import AppError
-from app.platform.audit import append_audit
 from app.platform.http.deps import (
     COOKIE_NAME,
     auth_service,
@@ -13,33 +11,12 @@ from app.platform.http.deps import (
     rate_limit,
     selected_workspace,
 )
-from app.workspace.service.session import csrf_token, token_hash
+from app.workspace.api.schemas import LoginRequest, VerifyRequest
+from app.workspace.service import account
+from app.workspace.service.session import csrf_token
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
-from sqlalchemy import text
 
 router = APIRouter(tags=["authentication"])
-
-
-class LoginRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    email: str = Field(min_length=3, max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-    password: SecretStr = Field(min_length=1, max_length=1024)
-    method: Literal["totp", "email"] = "totp"
-
-
-class VerifyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    challenge_id: UUID
-    code: SecretStr
-
-    @field_validator("code")
-    @classmethod
-    def six_digits(cls, value: SecretStr):
-        code = value.get_secret_value()
-        if len(code) != 6 or any(c not in "0123456789" for c in code):
-            raise ValueError("Enter a six-digit verification code.")
-        return value
 
 
 @router.post("/auth/login")
@@ -90,35 +67,7 @@ def authenticated_response(request: Request, response: Response, token: str):
 
 @router.get("/me")
 async def me(request: Request, user=Depends(current_user)):
-    async with database(request).identity_transaction(user["id"]) as session:
-        workspaces = (
-            (
-                await session.execute(
-                    text("""
-            SELECT DISTINCT workspace_id FROM ws.permission_scope WHERE user_id=:user
-              AND (expires_at IS NULL OR expires_at>now()) ORDER BY workspace_id
-        """),
-                    {"user": user["id"]},
-                )
-            )
-            .scalars()
-            .all()
-        )
-    workspace_labels = []
-    for workspace_id in workspaces:
-        async with database(request).transaction(workspace_id) as session:
-            row = (
-                (
-                    await session.execute(
-                        text("SELECT id,name,demo_mode FROM ws.workspace WHERE id=:id"),
-                        {"id": workspace_id},
-                    )
-                )
-                .mappings()
-                .one_or_none()
-            )
-            if row is not None:
-                workspace_labels.append(dict(row))
+    workspaces, workspace_labels = await account.workspaces(database(request), user["id"])
     return {
         **user,
         "workspace_ids": workspaces,
@@ -131,39 +80,15 @@ async def me(request: Request, user=Depends(current_user)):
 async def permissions(
     request: Request, workspace=Depends(selected_workspace), user=Depends(current_user)
 ):
-    async with database(request).transaction(workspace) as session:
-        grants = (
-            (
-                await session.execute(
-                    text("""
-            SELECT function_code,product_scope,market_scope FROM ws.permission_scope
-            WHERE workspace_id=:workspace AND user_id=:user
-              AND (expires_at IS NULL OR expires_at>now())
-            ORDER BY function_code,product_scope,market_scope
-        """),
-                    {"workspace": workspace, "user": user["id"]},
-                )
-            )
-            .mappings()
-            .all()
-        )
-    return {"workspace_id": workspace, "grants": [dict(row) for row in grants]}
+    grants = await account.grants(database(request), workspace, user["id"])
+    return {"workspace_id": workspace, "grants": grants}
 
 
 @router.post("/auth/logout", status_code=204)
 async def logout(request: Request, response: Response, user=Depends(csrf_protected)):
-    async with database(request).sessions.begin() as session:
-        await session.execute(
-            text("UPDATE ws.session SET revoked_at=now() WHERE token_hash=:hash"),
-            {"hash": token_hash(request.cookies[COOKIE_NAME])},
-        )
-        await append_audit(
-            session,
-            workspace_id=None,
-            actor_user_id=user["id"],
-            action="logout.success",
-            trace_id=request.state.trace_id,
-        )
+    await account.logout(
+        database(request), request.cookies[COOKIE_NAME], user["id"], request.state.trace_id
+    )
     response.delete_cookie(
         COOKIE_NAME,
         path="/",
