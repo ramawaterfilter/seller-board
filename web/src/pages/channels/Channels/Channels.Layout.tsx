@@ -14,6 +14,8 @@ const QUEUED_HINT_MS = 2 * 60 * 1000;
 const WORKER_STATE: Record<string, string> = {
   queued: 'Queued — the background worker will start it shortly',
   running: 'Running in the background — you can leave this page',
+  retrying: 'Failed; the worker will retry it automatically',
+  dead: 'Stopped after its automatic retries — check the connection, then Sync now',
 };
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
@@ -159,6 +161,8 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
           <Text block weight="medium">Latest sync{trigger}: {worker ? WORKER_STATE[job.state] ?? job.state : job.state}</Text>
           <Text block size="xs" tone="muted">{job.produced_raw_count} new or changed raw records{job.params.stream ? ` · ${job.params.stream}` : ''}</Text>
           {job.error_code && <Text block size="xs" tone="muted">{job.error_code} · Existing imported records are retained.</Text>}
+          {job.state === 'retrying' && job.next_retry_at && <Text block size="xs" tone="muted">
+            Retry {(job.attempt ?? 0) + 1} at <When value={job.next_retry_at} tz={tz} />. Sync now retries at once.</Text>}
           {stuck && <Text block size="xs" tone="muted">Is the worker running? See Stores &amp; data sources help.</Text>}
         </Notice>}
         <div className="flex flex-wrap gap-2">

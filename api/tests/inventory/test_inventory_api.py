@@ -342,7 +342,7 @@ def test_product_settings_validation_and_revision(env):
         f"/inventory/products/{v}/settings",
         json={"weights": ["0.5", "0.5", "0.5", "0", "0"]},
     )
-    assert bad.status_code == 422
+    assert bad.status_code == 400
     saved = call(
         env,
         "PUT",

@@ -458,7 +458,7 @@ def test_mirror_mode_needs_every_month_within_and_guards(env):
             "ends_on": "2026-09-01",
         },
     )
-    assert backwards.status_code == 422
+    assert backwards.status_code == 400
 
 
 @pytest.mark.req("REQ-083")
@@ -499,7 +499,7 @@ def test_tolerances_default_then_workspace_override(env):
                 "pct_tolerance": "0",
             },
         ).status_code
-        == 422
+        == 400
     )
     assert call(
         env,

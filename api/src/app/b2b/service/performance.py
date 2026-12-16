@@ -140,5 +140,5 @@ def period(start: date | None, end: date | None) -> tuple[date, date]:
     end = end or today
     start = start or date(today.year if today.month >= 4 else today.year - 1, 4, 1)
     if end < start:
-        raise AppError(422, "VALIDATION_ERROR", "The end date is before the start date.")
+        raise AppError(400, "VALIDATION_ERROR", "The end date is before the start date.")
     return start, end

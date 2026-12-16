@@ -14,9 +14,9 @@ RETURN_MONEY = ("return_ship_per_item", "proc_per_package", "proc_per_item")
 
 def check_inclusion(r: dict) -> None:
     if r["rule_type"] not in RULE_TYPES:
-        raise AppError(422, "VALIDATION_ERROR", "Rule type must be status, channel or tag.")
+        raise AppError(400, "VALIDATION_ERROR", "Rule type must be status, channel or tag.")
     if r["treat_as_rto"] and not r["retain_costs"]:
-        raise AppError(422, "VALIDATION_ERROR", "RTO orders always keep their costs (CALC-104).")
+        raise AppError(400, "VALIDATION_ERROR", "RTO orders always keep their costs (CALC-104).")
 
 
 # ---- order inclusion rules -------------------------------------------------------------------
@@ -103,7 +103,7 @@ async def create_return_profile(db, workspace, actor, trace_id, data: dict, surc
     records.check_dates(data)
     countries = [s["country"] for s in surcharges]
     if len(set(countries)) != len(countries):
-        raise AppError(422, "VALIDATION_ERROR", "Each country may have one surcharge.")
+        raise AppError(400, "VALIDATION_ERROR", "Each country may have one surcharge.")
     fields = [k for k in data if k != "surcharges"]
     async with db.transaction(workspace) as session:
         await records.owned(session, workspace, "ws.store", data["store_id"])

@@ -61,7 +61,7 @@ def create_run(conn, workspace, user_id, body: dict) -> UUID:
     if store["channel"] == "b2b":
         raise AppError(422, "PARALLEL_RUN_B2B", "B2B has no Sellerboard counterpart.")
     if body["ends_on"] < body["starts_on"] or (body["ends_on"] - body["starts_on"]).days > 366:
-        raise AppError(422, "VALIDATION_ERROR", "A run covers 1 to 367 days.")
+        raise AppError(400, "VALIDATION_ERROR", "A run covers 1 to 367 days.")
     return repo.insert_run(
         conn,
         {
@@ -170,7 +170,7 @@ def tolerances(conn, workspace) -> list[dict]:
 
 def set_tolerance(conn, workspace, user_id, body: dict) -> dict:
     if body["metric_code"] not in dom.METRICS:
-        raise AppError(422, "VALIDATION_ERROR", "Unknown metric.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown metric.")
     repo.upsert_tolerance(
         conn,
         {

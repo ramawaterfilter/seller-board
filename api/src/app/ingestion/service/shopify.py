@@ -8,6 +8,7 @@ from uuid import uuid4
 from app.errors import AppError
 from app.ingestion.connectors.shopify import queries
 from app.ingestion.connectors.shopify.client import ShopifyClient
+from app.ingestion.domain import sync_retry
 from app.ingestion.repo import connectors, raw_payloads, sync_jobs
 from app.ingestion.service.credentials import load_credentials
 from app.platform.audit import append_audit
@@ -397,10 +398,21 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
     except Exception:
         # Provider bodies/errors may contain sensitive values; never persist or log them.
         error = "SHOPIFY_SYNC_FAILED"
+    retry_at = None
     async with database.transaction(workspace) as session:
-        await sync_jobs.finish(
-            session, workspace, job_id, "failed" if error else "succeeded", error
-        )
+        outcome, used, delay = "failed", 0, 0
+        if error and settings.sync_runner == "worker":  # inline runs have no worker to retry
+            attempt = await sync_jobs.attempt_of(session, workspace, job_id)
+            outcome, used, delay = sync_retry.plan(error, attempt)
+        if outcome == "retry":
+            await sync_jobs.schedule_retry(session, workspace, job_id, error, used, delay)
+            retry_at = (datetime.now(UTC) + timedelta(seconds=delay)).isoformat()
+        elif outcome == "dead":
+            await sync_jobs.mark_dead(session, workspace, job_id, error, used)
+        else:
+            await sync_jobs.finish(
+                session, workspace, job_id, "failed" if error else "succeeded", error
+            )
         if error:
             await connectors.record_sync_error(session, workspace, connector_id, error)
         else:
@@ -413,7 +425,13 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
             trace_id=trace,
             entity_type="connector",
             entity_id=str(connector_id),
-            after={"job_id": str(job_id), "error_code": error, "normalized": summary is not None},
+            after={
+                "job_id": str(job_id),
+                "error_code": error,
+                "normalized": summary is not None,
+                "retry_at": retry_at,
+                "dead": outcome == "dead",
+            },
         )
 
 

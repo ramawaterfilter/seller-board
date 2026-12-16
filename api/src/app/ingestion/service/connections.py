@@ -122,6 +122,7 @@ async def start_sync(db, settings, workspace, actor, trace_id, connector_id, run
         await sync_jobs.fail_interrupted(
             session, connector_id, timedelta(seconds=max(900, settings.sync_timeout_seconds + 300))
         )
+        await sync_jobs.cancel_pending_retry(session, connector_id)
         # The scheduler can queue between the check and the insert; the unique active-job index
         # then skips the insert and the answer is the same 409.
         if await sync_jobs.has_active(session, connector_id) or not await sync_jobs.insert_manual(

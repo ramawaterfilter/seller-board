@@ -37,9 +37,9 @@ async def list_schedules(db, workspace):
 async def create(db, workspace, user_id, trace_id, body) -> tuple:
     """body: ScheduleBody -> (row, token or None)."""
     if body.report_code not in catalogue.REPORTS:
-        raise AppError(422, "VALIDATION_ERROR", "Unknown report.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown report.")
     if body.destination == "email" and not body.destination_ref:
-        raise AppError(422, "VALIDATION_ERROR", "Give the e-mail address for this schedule.")
+        raise AppError(400, "VALIDATION_ERROR", "Give the e-mail address for this schedule.")
     token = secrets.token_urlsafe(32) if body.destination == "signed_link" else None
     async with db.transaction(workspace) as session:
         tz = await repo.workspace_timezone(session, workspace)
@@ -130,7 +130,7 @@ async def renew_link(db, workspace, user_id, trace_id, schedule_id, revision: in
     async with db.transaction(workspace) as session:
         row = await _lock_schedule(session, workspace, schedule_id, revision)
         if row["destination"] != "signed_link":
-            raise AppError(422, "VALIDATION_ERROR", "This schedule does not deliver by link.")
+            raise AppError(400, "VALIDATION_ERROR", "This schedule does not deliver by link.")
         out = await repo.set_link(
             session,
             workspace,

@@ -1377,3 +1377,24 @@ wp-03/architecture-phase-1 at the start of the web port (costing untouched; feed
 app/platform).
 Checks: see the commit message (API full suite on a throwaway Postgres 16 / Redis 7, ruff,
 architecture guard, tsc -b, vitest, build, check_register, reference_calcs).
+
+## 2026-12-17 — fix the Low LLD findings (owner decisions)
+
+- Error codes (WP-03):
+  - `app.errors.ERROR_CODES` lists 137 envelope codes.
+  - The OpenAPI `ErrorDetail.code` enum is built from it.
+  - `tests/platform/test_error_codes.py` scans the source for raised codes and checks the enum.
+- Validation: `VALIDATION_ERROR` is 400 everywhere (FastAPI handler, 44 service raises, courier
+  file errors); a test guards it. Domain rules stay 422.
+- B2B (WP-31):
+  - The maker may post an approved document (spec §7.4); approval is still maker != checker.
+  - Web: Post shows for anyone with `b2b.approve`.
+- If-Match (spec §6.3): new middleware `platform/http/if_match.py` accepts `If-Match: "rev-N"` on
+  every revisioned write. The body / query `revision` still works; a mismatch is 400.
+- Sync retries (WP-12, spec §5.3 / §7.1):
+  - Migration `0026_sync_retry` adds `attempt` and `next_retry_at`, and the claim waits for the
+    retry time.
+  - Backoff 30 s -> 24 h, 8 attempts, then dead (failed + `SYNC_DEAD`, last error kept).
+  - New alert rule `SYNC_DEAD` (RB-02).
+  - Sync now cancels a waiting retry.
+  - Channels shows "retrying" with its time, and "dead".

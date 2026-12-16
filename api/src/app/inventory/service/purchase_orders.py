@@ -80,7 +80,7 @@ async def create(db, workspace, actor, trace_id, body: dict) -> dict:
     lines [{variant_id, qty, unit_price}]; amounts are decimal strings."""
     variants = [x["variant_id"] for x in body["lines"]]
     if len(set(variants)) != len(variants):
-        raise AppError(422, "VALIDATION_ERROR", "Each product may appear once per order.")
+        raise AppError(400, "VALIDATION_ERROR", "Each product may appear once per order.")
     async with db.transaction(workspace) as session:
         found = await repo.count_known(
             session, workspace, body["supplier_id"], body["warehouse_id"], variants

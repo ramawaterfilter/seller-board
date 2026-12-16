@@ -349,7 +349,7 @@ def test_alert_rule_validation(env):
     bad = call(
         env, "PATCH", "/alert-rules/SOURCE_STALE", json={"revision": None, "params": {"nope": 1}}
     )
-    assert bad.status_code in (409, 422)
+    assert bad.status_code in (409, 400)
     unknown = call(env, "PATCH", "/alert-rules/PPC_BID", json={"enabled": False})
     assert unknown.status_code == 404  # no advertising-recommendation rule exists (v0.3)
     rules = call(env, "GET", "/alert-rules").json()

@@ -24,7 +24,7 @@ def decimals(data: dict, keys) -> dict:
 
 def check_dates(r: dict) -> None:
     if r.get("ends_on") and r["ends_on"] < r["starts_on"]:
-        raise AppError(422, "VALIDATION_ERROR", "End date is before the start date.")
+        raise AppError(400, "VALIDATION_ERROR", "End date is before the start date.")
 
 
 async def owned(session, workspace, table: str, row_id, what: str = "record") -> None:

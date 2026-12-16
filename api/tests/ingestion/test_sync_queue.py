@@ -214,6 +214,28 @@ def test_scheduler_race_answers_409_not_500(env, probes, monkeypatch):
     assert probes == []
 
 
+def test_sync_now_supersedes_a_waiting_retry(env, probes, monkeypatch):
+    """Spec §7.1: a retrying job is reported as such; Sync now cancels it and queues a fresh one."""
+    monkeypatch.setattr(env["settings"], "sync_runner", "worker")
+    cid = connector(env)
+    with env["engine"].begin() as c:
+        waiting = c.execute(
+            text("""INSERT INTO ing.sync_job(workspace_id,connector_id,trace_id,attempt,error_code,
+                      next_retry_at) VALUES (:ws,:c,'synthetic-trace',2,'SHOPIFY_UNAVAILABLE',
+                      now() + interval '1 hour') RETURNING id"""),
+            {"ws": env["ws"], "c": cid},
+        ).scalar_one()
+    jobs = call(env, "GET", f"/connectors/shopify/{cid}/jobs").json()["jobs"]
+    assert (jobs[0]["state"], jobs[0]["attempt"]) == ("retrying", 2) and jobs[0]["next_retry_at"]
+    r = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert r.status_code == 202, r.text
+    states = {
+        j["id"]: j["state"]
+        for j in call(env, "GET", f"/connectors/shopify/{cid}/jobs").json()["jobs"]
+    }
+    assert states[str(waiting)] == "cancelled" and states[r.json()["job_id"]] == "queued"
+
+
 def test_jobs_without_trigger_report_null(env):
     cid = connector(env)
     with env["engine"].begin() as c:

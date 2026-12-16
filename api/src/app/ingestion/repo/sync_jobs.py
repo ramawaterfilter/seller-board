@@ -95,7 +95,9 @@ async def recent(session, connector_id):
     return (
         (
             await session.execute(
-                text("""SELECT id,state,queued_at,started_at,finished_at,
+                text("""SELECT id,CASE WHEN state='queued' AND next_retry_at IS NOT NULL
+            THEN 'retrying' WHEN state='failed' AND error_code='SYNC_DEAD' THEN 'dead'
+            ELSE state END AS state,queued_at,started_at,finished_at,attempt,next_retry_at,
           produced_raw_count,error_code,params FROM ing.sync_job WHERE connector_id=:id
           ORDER BY queued_at DESC LIMIT 10"""),
                 {"id": connector_id},
@@ -128,6 +130,45 @@ async def finish(session, workspace, job_id, state: str, error: str | None) -> N
         text("""UPDATE ing.sync_job SET state=:state,finished_at=now(),error_code=:err
           WHERE id=:id AND workspace_id=:ws AND state IN ('queued','running')"""),
         {"state": state, "err": error, "id": job_id, "ws": workspace},
+    )
+
+
+async def attempt_of(session, workspace, job_id) -> int:
+    return (
+        await session.execute(
+            text("SELECT attempt FROM ing.sync_job WHERE id=:id AND workspace_id=:ws FOR UPDATE"),
+            {"id": job_id, "ws": workspace},
+        )
+    ).scalar_one()
+
+
+async def schedule_retry(session, workspace, job_id, error: str, attempt: int, delay: int):
+    """running -> retrying (queued with next_retry_at); the claim waits until then."""
+    await session.execute(
+        text("""UPDATE ing.sync_job SET state='queued',attempt=:n,error_code=:err,started_at=NULL,
+              next_retry_at=now()+make_interval(secs=>:d)
+          WHERE id=:id AND workspace_id=:ws AND state IN ('queued','running')"""),
+        {"n": attempt, "err": error, "d": delay, "id": job_id, "ws": workspace},
+    )
+
+
+async def mark_dead(session, workspace, job_id, error: str, attempt: int) -> None:
+    """Retries exhausted: failed + SYNC_DEAD (reported as dead), last provider error kept."""
+    await session.execute(
+        text("""UPDATE ing.sync_job SET state='failed',error_code='SYNC_DEAD',attempt=:n,
+              finished_at=now(),next_retry_at=NULL,
+              params=params || jsonb_build_object('last_error',CAST(:err AS text))
+          WHERE id=:id AND workspace_id=:ws AND state IN ('queued','running')"""),
+        {"n": attempt, "err": error, "id": job_id, "ws": workspace},
+    )
+
+
+async def cancel_pending_retry(session, connector_id) -> None:
+    """A manual sync supersedes a waiting retry (spec §7.1: cancelled from retrying)."""
+    await session.execute(
+        text("""UPDATE ing.sync_job SET state='cancelled',finished_at=now()
+          WHERE connector_id=:id AND state='queued' AND next_retry_at IS NOT NULL"""),
+        {"id": connector_id},
     )
 
 

@@ -188,7 +188,7 @@ def test_warehouses_mapping_revisions_permission_and_demo(env):
     bad = call(
         env, "POST", "/inventory/warehouses", json={"code": "bad code", "name": "x", "kind": "own"}
     )
-    assert bad.status_code == 422 and set(bad.json()["error"]) == {
+    assert bad.status_code == 400 and set(bad.json()["error"]) == {
         "code",
         "message",
         "details",

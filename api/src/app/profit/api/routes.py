@@ -116,7 +116,7 @@ async def trends(
     forecast for the current month (CALC-045, estimate) and an optional comparison window
     (REQ-118; ratios compare in points). Allocation per month as in the product table."""
     if metric not in trend_view.TREND_METRICS:
-        raise AppError(422, "VALIDATION_ERROR", "Unknown metric.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown metric.")
     return await run(
         request,
         workspace,

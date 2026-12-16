@@ -311,7 +311,7 @@ def test_user_without_profit_scope_gets_empty_result(env):
     assert body["status"] == "fresh" and body["issue_count"] == 0
     assert body["checks"] == [] and body["sources"] == []
     r = env["client"].get("/api/v1/data-quality?period=bogus", headers=env["s"]["finance"])
-    assert r.status_code == 422 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 @pytest.mark.req("REQ-169")

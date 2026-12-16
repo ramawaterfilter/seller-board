@@ -268,7 +268,7 @@ def test_workspace_settings_validation(settings_client):
             headers=headers,
             json={"revision": 1, **change},
         )
-        assert response.status_code == 422, (change, response.text)
+        assert response.status_code == 400, (change, response.text)
         assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
@@ -376,7 +376,7 @@ def test_store_directory_lifecycle(settings_client):
             "timezone": "America/New_York",
         },
     )
-    assert bad_channel.status_code == 422
+    assert bad_channel.status_code == 400
 
     listed = client.get("/api/v1/stores", headers=headers).json()["stores"]
     assert [row["name"] for row in listed] == ["SYNTH Amazon IN", "SYNTH Shopify UK"]

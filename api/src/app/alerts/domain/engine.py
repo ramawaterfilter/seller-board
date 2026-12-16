@@ -25,6 +25,7 @@ RULES = {  # rule_type -> (category, default priority, default params, descripti
     ),
     "SOURCE_STALE": ("system", "major", {"hours": 48}, "A store or stock source stopped updating"),
     "COURIER_UNMATCHED": ("system", "minor", {"days": 30}, "Courier charges still unmatched"),
+    "SYNC_DEAD": ("system", "major", {}, "A store sync stopped after its automatic retries"),
 }
 
 

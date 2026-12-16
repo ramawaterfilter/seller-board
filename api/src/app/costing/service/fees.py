@@ -26,7 +26,7 @@ async def taxonomy(db, workspace):
 
 async def classify(db, workspace, actor, trace_id, taxonomy_id, revision: int, pnl_line: str):
     if pnl_line not in PNL_LINES:
-        raise AppError(422, "VALIDATION_ERROR", "Unknown P&L line.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown P&L line.")
     async with db.transaction(workspace) as session:
         row = await fees.lock(session, workspace, taxonomy_id)
         if row is None:

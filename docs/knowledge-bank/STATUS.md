@@ -325,7 +325,8 @@ ingestion connector registry; the API architecture allow-list is EMPTY (same as 
 B4 DONE: docs/lld/{shopify-sync-job,cost-import,profit-book-build,b2b-post}.md + findings table in
 docs/lld/README.md. Both High findings FIXED 2026-12-16 (cost import one batch per product and date:
 DUPLICATE_ROW / BATCH_EXISTS / unchanged; latest-batch tie-break created_at, id; FX_MISSING money
-ratios null). All five Medium findings FIXED 2026-12-16 too; Low findings and test gaps remain.
+ratios null). All five Medium findings FIXED 2026-12-16 too; both Low findings FIXED 2026-12-17 (owner
+decisions in DECISIONS.md); only the per-LLD test gaps remain.
 Cross-context table
 writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
 ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading

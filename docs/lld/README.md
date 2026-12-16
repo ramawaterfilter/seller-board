@@ -43,11 +43,25 @@ Fixed 2026-12-16:
   - Cost import commits are serialised per workspace with a transaction advisory lock. A
     concurrent commit of the same file waits and answers `already_applied`.
     Code: `costing/repo/imports.py::lock_commits`.
+- Low, both fixed 2026-12-17 (owner decisions in `docs/knowledge-bank/DECISIONS.md`):
+  - B2B post follows spec §7.4: the maker or the checker may post, but only after a different
+    person approved. Approval stays maker != checker.
+  - Every revisioned write also accepts `If-Match: "rev-N"`; the body / query `revision` keeps
+    working, and the two must agree. Code: `platform/http/if_match.py`.
+  - Sync retries (spec §5.3 / §7.1), built additively:
+    - New columns `attempt` and `next_retry_at`.
+    - Backoff 30 s -> 24 h over 8 attempts; throttling does not use an attempt.
+    - Retrying jobs are reported as `retrying`; dead jobs (failed with `SYNC_DEAD`) as `dead`.
+    - Alert `SYNC_DEAD` (RB-02); Sync now supersedes a waiting retry.
+    - Code: `ingestion/domain/sync_retry.py`, migration `0026_sync_retry`.
+  - `VALIDATION_ERROR` is always 400, both from FastAPI request validation and from the
+    services; a test guards it.
+  - `app/errors.py::ERROR_CODES` lists all 137 envelope codes and feeds the OpenAPI
+    `ErrorDetail.code` enum. `api/tests/platform/test_error_codes.py` fails on a raised code
+    that is missing.
 
 Still open:
 
 | Priority | Finding | Where |
 |---|---|---|
-| Low | Spec drift to decide: B2B post refuses the maker and reads `revision` from the body (spec §7.4 allows maker + `If-Match`); spec §7.1 sync states `retrying` / `dead` / `SYNC_DEAD` not implemented; validation errors return 422 where `.claude/rules/errors.md` says 400 | spec vs code |
-| Low | Error codes used by import, feeds, Shopify / sync and B2B are not all listed in `app/errors.py` | `api/src/app/errors.py` |
 | Tests | Untested paths listed in each document's "Gaps" line (e.g. DOC_NO_DUPLICATE, SYNC_INTERRUPTED end to end, AMBIGUOUS_MATCH, timezone day boundaries) | each LLD section 7 |

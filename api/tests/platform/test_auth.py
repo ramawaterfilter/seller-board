@@ -344,7 +344,7 @@ def test_cross_origin_and_sensitive_validation(auth_client):
     response = client.post(
         "/api/v1/auth/mfa/verify", json={"challenge_id": str(uuid4()), "code": "synthetic-secret"}
     )
-    assert response.status_code == 422
+    assert response.status_code == 400
     assert "synthetic-secret" not in response.text
 
 

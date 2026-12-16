@@ -177,7 +177,7 @@ def test_retention_months_bounds_and_audit(env):
             "/workspace/settings",
             json={"revision": revision, "retention_months": bad},
         )
-        assert r.status_code == 422, r.text
+        assert r.status_code == 400, r.text
         assert code(r) == "VALIDATION_ERROR"
     r = call(
         env, "PATCH", "/workspace/settings", json={"revision": revision, "retention_months": 24}
@@ -202,12 +202,12 @@ def test_store_tax_basis_patch(env):
     stale = call(env, "PATCH", path, json={"revision": store["revision"], "tax_basis": "inclusive"})
     assert stale.status_code == 409 and code(stale) == "REVISION_CONFLICT"
     bad = call(env, "PATCH", path, json={"revision": r.json()["revision"], "tax_basis": "gross"})
-    assert bad.status_code == 422 and code(bad) == "VALIDATION_ERROR"
+    assert bad.status_code == 400 and code(bad) == "VALIDATION_ERROR"
     # shipping_policy stays editable only through its costing endpoint.
     extra = call(
         env, "PATCH", path, json={"revision": r.json()["revision"], "shipping_policy": "highest"}
     )
-    assert extra.status_code == 422
+    assert extra.status_code == 400
 
 
 @pytest.mark.req("REQ-155")

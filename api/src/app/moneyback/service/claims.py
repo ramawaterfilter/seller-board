@@ -118,7 +118,7 @@ async def add_credit(db, workspace, user_id, trace_id, claim_id, body: dict) -> 
     """Record a reimbursement received (CALC-044): the claim becomes partial or realized."""
     amount = Decimal(body["amount"])
     if amount <= 0:
-        raise AppError(422, "VALIDATION_ERROR", "A credit must be above zero.")
+        raise AppError(400, "VALIDATION_ERROR", "A credit must be above zero.")
     async with db.transaction(workspace) as session:
         row = await _lock(session, workspace, claim_id, body["revision"])
         if row["status"] in ("withdrawn",):

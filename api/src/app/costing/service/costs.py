@@ -177,7 +177,7 @@ def set_bundle(conn, workspace, user_id, bundle_variant, components: list[dict])
     if str(bundle_variant) in ids:
         raise AppError(422, "BUNDLE_SELF_REFERENCE", "A bundle cannot contain itself.")
     if len(ids) != len(components):
-        raise AppError(422, "VALIDATION_ERROR", "List each component once.")
+        raise AppError(400, "VALIDATION_ERROR", "List each component once.")
     known = set(
         map(
             str,

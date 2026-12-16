@@ -93,7 +93,7 @@ async def accounts(db, workspace) -> list[dict]:
 async def map_accounts(db, workspace, user_id, trace_id, mapping: dict) -> None:
     unknown = set(mapping) - set(cashflow.DEFAULT_ACCOUNTS)
     if unknown or any(not 1 <= len(v.strip()) <= 120 for v in mapping.values()):
-        raise AppError(422, "VALIDATION_ERROR", "Unknown P&L line or empty account name.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown P&L line or empty account name.")
     async with db.transaction(workspace) as session:
         for line, account in mapping.items():
             await repo.upsert_account(session, workspace, line, account.strip(), user_id)

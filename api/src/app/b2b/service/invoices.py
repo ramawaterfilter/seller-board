@@ -45,7 +45,7 @@ def _context(conn, workspace, customer: dict, body: dict) -> dict:
         )
     export_mode = body.get("export_mode")
     if export_mode not in (None, *SEZ, *EXPORT):
-        raise AppError(422, "VALIDATION_ERROR", "Unknown supply type.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown supply type.")
     if export_mode in EXPORT:  # CALC-099: foreign currency at the document rate, no place of supply
         currency = body.get("currency") or customer["currency"]
         rate = (
@@ -83,12 +83,12 @@ def _lines(conn, workspace, raw: list[dict]) -> list[dict]:
     if not raw:
         raise AppError(422, "LINES_REQUIRED", "Add at least one line.")
     if len(raw) > 200:
-        raise AppError(422, "VALIDATION_ERROR", "At most 200 lines per document.")
+        raise AppError(400, "VALIDATION_ERROR", "At most 200 lines per document.")
     known = repo.known_variants_and_warehouses(conn, workspace)
     variants, warehouses = set(known[0] or []), set(known[1] or [])
     for ln in raw:
         if str(ln["variant_id"]) not in variants or str(ln["warehouse_id"]) not in warehouses:
-            raise AppError(422, "VALIDATION_ERROR", "Unknown product or warehouse on a line.")
+            raise AppError(400, "VALIDATION_ERROR", "Unknown product or warehouse on a line.")
     return raw
 
 

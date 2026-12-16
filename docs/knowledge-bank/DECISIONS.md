@@ -185,3 +185,24 @@ Atlassian "design system with AI" approach.
   Vitest guard (`web/src/test/guards/`) enforce the layer rules, each with an allow-list
   of today's violations that may only shrink (a fixed file must leave the list).
 - Migration is phased (web 0–6, API B0–B4), behaviour-preserving, one PR per phase.
+
+## 2026-12-17 — LLD Low findings: spec drift resolved by the owner
+
+The owner chose the following, so the code now matches spec §7.4, §6.3, §5.3 and §7.1:
+
+- **B2B posting follows spec §7.4.** The maker or the checker may post, but only after a
+  different person approved the document.
+  - Approval stays maker != checker (service, DB CHECK and trigger).
+  - Posting still needs the `b2b.approve` grant.
+- **If-Match is accepted alongside the body revision.** `IfMatchMiddleware` puts
+  `If-Match: "rev-N"` where each route already reads `revision`.
+  - A body or query revision that disagrees with the header is a 400.
+  - The web keeps sending the body revision.
+  - Not done: ETag headers on GET.
+- **Sync retries are built with additive columns only**, with no CHECK change: a migration
+  must not DROP a constraint.
+  - New columns `attempt` and `next_retry_at`.
+  - `retrying` is a queued job with `next_retry_at` set; `dead` is a failed job with
+    `SYNC_DEAD`. The API reports both names.
+  - Retries happen only in worker mode; inline runs have no worker.
+  - Not done: honouring `Retry-After` from the provider (the backoff step is used instead).
