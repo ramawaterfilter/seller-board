@@ -9,21 +9,17 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import text
-
 from app.alerts.domain import engine
+from app.alerts.repo import alerts as alerts_repo
+from app.alerts.repo import rules as rules_repo
+from app.alerts.repo import signals
 from app.inventory.service import planner as inventory
 from app.profit.service import report
 
 
 def rules(conn, workspace) -> dict:
     """Stored rules merged over the defaults (a missing row means the default, enabled)."""
-    stored = {
-        r["rule_type"]: dict(r)
-        for r in conn.execute(
-            text("SELECT * FROM alert.alert_rule WHERE workspace_id = :ws"), {"ws": workspace}
-        ).mappings()
-    }
+    stored = {r["rule_type"]: dict(r) for r in rules_repo.stored(conn, workspace)}
     out = {}
     for rule_type, (category, priority, params, label) in engine.RULES.items():
         row = stored.get(rule_type) or {
@@ -90,12 +86,7 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                 )
     if "SHIPMENT_DEVIATION" in active:
         grace = int(active["SHIPMENT_DEVIATION"]["params"].get("grace_days", 3))
-        for po in conn.execute(
-            text("""
-            SELECT id, number, expected_on FROM inv.purchase_order WHERE workspace_id = :ws
-              AND status IN ('ordered', 'shipped') AND expected_on < :d"""),
-            {"ws": workspace, "d": today - timedelta(days=grace)},
-        ).mappings():
+        for po in signals.late_purchase_orders(conn, workspace, today - timedelta(days=grace)):
             out.append(
                 _finding(
                     "SHIPMENT_DEVIATION",
@@ -137,18 +128,9 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                 )
     if ids and {"AD_SPEND_MISSING", "AD_SPEND_SPIKE"} & set(active):
         spend: dict = defaultdict(dict)
-        for acc, store, day, amount in conn.execute(
-            text("""
-            SELECT ad_account_id, store_id, day, sum(spend) FROM ads.ad_spend_day
-            WHERE workspace_id = :ws AND store_id = ANY(:stores) AND day BETWEEN :a AND :b
-            GROUP BY 1, 2, 3"""),
-            {
-                "ws": workspace,
-                "stores": ids,
-                "a": today - timedelta(days=15),
-                "b": today - timedelta(days=1),
-            },
-        ).all():
+        for acc, store, day, amount in signals.daily_ad_spend(
+            conn, workspace, ids, today - timedelta(days=15), today - timedelta(days=1)
+        ):
             spend[(acc, store)][day] = Decimal(amount)
         yesterday = today - timedelta(days=1)
         for (acc, store), days in spend.items():
@@ -179,13 +161,7 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                     )
     if "SOURCE_STALE" in active:
         hours = int(active["SOURCE_STALE"]["params"].get("hours", 48))
-        for sid, name, last in conn.execute(
-            text("""
-            SELECT s.id, s.name, max(h.order_ts) FROM ws.store s
-            JOIN ledger.order_header h ON h.store_id = s.id
-            WHERE s.workspace_id = :ws AND s.id = ANY(:stores) GROUP BY 1, 2"""),
-            {"ws": workspace, "stores": ids},
-        ).all():
+        for sid, name, last in signals.last_order_per_store(conn, workspace, ids):
             if datetime.now(last.tzinfo) - last > timedelta(hours=hours):
                 out.append(
                     _finding(
@@ -197,12 +173,7 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                 )
     if "COURIER_UNMATCHED" in active:
         days = int(active["COURIER_UNMATCHED"]["params"].get("days", 30))
-        n = conn.execute(
-            text("""
-            SELECT count(*) FROM ing.courier_charge WHERE workspace_id = :ws
-              AND match_status IN ('unmatched', 'ambiguous') AND invoice_date < :d"""),
-            {"ws": workspace, "d": today - timedelta(days=days)},
-        ).scalar_one()
+        n = signals.unmatched_courier_before(conn, workspace, today - timedelta(days=days))
         if n:
             out.append(
                 _finding(
@@ -228,13 +199,7 @@ def run(conn, workspace, stores, currency, today, now: datetime) -> dict:
         not in {str(x) for x in active[f["rule_type"]]["excluded_stores"]}
     ]
     recent = {
-        h: ts
-        for h, ts in conn.execute(
-            text("""
-            SELECT dedup_hash, max(raised_at) FROM alert.alert WHERE workspace_id = :ws
-              AND (resolved_at IS NULL OR raised_at > :since) GROUP BY 1"""),
-            {"ws": workspace, "since": now - timedelta(hours=720)},
-        ).all()
+        h: ts for h, ts in alerts_repo.recent_hashes(conn, workspace, now - timedelta(hours=720))
     }
     raised = 0
     for rule_type, rule in active.items():
@@ -244,13 +209,8 @@ def run(conn, workspace, stores, currency, today, now: datetime) -> dict:
             delivered = {"in_app": now.isoformat()}
             if "email" in rule["channels"]:
                 delivered["email"] = "not_configured"
-            raised += conn.execute(
-                text("""
-                INSERT INTO alert.alert (workspace_id, rule_id, rule_type, priority, store_id,
-                  variant_id, entity_ref, dedup_hash, description, raised_at, delivered)
-                VALUES (:ws, :rule, :type, :priority, :store, :variant, CAST(:entity AS jsonb),
-                  :hash, :description, :now, CAST(:delivered AS jsonb))
-                ON CONFLICT (workspace_id, dedup_hash) WHERE resolved_at IS NULL DO NOTHING"""),
+            raised += alerts_repo.insert(
+                conn,
                 {
                     "ws": workspace,
                     "rule": rule["id"],
@@ -264,14 +224,7 @@ def run(conn, workspace, stores, currency, today, now: datetime) -> dict:
                     "now": now,
                     "delivered": json.dumps(delivered),
                 },
-            ).rowcount
+            )
     current = [f["hash"] for f in found]
-    cleared = conn.execute(
-        text("""
-        UPDATE alert.alert SET resolved_at = :now, comment = coalesce(comment, 'Condition cleared'),
-          revision = revision + 1
-        WHERE workspace_id = :ws AND resolved_at IS NULL AND rule_type = ANY(:types)
-          AND NOT (dedup_hash = ANY(:current))"""),
-        {"ws": workspace, "now": now, "types": list(active), "current": current},
-    ).rowcount
+    cleared = alerts_repo.clear_resolved(conn, workspace, now, list(active), current)
     return {"findings": len(found), "raised": raised, "cleared": cleared}
