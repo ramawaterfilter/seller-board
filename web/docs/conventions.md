@@ -98,8 +98,8 @@ PascalCase. Every component or screen folder has `index.ts` and the matching
   screen go through the `Text` atom (`flex`, `grid`, `gap-*`, `col-span-*`, `w-*`,
   `max-w-*`, `p-*`, `m-*`, responsive prefixes).
 - Variants are a typed `Record<Variant, string>` in the component, joined with `utils/cx`.
-- Until the migration ends, legacy classes in `src/design/app.css` still work. Do not add new
-  legacy classes.
+- There is no global stylesheet besides `src/design/base.css` (element defaults on top of
+  Preflight). Never add classes there; style inside components.
 
 ## Visual quality
 

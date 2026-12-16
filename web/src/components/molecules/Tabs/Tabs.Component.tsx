@@ -4,7 +4,7 @@ import { cx } from '../../../utils/cx';
 import type { TabsProps } from './Tabs.Types';
 
 export function Tabs<T extends string>({ label, tabs, active, onSelect, idPrefix }: TabsProps<T>) {
-  return <div role="tablist" aria-label={label} className="flex gap-2 overflow-x-auto border-b border-line">
+  return <div role="tablist" aria-label={label} className="flex gap-2 overflow-x-auto overflow-y-hidden border-b border-line">
     {tabs.map(t => <button key={t.id} type="button" role="tab" aria-selected={t.id === active}
       id={idPrefix && `${idPrefix}-tab-${t.id}`} aria-controls={idPrefix && t.id === active ? `${idPrefix}-panel-${t.id}` : undefined}
       onClick={() => onSelect(t.id)}

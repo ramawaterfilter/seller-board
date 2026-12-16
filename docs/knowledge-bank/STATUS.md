@@ -302,18 +302,16 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 ## Next concrete task
 
 Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16), branch
-wp-03/architecture-phase-1 (pushed). Done: guards + rulebooks, Tailwind on tokens, API B1, and the
-web screen migration: 52 screens in pages/<group>/<Screen>/<Screen>.Layout.tsx (costs, profit, b2b,
-settings, channels, reports, inventory, customers, exceptions) built from components/{atoms,
-molecules,organisms,templates}; App.tsx imports the folders; no shims, no cross-page imports.
-Guard allow-list left: Login.tsx (held for owner copy decisions), Stub.tsx, api.ts fetch,
-App.tsx / DataQualityBar storage. Next: web phase 4 (move api.ts / profitApi.ts / costsApi.ts into
-services/<context>, storage into services/storage), shell -> templates/AppShell, then phase 6
-(delete legacy components/ui and app.css, enable Preflight); API B2 (split costing/api/routes.py).
+wp-03/architecture-phase-1 (pushed). Web phases 0-6 DONE: every screen (52 + Login + workspace
+picker) in pages/<group>/<Screen>/, built only from components/{atoms,molecules,organisms,
+templates}; services boundary (services/http only fetch, services/storage only storage); shell is
+templates/AppShell; legacy components/ui, src/shell and design/app.css deleted; Tailwind Preflight +
+design/base.css. Architecture guard allow-list EMPTY. API: B0 + B1 done. Next: API B2 (split
+costing/api/routes.py, SQL -> repo), B3 per context, B4 LLDs; per-route lazy loading
+(App.tsx -> Router); owner decisions on sign-in copy, eyebrows, period tile colours.
 Follow-ups: forms default currency to INR (pre-existing); refunds report shows Shopify order GIDs
-(pre-existing); a second access save at 05:00 UTC added '*' to user.finance in Phoenix Water UK
-(audited, not made by the agent; owner to confirm). Owner decisions open: uppercase eyebrow labels
-(several already dropped on migrated screens), "Welcome back" headline, colour-coded period tiles.
+(pre-existing); '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save
+(audited, not by the agent; owner to confirm).
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
 M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the

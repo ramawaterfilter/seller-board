@@ -19,7 +19,7 @@ const IMPORT = /(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
 const SLOP = /(?<![\w-])(animate-(?:pulse|ping|bounce)|transition-all|hover:scale-[\w.]+|bg-(?:linear|radial|conic|gradient)-[\w-]+|font-(?:bold|extrabold|black)|uppercase|tracking-(?:wide|wider|widest)|[\w:-]+-\[-?\d+(?:\.\d+)?px\])(?![\w-])/g;
 const EMOJI = /\p{Extended_Pictographic}/gu;
 // Screens compose components; they may only lay them out (conventions.md "Styling"). Any other
-// class in a page's className="..." (colour, border, type, legacy app.css classes) is counted.
+// class in a page's className="..." (colour, border, type) is counted.
 const CLASS_ATTR = /className="([^"]*)"/g;
 const LAYOUT_CLASS = /^(?:(?:sm|md|lg|xl|2xl):)?(?:flex|inline-flex|grid|block|inline|inline-block|hidden|contents|sr-only|flex-(?:col|row|wrap|1|none|auto)|grid-cols-\d+|col-span-(?:\d+|full)|row-span-\d+|items-\w+|justify-\w+|self-\w+|content-\w+|place-\w+(?:-\w+)?|gap(?:-[xy])?-\d+(?:\.5)?|-?[pm][xytrbl]?-(?:\d+(?:\.5)?|auto)|(?:min-|max-)?[wh]-[\w/.]+|size-\d+|shrink-0|grow|basis-[\w/]+|order-\d+|overflow-[\w-]+|truncate|whitespace-[\w-]+|text-(?:left|right|center)|list-\w+|align-\w+)$/;
 

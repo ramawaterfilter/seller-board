@@ -29,6 +29,8 @@ Status: `legacy` = old location, not yet moved (none left after phase 6) ·
 |---|---|---|---|
 | Field | label + control + hint + error, wires ids and `aria-describedby` | ready | `molecules/Field` |
 | ThemeToggle | dark / light switch (IconButton) | ready | `molecules/ThemeToggle` |
+| ChoiceCard | large selectable card (workspace picker) | ready | `molecules/ChoiceCard` |
+| PasswordInput | password field with show / hide | ready | `molecules/PasswordInput` |
 | Tabs | accessible tab list (roles, aria-controls / ids, keyboard) | ready | `molecules/Tabs` (legacy `ui/ViewTabs.tsx` still on profit tabs) |
 | MorePopover | "More" P&L popover on a tile | ready | `molecules/MorePopover` |
 | Panel | titled card section: description, actions, footer, flush body; `onSubmit` renders a form | ready | `molecules/Panel` |
@@ -55,8 +57,11 @@ Status: `legacy` = old location, not yet moved (none left after phase 6) ·
 | DataQualityBar | freshness and completeness bar (preference via `hooks/usePreference`) | ready | `organisms/DataQualityBar` |
 | LineageDrawer | lineage behind every number; `LineageButton` | ready | `organisms/LineageDrawer` |
 | Dialog | modal task: focus trap, Esc, labelled title | ready | `organisms/Dialog` |
-| CommandPalette | Ctrl-K screen search | legacy | `shell/CommandPalette.tsx` |
-| Sidebar | navigation | legacy | `ui/Sidebar.tsx`, `shell/Shell.tsx` |
+| CommandPalette | Ctrl-K screen search over config/nav | ready | `organisms/CommandPalette` |
+| Sidebar | navigation groups with module tags; horizontal on phones, rail at 640, full at 1024 | ready | `organisms/Sidebar` |
+| TopBar | entity / reporting-data filters, search, workspace, theme, account | ready | `organisms/TopBar` |
+| ReportFilters | store / period / currency row on reporting screens | ready | `organisms/ReportFilters` |
+| ScreenContractDrawer | F / REQ / CALC ids of the screen | ready | `organisms/ScreenContractDrawer` |
 
 ## Screens migrated (pages/<group>/X/X.Layout.tsx)
 
@@ -70,7 +75,7 @@ settings (AccountSettings, Users, MyAccess, Help, Diagnostics), channels (Channe
 
 | Name | Purpose | Status | Today |
 |---|---|---|---|
-| AppShell | sidebar + top bar + quality bar + content | legacy | `shell/Shell.tsx` |
+| AppShell | sidebar + top bar + heading + tabs + filters + quality bar + content slots | ready | `templates/AppShell` |
 | PageLayout | header (title, module tag, screen contract) + tabs + body | planned | built inline per screen |
-| AuthLayout | sign-in shell | planned | `pages/Login.tsx` |
+| AuthLayout | sign-in / loading / workspace-picker frame | ready | `templates/AuthLayout` |
 | EmptyState / ErrorState | page-level states with next action / retry | ready | `templates/EmptyState`, `templates/ErrorState` (legacy `ui/*` still used by old screens) |

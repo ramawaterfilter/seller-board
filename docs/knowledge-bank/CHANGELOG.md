@@ -1245,3 +1245,20 @@ Expenses, Refunds, Shipping profiles on the UK workspace (dark, desktop).
 Checks: web 92 files / 223 tests pass, tsc -b clean, build ok; browser on the UK workspace:
 Business overview, B2B invoices, Users & access, Stores & data sources (dark, desktop).
 Guard allow-list: 6 entries left (Login, Stub, api.ts fetch, two storage reads).
+
+## 2026-12-16 — web phases 4-6: services boundary, app chrome, legacy CSS removed
+
+- Phase 4 (0384315): api.ts / costsApi.ts / profitApi.ts / xlsx.ts / shell/filters / shell/nav split
+  into services/{http,auth,costs,profit,storage}, hooks/{useApiGet,useReportFilter},
+  utils/{reportFilter,xlsx}, config/nav (127 importers re-pointed by symbol; routes.ts and the
+  generated screen contracts stay at src/ root, their paths are named by the spec packs).
+- Chrome (e030f8a, two parallel agents, verified): templates AppShell / AuthLayout; organisms
+  Sidebar, TopBar, CommandPalette, ScreenContractDrawer, ReportFilters, Dialog, DataQualityBar,
+  LineageDrawer; molecules ThemeToggle, MorePopover, ChoiceCard, PasswordInput; atoms When, Brand;
+  hooks usePreference, useWorkspaceDirectory; pages/auth/{Login,WorkspacePicker} (copy unchanged).
+- Phase 6: design/app.css deleted; Tailwind Preflight + design/base.css (body, placeholder, focus
+  ring, thin token scrollbars, reduced motion). CSS bundle 44 KB -> 31 KB. Fixes from the browser
+  check: tab strip stray vertical scrollbar (overflow-y-hidden), top bar overflowing at 375 px
+  (wrapping action row; Ctrl K hint from sm). Guard allow-list empty.
+Checks: web 106 files / 245 tests pass, tsc -b clean, build ok; browser: workspace picker, Business
+overview (dark + light), Expenses, 375x812 layout measured (document width == viewport).

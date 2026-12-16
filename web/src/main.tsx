@@ -3,7 +3,7 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import './design/tokens.css';
-import './design/tailwind.css'; // Tailwind + legacy app.css in a lower layer
+import './design/tailwind.css'; // Tailwind (theme, preflight, base, utilities)
 
 // Agentation (dev-only UI feedback toolbar for coding agents). The DEV check is static, so the
 // production build drops this import entirely; nothing is sent anywhere (no endpoint/webhook).

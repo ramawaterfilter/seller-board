@@ -59,8 +59,11 @@ atom, molecule and migrated screen is drawn.
 
 ## Audit of today's UI (2026-12-16)
 
-Signs found in the legacy stylesheet and screens (`src/design/app.css` and pages). Each is fixed
-when its component or screen migrates (phases 2–5), not by editing `app.css` now:
+Signs found in the legacy stylesheet and screens before the migration. Status after phase 6
+(2026-12-16, legacy stylesheet deleted): weights 650–750, negative tracking, off-scale radii and
+the gradient are gone (components use weights 400–600, radius 4/8/12/16). Still open as owner
+decisions: the uppercase eyebrow text on sign-in / workspace picker / sidebar captions (kept as
+literal text), "Welcome back", colour-coded period tiles.
 
 | Sign | Where | Fix at migration |
 |---|---|---|

@@ -31,16 +31,16 @@ export function TopBar({ directory, workspaceName, preview, theme, onSearch, onS
           {channels.map(c => <option key={c} value={c}>{CHANNEL_LABELS[c] ?? c}</option>)}
         </Select></label>
     </div>
-    <div className="flex items-center gap-1">
+    <div className="flex min-w-0 flex-wrap items-center gap-1">
       <Button variant="secondary" aria-label="Search screens" onClick={onSearch}
         icon={<Search size={16} aria-hidden="true" />}>
         <span className="hidden md:inline">Search screens</span>
-        <kbd className="rounded-sm border border-line px-1 font-code text-xs">Ctrl K</kbd></Button>
+        <kbd className="hidden rounded-sm border border-line px-1 font-code text-xs sm:inline">Ctrl K</kbd></Button>
       <span className="hidden items-center gap-2 px-2 text-xs text-muted md:inline-flex">
         <span aria-hidden="true" className="size-2 rounded-pill bg-success" />
         {preview ? 'Preview' : directory.demo ? 'Demo · read only' : 'Local data'}</span>
       {!preview && <Button variant="ghost" onClick={onSwitchWorkspace}
-        icon={<Building2 size={16} aria-hidden="true" />}><span className="max-w-40 truncate">{workspaceName}</span></Button>}
+        icon={<Building2 size={16} aria-hidden="true" />}><span className="max-w-28 truncate sm:max-w-40">{workspaceName}</span></Button>}
       {theme}
       <IconButton label="My access" icon={<UserRound size={18} />} onClick={onMyAccess} />
       <IconButton label={preview ? 'Exit preview' : 'Sign out'} icon={<LogOut size={18} />} onClick={onLogout}
