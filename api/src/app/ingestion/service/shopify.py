@@ -8,11 +8,10 @@ from uuid import uuid4
 from app.errors import AppError
 from app.ingestion.connectors.shopify import queries
 from app.ingestion.connectors.shopify.client import ShopifyClient
+from app.ingestion.repo import connectors, raw_payloads, sync_jobs
 from app.ingestion.service.credentials import load_credentials
 from app.platform.audit import append_audit
 from app.workspace.service.rbac import permitted
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import JSONB
 
 FIELDS = {
     "product": ("id", "title", "status", "updatedAt"),
@@ -155,12 +154,7 @@ async def authorize(session, workspace, user, country, *, write=False):
     ):
         raise AppError(404, "NOT_FOUND", "Connection was not found.")
     if write:
-        demo = (
-            await session.execute(
-                text("SELECT demo_mode FROM ws.workspace WHERE id=:ws"), {"ws": workspace}
-            )
-        ).scalar_one()
-        if demo:
+        if await connectors.demo_mode(session, workspace):
             raise AppError(
                 403,
                 "DEMO_READ_ONLY",
@@ -169,19 +163,7 @@ async def authorize(session, workspace, user, country, *, write=False):
 
 
 async def connection(session, workspace, user, connector_id, *, write=False, lock=False):
-    row = (
-        (
-            await session.execute(
-                text(
-                    "SELECT * FROM ing.connector WHERE id=:id AND workspace_id=:ws"
-                    + (" FOR UPDATE" if lock else "")
-                ),
-                {"id": connector_id, "ws": workspace},
-            )
-        )
-        .mappings()
-        .one_or_none()
-    )
+    row = await connectors.get(session, workspace, connector_id, lock=lock)
     if row is None:
         raise AppError(404, "NOT_FOUND", "Connection was not found.")
     await authorize(session, workspace, user, row["config"]["country"], write=write)
@@ -246,13 +228,7 @@ async def probe(settings, connector):
 
 
 async def update_config(session, workspace, connector_id, config):
-    await session.execute(
-        text("""
-        UPDATE ing.connector SET config=:config,status='connected',last_error=NULL,
-          revoked_at=NULL,updated_at=now(),revision=revision+1 WHERE id=:id AND workspace_id=:ws
-    """).bindparams(bindparam("config", type_=JSONB)),
-        {"config": config, "id": connector_id, "ws": workspace},
-    )
+    await connectors.update_config(session, workspace, connector_id, config)
 
 
 async def record_page(
@@ -280,22 +256,16 @@ async def record_page(
                 f"{connector_id}:{kind}:{body['id']}:{version}:{digest}".encode()
             ).hexdigest()
             raw_id, now = uuid4(), datetime.now(UTC)
-            claimed = (
-                await session.execute(
-                    text("""
-                INSERT INTO ing.raw_receipt(workspace_id,connector_id,idempotency_key,
-                  raw_id,received_at)
-                VALUES (:ws,:connector,:idem,:raw,:now) ON CONFLICT DO NOTHING RETURNING raw_id
-            """),
-                    {
-                        "ws": workspace,
-                        "connector": connector_id,
-                        "idem": idem,
-                        "raw": raw_id,
-                        "now": now,
-                    },
-                )
-            ).scalar_one_or_none()
+            claimed = await raw_payloads.claim_receipt(
+                session,
+                {
+                    "ws": workspace,
+                    "connector": connector_id,
+                    "idem": idem,
+                    "raw": raw_id,
+                    "now": now,
+                },
+            )
             if claimed is None:
                 continue
             stamp = body.get("updatedAt") or body.get("createdAt")
@@ -304,12 +274,8 @@ async def record_page(
                 raise AppError(
                     502, "SHOPIFY_RESPONSE_INVALID", "Shopify timestamp has no timezone."
                 )
-            await session.execute(
-                text("""
-                INSERT INTO ing.raw_payload(id,workspace_id,connector_id,object_type,external_id,
-                  external_version,idempotency_key,received_at,source_ts,content_hash,body)
-                VALUES (:raw,:ws,:connector,:kind,:external,:version,:idem,:now,:stamp,:hash,:body)
-            """).bindparams(bindparam("body", type_=JSONB)),
+            await raw_payloads.insert(
+                session,
                 {
                     "raw": raw_id,
                     "ws": workspace,
@@ -325,12 +291,7 @@ async def record_page(
                 },
             )
             inserted += 1
-        await session.execute(
-            text("""UPDATE ing.sync_job SET produced_raw_count=produced_raw_count+:n,
-          params=params || jsonb_build_object('stream',CAST(:stream AS text))
-          WHERE id=:id AND workspace_id=:ws"""),
-            {"n": inserted, "stream": kind, "id": job_id, "ws": workspace},
-        )
+        await sync_jobs.add_produced(session, workspace, job_id, inserted, kind)
 
 
 async def pages(client, operation, root, variables=None, parent=None):
@@ -358,10 +319,7 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
         async with asyncio.timeout(settings.sync_timeout_seconds):
             async with database.transaction(workspace) as session:
                 row = await connection(session, workspace, user, connector_id, write=True)
-                await session.execute(
-                    text("UPDATE ing.sync_job SET state='running',started_at=now() WHERE id=:id"),
-                    {"id": job_id},
-                )
+                await sync_jobs.mark_running(session, job_id)
             client, metadata = await probe(settings, row)
             async with database.transaction(workspace) as session:
                 current = await connection(
@@ -428,15 +386,8 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
                             source_version=node["updatedAt"],
                         )
         async with database.transaction(workspace) as session:
-            await session.execute(
-                text("""UPDATE ing.connector
-                  SET sync_cursor = GREATEST(COALESCE(sync_cursor, :n), :n), sync_due = false
-                  WHERE id = :id AND workspace_id = :ws"""),
-                {
-                    "n": newest or datetime.now(UTC) - timedelta(days=60),
-                    "id": connector_id,
-                    "ws": workspace,
-                },
+            await connectors.advance_cursor(
+                session, workspace, connector_id, newest or datetime.now(UTC) - timedelta(days=60)
             )
         summary = await normalize_after_sync(database, workspace, connector_id)
     except AppError as exc:
@@ -447,30 +398,13 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
         # Provider bodies/errors may contain sensitive values; never persist or log them.
         error = "SHOPIFY_SYNC_FAILED"
     async with database.transaction(workspace) as session:
-        await session.execute(
-            text("""UPDATE ing.sync_job SET state=:state,finished_at=now(),error_code=:err
-          WHERE id=:id AND workspace_id=:ws"""),
-            {
-                "state": "failed" if error else "succeeded",
-                "err": error,
-                "id": job_id,
-                "ws": workspace,
-            },
+        await sync_jobs.finish(
+            session, workspace, job_id, "failed" if error else "succeeded", error
         )
         if error:
-            await session.execute(
-                text("""UPDATE ing.connector SET last_error_at=now(),last_error=:err,
-              status=CASE WHEN :err='CONNECTOR_REVOKED' THEN 'revoked' ELSE status END,
-              revoked_at=CASE WHEN :err='CONNECTOR_REVOKED' THEN now() ELSE revoked_at END,
-              updated_at=now() WHERE id=:id AND workspace_id=:ws"""),
-                {"err": error, "id": connector_id, "ws": workspace},
-            )
+            await connectors.record_sync_error(session, workspace, connector_id, error)
         else:
-            await session.execute(
-                text("""UPDATE ing.connector SET last_success_at=now(),last_error=NULL,
-              updated_at=now() WHERE id=:id AND workspace_id=:ws AND status='connected'"""),
-                {"id": connector_id, "ws": workspace},
-            )
+            await connectors.record_sync_success(session, workspace, connector_id)
         await append_audit(
             session,
             workspace_id=workspace,
