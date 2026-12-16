@@ -1,0 +1,59 @@
+"""cost.product / cost.product_variant reads (SCR-020 COGS coverage)."""
+
+from sqlalchemy import text
+
+
+async def list_with_cogs(session, workspace, today):
+    return (
+        (
+            await session.execute(
+                text("""
+            SELECT p.id, p.internal_sku, p.title, p.tags, p.hidden, p.cogs_method,
+                   v.id AS variant_id, v.variant_sku, cb.unit_cost, cb.currency, cb.receipt_date,
+                   (SELECT count(*) FROM cost.cost_batch b
+                     WHERE b.variant_id = v.id AND b.deleted_at IS NULL) AS batches,
+                   coalesce(u.units_sold, 0) AS units_sold, coalesce(u.units_missing,
+                     0) AS units_missing
+            FROM cost.product p
+            JOIN cost.product_variant v ON v.product_id = p.id
+            LEFT JOIN LATERAL (
+              SELECT b.unit_cost, b.currency, b.receipt_date FROM cost.cost_batch b
+              WHERE b.variant_id = v.id AND b.deleted_at IS NULL AND b.store_id IS NULL
+                AND b.receipt_date <= :today
+              ORDER BY b.receipt_date DESC LIMIT 1) cb ON true
+            LEFT JOIN LATERAL (
+              SELECT sum(l.qty_ordered) AS units_sold,
+                     sum(l.qty_ordered) FILTER (WHERE NOT EXISTS (
+                       SELECT 1 FROM cost.cost_batch b
+                       WHERE b.variant_id = l.variant_id AND b.deleted_at IS NULL
+                         AND (b.store_id IS NULL OR b.store_id = h.store_id)
+                         AND b.receipt_date <= (h.order_ts AT TIME ZONE s.timezone)::date
+                     )) AS units_missing
+              FROM ledger.order_line l
+              JOIN ledger.order_header h ON h.id = l.order_id
+              JOIN ws.store s ON s.id = h.store_id
+              WHERE l.variant_id = v.id) u ON true
+            WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND v.deleted_at IS NULL
+            ORDER BY p.title, v.variant_sku"""),
+                {"ws": workspace, "today": today},
+            )
+        )
+        .mappings()
+        .all()
+    )
+
+
+async def variant(session, workspace, variant_id):
+    return (
+        (
+            await session.execute(
+                text("""
+        SELECT v.id, v.variant_sku, p.title, p.cogs_method FROM cost.product_variant v
+        JOIN cost.product p ON p.id = v.product_id
+        WHERE v.id = :id AND v.workspace_id = :ws AND v.deleted_at IS NULL"""),
+                {"id": variant_id, "ws": workspace},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )

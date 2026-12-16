@@ -1262,3 +1262,18 @@ Guard allow-list: 6 entries left (Login, Stub, api.ts fetch, two storage reads).
   (wrapping action row; Ctrl K hint from sm). Guard allow-list empty.
 Checks: web 106 files / 245 tests pass, tsc -b clean, build ok; browser: workspace picker, Business
 overview (dark + light), Expenses, 375x812 layout measured (document width == viewport).
+
+## 2026-12-16 — API B2: costing context split (behaviour-preserving)
+
+costing/api/routes.py (1,762 lines, 39 SQL calls) and api/costs.py (410, 6 SQL) became thin
+routers products / fees / expenses / fulfilment / order_rules / costs (largest 196 lines) with all
+24 models in api/schemas.py (three clashing model names keep their pre-split OpenAPI schema names
+via __module__); services per use case (products, costs, feeds, fees, expenses, fulfilment,
+order_rules, stores, records helpers); all 70 SQL statements moved verbatim to costing/repo/*
+(products, batches, bundles, imports, feeds, fees, expenses, fulfilment, payment_rules,
+order_rules, return_costs, stores, common). costing/README.md from the context template. Known
+leftover: repo/stores.py and repo/fees.py still write ws.store and ledger.fee_taxonomy directly
+(to move behind the workspace / ledger services in a later phase).
+Checks: OpenAPI byte-identical (agent and re-generated independently); full suite 509 passed /
+33 xfailed before and after; architecture guard 12 passed with every costing entry removed; ruff clean;
+check_register exit 0.

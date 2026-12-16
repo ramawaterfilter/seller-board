@@ -4,7 +4,7 @@ COGS batch at landed unit cost (F-C11, CALC-086), with purchase-order lineage.""
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import text
+from app.costing.repo import batches
 
 
 async def create_po_batch(
@@ -18,22 +18,16 @@ async def create_po_batch(
     purchase_order_id,
     comment: str,
 ):
-    return (
-        await session.execute(
-            text("""
-        INSERT INTO cost.cost_batch (workspace_id, variant_id, method, receipt_date,
-          units_received, unit_cost, currency, source, purchase_order_id, comment)
-        VALUES (:ws, :v, 'period', :day, :units, :cost, :currency, 'purchase_order', :po, :comment)
-        RETURNING id"""),
-            {
-                "ws": workspace,
-                "v": variant_id,
-                "day": receipt_date,
-                "units": units,
-                "cost": unit_cost,
-                "currency": currency,
-                "po": purchase_order_id,
-                "comment": comment,
-            },
-        )
-    ).scalar_one()
+    return await batches.insert_po_batch(
+        session,
+        {
+            "ws": workspace,
+            "v": variant_id,
+            "day": receipt_date,
+            "units": units,
+            "cost": unit_cost,
+            "currency": currency,
+            "po": purchase_order_id,
+            "comment": comment,
+        },
+    )

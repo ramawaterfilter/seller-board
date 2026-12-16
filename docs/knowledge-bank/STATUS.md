@@ -306,8 +306,10 @@ wp-03/architecture-phase-1 (pushed). Web phases 0-6 DONE: every screen (52 + Log
 picker) in pages/<group>/<Screen>/, built only from components/{atoms,molecules,organisms,
 templates}; services boundary (services/http only fetch, services/storage only storage); shell is
 templates/AppShell; legacy components/ui, src/shell and design/app.css deleted; Tailwind Preflight +
-design/base.css. Architecture guard allow-list EMPTY. API: B0 + B1 done. Next: API B2 (split
-costing/api/routes.py, SQL -> repo), B3 per context, B4 LLDs; per-route lazy loading
+design/base.css. Architecture guard allow-list EMPTY. API: B0, B1, B2 done (costing: thin routers
+api/{products,fees,expenses,fulfilment,order_rules,costs}.py + schemas.py, services per use case, all
+70 SQL statements in costing/repo, costing/README.md; no costing allow-list entries). Next: API B3
+(inventory, reporting, workspace settings, moneyback, b2b, ingestion, alerts, customers), B4 LLDs; per-route lazy loading
 (App.tsx -> Router); owner decisions on sign-in copy, eyebrows, period tile colours.
 Follow-ups: forms default currency to INR (pre-existing); refunds report shows Shopify order GIDs
 (pre-existing); '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save

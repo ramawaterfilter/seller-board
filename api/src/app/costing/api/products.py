@@ -1,0 +1,124 @@
+"""Products with COGS coverage (SCR-020) and period-method cost batches (SCR-021; WP-09).
+Profit figures are computed on read, so a change applies to the next report request."""
+
+from uuid import UUID
+
+from app.costing.api.common import READ, WRITE, money
+from app.costing.api.schemas import BatchBody, BatchPatch
+from app.costing.service import products as service
+from app.platform.http.deps import database, selected_workspace
+from fastapi import APIRouter, Depends, Query, Request
+
+router = APIRouter(tags=["costing"])
+
+
+def batch_out(row) -> dict:
+    out = {
+        k: row[k]
+        for k in (
+            "id",
+            "variant_id",
+            "store_id",
+            "method",
+            "receipt_date",
+            "comment",
+            "source",
+            "revision",
+            "updated_at",
+        )
+    }
+    out["unit_cost"] = money(row["unit_cost"], row["currency"])
+    return out
+
+
+@router.get("/products")
+async def products(request: Request, workspace=Depends(selected_workspace), user=Depends(READ)):
+    rows, today = await service.list_products(database(request), workspace)
+    items = [
+        {
+            "product_id": r["id"],
+            "variant_id": r["variant_id"],
+            "sku": r["variant_sku"],
+            "internal_sku": r["internal_sku"],
+            "title": r["title"],
+            "tags": r["tags"],
+            "hidden": r["hidden"],
+            "cogs_method": r["cogs_method"],
+            "current_unit_cost": money(r["unit_cost"], r["currency"]),
+            "current_since": r["receipt_date"],
+            "batches": r["batches"],
+            "units_sold": int(r["units_sold"]),
+            "units_without_cogs": int(r["units_missing"]),
+            "cogs_status": service.cogs_status(r),
+        }
+        for r in rows
+    ]
+    return {"items": items, "as_of": today}
+
+
+@router.get("/variants/{variant_id}/cost-batches")
+async def cost_batches(
+    variant_id: UUID, request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
+):
+    variant, rows = await service.variant_batches(database(request), workspace, variant_id)
+    return {
+        "variant": {
+            "id": variant["id"],
+            "sku": variant["variant_sku"],
+            "title": variant["title"],
+            "cogs_method": variant["cogs_method"],
+        },
+        "items": [batch_out(r) for r in rows],
+    }
+
+
+@router.post("/variants/{variant_id}/cost-batches", status_code=201)
+async def create_batch(
+    variant_id: UUID,
+    body: BatchBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    row = await service.create_batch(
+        database(request),
+        workspace,
+        user["id"],
+        request.state.trace_id,
+        variant_id,
+        body.model_dump(),
+    )
+    return batch_out(row)
+
+
+@router.patch("/cost-batches/{batch_id}")
+async def update_batch(
+    batch_id: UUID,
+    body: BatchPatch,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    row = await service.update_batch(
+        database(request),
+        workspace,
+        user["id"],
+        request.state.trace_id,
+        batch_id,
+        body.model_dump(exclude_unset=True),
+    )
+    return batch_out(row)
+
+
+@router.delete("/cost-batches/{batch_id}", status_code=204)
+async def delete_batch(
+    batch_id: UUID,
+    request: Request,
+    revision: int = Query(...),
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    """Soft delete (deleted_at); rows are never removed."""
+    await service.delete_batch(
+        database(request), workspace, user["id"], request.state.trace_id, batch_id, revision
+    )

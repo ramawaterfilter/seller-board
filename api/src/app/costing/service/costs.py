@@ -1,6 +1,6 @@
 # ruff: noqa: E501
 """Products & COGS completion (WP-09; SCR-022..025, replica M11a). Sync functions over a SQLAlchemy
-session (run_sync). Landed-cost elements derive a batch's unit cost (CALC-008); bundles get
+session (run_sync), SQL in repo/, plus the async use cases behind api/costs.py. Landed-cost elements derive a batch's unit cost (CALC-008); bundles get
 derived period batches from their components (CALC-005), refreshed whenever a component's
 batches change; product cost files are validated then applied once (F-C06, matched per
 CALC-087); recurring feeds reuse the same import (F-C07). Unit costs are stored at 4 dp
@@ -14,8 +14,12 @@ from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 
 from app.costing.domain.rules import bundle_unit_cost, landed_unit
+from app.costing.repo import batches as batch_repo
+from app.costing.repo import bundles as bundle_repo
+from app.costing.repo import imports as import_repo
+from app.costing.service import records
+from app.costing.service.stores import workspace_today
 from app.errors import AppError
-from sqlalchemy import text
 
 Q4 = Decimal("0.0001")
 ELEMENTS = ("purchase", "freight", "duty", "insurance", "inbound", "other")
@@ -29,40 +33,15 @@ def q4(value: Decimal) -> Decimal:
 
 # ---- landed cost (SCR-022) ----------------------------------------------------------------
 def landed_batches(conn, workspace) -> list[dict]:
-    rows = (
-        conn.execute(
-            text("""
-        SELECT b.id, b.variant_id, v.variant_sku AS sku, p.title, b.receipt_date, b.unit_cost, b.currency,
-               b.units_received, b.landed, b.duty_policy, b.cost_status, b.revision, b.source
-        FROM cost.cost_batch b JOIN cost.product_variant v ON v.id = b.variant_id JOIN cost.product p ON p.id = v.product_id
-        WHERE b.workspace_id = :ws AND b.deleted_at IS NULL AND b.source <> 'bundle'
-        ORDER BY b.receipt_date DESC, v.variant_sku LIMIT 300"""),
-            {"ws": workspace},
-        )
-        .mappings()
-        .all()
-    )
+    rows = batch_repo.landed(conn, workspace)
     elements: dict = defaultdict(list)
-    for e in conn.execute(
-        text("""SELECT id, batch_id, element, amount, currency, element_date, final, note FROM cost.batch_element
-                WHERE workspace_id = :ws AND deleted_at IS NULL ORDER BY element_date, element"""),
-        {"ws": workspace},
-    ).mappings():
+    for e in batch_repo.elements(conn, workspace):
         elements[e["batch_id"]].append(dict(e))
     return [dict(r) | {"elements": elements.get(r["id"], [])} for r in rows]
 
 
 def set_elements(conn, workspace, user_id, batch_id, body: dict) -> dict:
-    batch = (
-        conn.execute(
-            text(
-                "SELECT * FROM cost.cost_batch WHERE id = :id AND workspace_id = :ws AND deleted_at IS NULL FOR UPDATE"
-            ),
-            {"id": batch_id, "ws": workspace},
-        )
-        .mappings()
-        .first()
-    )
+    batch = batch_repo.lock_any(conn, workspace, batch_id)
     if batch is None:
         raise AppError(404, "NOT_FOUND", "Batch was not found.")
     if batch["revision"] != body["revision"]:
@@ -83,16 +62,10 @@ def set_elements(conn, workspace, user_id, batch_id, body: dict) -> dict:
         raise AppError(422, "UNITS_REQUIRED", "Enter the units received to work out a unit cost.")
     if unit < 0:
         raise AppError(422, "LANDED_COST_NEGATIVE", "Credits exceed the costs of this batch.")
-    conn.execute(
-        text(
-            "UPDATE cost.batch_element SET deleted_at = now(), revision = revision + 1 WHERE batch_id = :b AND deleted_at IS NULL"
-        ),
-        {"b": batch_id},
-    )
+    batch_repo.retire_elements(conn, batch_id)
     for e in body["elements"]:
-        conn.execute(
-            text("""INSERT INTO cost.batch_element (workspace_id, batch_id, element, amount, currency, element_date, final, note, created_by)
-                    VALUES (:ws, :b, :el, :amt, :cur, :d, :f, :n, :u)"""),
+        batch_repo.insert_element(
+            conn,
             {
                 "ws": workspace,
                 "b": batch_id,
@@ -106,9 +79,8 @@ def set_elements(conn, workspace, user_id, batch_id, body: dict) -> dict:
             },
         )
     final = bool(body["elements"]) and all(e.get("final") for e in body["elements"])
-    conn.execute(
-        text("""UPDATE cost.cost_batch SET unit_cost = :c, units_received = :u, landed = true, duty_policy = :d,
-                cost_status = :s, updated_at = now(), revision = revision + 1 WHERE id = :id"""),
+    batch_repo.set_landed(
+        conn,
         {
             "c": q4(unit),
             "u": Decimal(body["units_received"]),
@@ -128,39 +100,18 @@ def set_elements(conn, workspace, user_id, batch_id, body: dict) -> dict:
 
 # ---- bundles (SCR-024) --------------------------------------------------------------------
 def _cost_at(conn, workspace, variant, day):
-    return conn.execute(
-        text("""SELECT unit_cost, currency FROM cost.cost_batch WHERE workspace_id = :ws AND variant_id = :v
-                AND store_id IS NULL AND deleted_at IS NULL AND receipt_date <= :d ORDER BY receipt_date DESC LIMIT 1"""),
-        {"ws": workspace, "v": variant, "d": day},
-    ).first()
+    return bundle_repo.cost_at(conn, workspace, variant, day)
 
 
 def recompute_bundle(conn, workspace, bundle_variant) -> int:
     """Derived period batches for a bundle: one per date any component's cost changes, at Σ
     component cost x units. A date where a component has no cost yet, or costs differ in
     currency, gets no batch (the bundle's COGS stays unknown there, never a partial sum)."""
-    conn.execute(
-        text("""UPDATE cost.cost_batch SET deleted_at = now(), revision = revision + 1
-                WHERE workspace_id = :ws AND bundle_of = :b AND source = 'bundle' AND deleted_at IS NULL"""),
-        {"ws": workspace, "b": bundle_variant},
-    )
-    parts = conn.execute(
-        text(
-            "SELECT component_variant_id, units FROM cost.bundle_component WHERE workspace_id = :ws AND bundle_variant_id = :b"
-        ),
-        {"ws": workspace, "b": bundle_variant},
-    ).all()
+    bundle_repo.retire_derived(conn, workspace, bundle_variant)
+    parts = bundle_repo.components(conn, workspace, bundle_variant)
     if not parts:
         return 0
-    days = (
-        conn.execute(
-            text("""SELECT DISTINCT receipt_date FROM cost.cost_batch WHERE workspace_id = :ws AND store_id IS NULL
-                AND deleted_at IS NULL AND variant_id = ANY(:vs) ORDER BY 1"""),
-            {"ws": workspace, "vs": [p[0] for p in parts]},
-        )
-        .scalars()
-        .all()
-    )
+    days = bundle_repo.cost_days(conn, workspace, [p[0] for p in parts])
     made = 0
     for day in days:
         found = [_cost_at(conn, workspace, v, day) for v, _ in parts]
@@ -170,9 +121,8 @@ def recompute_bundle(conn, workspace, bundle_variant) -> int:
         )
         if cost is None or len(currencies) != 1:
             continue
-        conn.execute(
-            text("""INSERT INTO cost.cost_batch (workspace_id, variant_id, method, receipt_date, unit_cost, currency, source,
-                    bundle_of, comment) VALUES (:ws, :b, 'period', :d, :c, :cur, 'bundle', :b, 'Derived from components')"""),
+        bundle_repo.insert_derived(
+            conn,
             {
                 "ws": workspace,
                 "b": bundle_variant,
@@ -186,34 +136,12 @@ def recompute_bundle(conn, workspace, bundle_variant) -> int:
 
 
 def refresh_bundles_for(conn, workspace, component_variant) -> int:
-    bundles = (
-        conn.execute(
-            text(
-                "SELECT DISTINCT bundle_variant_id FROM cost.bundle_component WHERE workspace_id = :ws AND component_variant_id = :v"
-            ),
-            {"ws": workspace, "v": component_variant},
-        )
-        .scalars()
-        .all()
-    )
+    bundles = bundle_repo.bundles_containing(conn, workspace, component_variant)
     return sum(recompute_bundle(conn, workspace, b) for b in bundles)
 
 
 def list_bundles(conn, workspace, today: date) -> list[dict]:
-    rows = (
-        conn.execute(
-            text("""
-        SELECT c.bundle_variant_id, bv.variant_sku AS bundle_sku, bp.title AS bundle_title, c.component_variant_id,
-               cv.variant_sku AS component_sku, cp.title AS component_title, c.units
-        FROM cost.bundle_component c
-        JOIN cost.product_variant bv ON bv.id = c.bundle_variant_id JOIN cost.product bp ON bp.id = bv.product_id
-        JOIN cost.product_variant cv ON cv.id = c.component_variant_id JOIN cost.product cp ON cp.id = cv.product_id
-        WHERE c.workspace_id = :ws ORDER BY bv.variant_sku, cv.variant_sku"""),
-            {"ws": workspace},
-        )
-        .mappings()
-        .all()
-    )
+    rows = bundle_repo.all_components(conn, workspace)
     out: dict = {}
     for r in rows:
         b = out.setdefault(
@@ -253,38 +181,22 @@ def set_bundle(conn, workspace, user_id, bundle_variant, components: list[dict])
     known = set(
         map(
             str,
-            conn.execute(
-                text(
-                    "SELECT id FROM cost.product_variant WHERE workspace_id = :ws AND id = ANY(:ids) AND deleted_at IS NULL"
-                ),
-                {"ws": workspace, "ids": [bundle_variant, *[c["variant_id"] for c in components]]},
-            )
-            .scalars()
-            .all(),
+            bundle_repo.known_variants(
+                conn, workspace, [bundle_variant, *[c["variant_id"] for c in components]]
+            ),
         )
     )
     if str(bundle_variant) not in known or not ids <= known:
         raise AppError(404, "NOT_FOUND", "A product in this bundle was not found.")
-    nested = conn.execute(
-        text(
-            "SELECT 1 FROM cost.bundle_component WHERE workspace_id = :ws AND bundle_variant_id = ANY(:ids) LIMIT 1"
-        ),
-        {"ws": workspace, "ids": [c["variant_id"] for c in components]},
-    ).first()
+    nested = bundle_repo.any_bundle(conn, workspace, [c["variant_id"] for c in components])
     if nested:
         raise AppError(
             422, "BUNDLE_NESTED", "Components must be single products, not other bundles."
         )
-    conn.execute(
-        text(
-            "DELETE FROM cost.bundle_component WHERE workspace_id = :ws AND bundle_variant_id = :b"
-        ),
-        {"ws": workspace, "b": bundle_variant},
-    )
+    bundle_repo.clear_components(conn, workspace, bundle_variant)
     for c in components:
-        conn.execute(
-            text("""INSERT INTO cost.bundle_component (workspace_id, bundle_variant_id, component_variant_id, units, updated_by)
-                    VALUES (:ws, :b, :c, :u, :by)"""),
+        bundle_repo.insert_component(
+            conn,
             {
                 "ws": workspace,
                 "b": bundle_variant,
@@ -293,11 +205,7 @@ def set_bundle(conn, workspace, user_id, bundle_variant, components: list[dict])
                 "by": user_id,
             },
         )
-    conn.execute(
-        text("""UPDATE cost.product SET is_bundle = :is_b, updated_at = now(), revision = revision + 1
-                WHERE id = (SELECT product_id FROM cost.product_variant WHERE id = :b) AND workspace_id = :ws"""),
-        {"is_b": bool(components), "b": bundle_variant, "ws": workspace},
-    )
+    bundle_repo.flag_bundle(conn, workspace, bundle_variant, bool(components))
     return {
         "variant_id": bundle_variant,
         "derived_batches": recompute_bundle(conn, workspace, bundle_variant),
@@ -313,15 +221,7 @@ def _cell(value) -> str:
 
 
 def export_csv(conn, workspace) -> str:
-    rows = conn.execute(
-        text("""
-        SELECT v.variant_sku, p.title, b.receipt_date, b.unit_cost, b.currency
-        FROM cost.product_variant v JOIN cost.product p ON p.id = v.product_id
-        LEFT JOIN LATERAL (SELECT receipt_date, unit_cost, currency FROM cost.cost_batch WHERE variant_id = v.id
-          AND store_id IS NULL AND deleted_at IS NULL ORDER BY receipt_date DESC LIMIT 1) b ON true
-        WHERE v.workspace_id = :ws AND v.deleted_at IS NULL ORDER BY v.variant_sku"""),
-        {"ws": workspace},
-    ).all()
+    rows = import_repo.export_rows(conn, workspace)
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(("sku", "title", "receipt_date", "unit_cost", "currency", "comment"))
@@ -342,12 +242,7 @@ def export_csv(conn, workspace) -> str:
 def _variants(conn, workspace) -> dict:
     """CALC-087: identifiers that point at one product (internal SKU, channel SKU, Shopify id)."""
     ids: dict = defaultdict(set)
-    for key, variant in conn.execute(
-        text("""SELECT variant_sku, id FROM cost.product_variant WHERE workspace_id = :ws AND deleted_at IS NULL
-                UNION ALL SELECT channel_sku, variant_id FROM cost.sku_map WHERE workspace_id = :ws
-                UNION ALL SELECT shopify_variant_gid, variant_id FROM cost.sku_map WHERE workspace_id = :ws AND shopify_variant_gid IS NOT NULL"""),
-        {"ws": workspace},
-    ).all():
+    for key, variant in import_repo.identifiers(conn, workspace):
         ids[key].add(variant)
     return ids
 
@@ -425,17 +320,13 @@ def run_import(
         return result
     if errors:
         raise AppError(422, "IMPORT_HAS_ERRORS", "Fix the listed rows, then validate again.")
-    done = conn.execute(
-        text("SELECT batches FROM cost.import_batch WHERE workspace_id = :ws AND file_sha256 = :s"),
-        {"ws": workspace, "s": sha},
-    ).scalar_one_or_none()
+    done = import_repo.applied_batches(conn, workspace, sha)
     if done is not None:
         return result | {"batches": done, "already_applied": True}
     variants = set()
     for variant, day, cost, cur, comment in good:
-        conn.execute(
-            text("""INSERT INTO cost.cost_batch (workspace_id, variant_id, method, receipt_date, unit_cost, currency, source, comment)
-                    VALUES (:ws, :v, 'period', :d, :c, :cur, :src, :cm)"""),
+        import_repo.insert_batch(
+            conn,
             {
                 "ws": workspace,
                 "v": variant,
@@ -449,9 +340,8 @@ def run_import(
         variants.add(variant)
     for v in variants:
         refresh_bundles_for(conn, workspace, v)
-    conn.execute(
-        text("""INSERT INTO cost.import_batch (workspace_id, source, feed_id, file_name, file_sha256, row_count, batches, created_by)
-                VALUES (:ws, :src, :f, :n, :s, :r, :b, :u)"""),
+    import_repo.record_import(
+        conn,
         {
             "ws": workspace,
             "src": source,
@@ -467,11 +357,73 @@ def run_import(
 
 
 def import_history(conn, workspace) -> list[dict]:
-    return [
-        dict(r)
-        for r in conn.execute(
-            text("""SELECT id, source, file_name, row_count, batches, created_at FROM cost.import_batch
-                WHERE workspace_id = :ws ORDER BY created_at DESC LIMIT 50"""),
-            {"ws": workspace},
-        ).mappings()
-    ]
+    return [dict(r) for r in import_repo.history(conn, workspace)]
+
+
+# ---- use cases behind the costing routers (one transaction each) --------------------------
+async def landed(db, workspace) -> list[dict]:
+    async with db.transaction(workspace) as session:
+        return await session.run_sync(lambda c: landed_batches(c, workspace))
+
+
+async def put_elements(db, workspace, actor, trace_id, batch_id, data: dict) -> dict:
+    return await records.write(
+        db,
+        workspace,
+        actor,
+        trace_id,
+        lambda c: set_elements(c, workspace, actor, batch_id, data),
+        "cost_batch.landed_elements_set",
+        "cost_batch",
+        batch_id,
+        after={"elements": len(data["elements"])},
+    )
+
+
+async def bundles(db, workspace) -> list[dict]:
+    async with db.transaction(workspace) as session:
+        today = await workspace_today(session, workspace)
+        return await session.run_sync(lambda c: list_bundles(c, workspace, today))
+
+
+async def put_bundle(db, workspace, actor, trace_id, variant_id, comps: list[dict]) -> dict:
+    return await records.write(
+        db,
+        workspace,
+        actor,
+        trace_id,
+        lambda c: set_bundle(c, workspace, actor, variant_id, comps),
+        "bundle.components_set",
+        "product_variant",
+        variant_id,
+        after={"components": len(comps)},
+    )
+
+
+async def imports(db, workspace) -> list[dict]:
+    async with db.transaction(workspace) as session:
+        return await session.run_sync(lambda c: import_history(c, workspace))
+
+
+async def import_file(db, workspace, actor, trace_id, file_name, content, mode) -> dict:
+    if mode == "validate_only":  # writes nothing, not even audit
+        async with db.transaction(workspace) as session:
+            return await session.run_sync(
+                lambda c: run_import(c, workspace, actor, file_name, content, mode)
+            )
+    return await records.write(
+        db,
+        workspace,
+        actor,
+        trace_id,
+        lambda c: run_import(c, workspace, actor, file_name, content, mode),
+        "cost_import.committed",
+        "workspace",
+        workspace,
+        after={"file": file_name},
+    )
+
+
+async def export(db, workspace) -> str:
+    async with db.transaction(workspace) as session:
+        return await session.run_sync(lambda c: export_csv(c, workspace))
