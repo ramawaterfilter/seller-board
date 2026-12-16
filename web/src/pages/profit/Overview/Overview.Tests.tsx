@@ -1,8 +1,9 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { profitPath, type Metrics } from '../../../profitApi';
-import { DEFAULT_FILTER, FilterContext } from '../../../shell/filters';
+import { profitPath, type Metrics } from '../../../services/profit';
+import { DEFAULT_FILTER } from '../../../utils/reportFilter';
+import { FilterContext } from '../../../hooks/useReportFilter';
 import { multiple, percent, signedPercent } from '../../../utils/format';
 import { Overview } from '.';
 

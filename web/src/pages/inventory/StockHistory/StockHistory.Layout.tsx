@@ -4,9 +4,10 @@ import { Badge, Button, Text } from '../../../components/atoms';
 import { Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
-import { download } from '../../../xlsx';
+import { profitPath } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
+import { download } from '../../../utils/xlsx';
 import type { DayStock, History, Recon, StockHistoryProps } from './StockHistory.Types';
 
 /* Stock history and reconciliation (WP-15, SCR-064): open + received − shipped − removed ±

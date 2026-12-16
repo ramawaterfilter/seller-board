@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import Decimal from 'decimal.js';
 import { Plus } from 'lucide-react';
-import { ApiError } from '../../../api';
-import { AMOUNT_PATTERN, send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { ApiError } from '../../../services/http';
+import { AMOUNT_PATTERN } from '../../../services/costs';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { percent } from '../../../utils/format';
 import { Badge, Button, Checkbox, Input, MoneyText, Select } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';

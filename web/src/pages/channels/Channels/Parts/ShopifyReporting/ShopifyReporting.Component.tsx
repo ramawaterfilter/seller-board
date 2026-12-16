@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Database, Link2, ShieldCheck } from 'lucide-react';
-import { api, ApiError } from '../../../../../api';
+import { api, ApiError } from '../../../../../services/http';
 import { Badge, Button, MoneyText, Select, Text } from '../../../../../components/atoms';
 import { Field, Notice } from '../../../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';

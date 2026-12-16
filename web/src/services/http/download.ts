@@ -1,4 +1,4 @@
-import { ApiError } from '../../api';
+import { ApiError } from './http';
 
 /** Fetch an authenticated file and hand it to the browser (services/http owns fetch). */
 export async function downloadFile(path: string, workspace: string, fallbackName: string, init: RequestInit = {}) {

@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react';
 import { Button, Checkbox, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { useApiGet } from '../../../profitApi';
+import { useApiGet } from '../../../hooks/useApiGet';
 import type { ProductSettingsProps, Settings, Supplier } from './ProductSettings.Types';
 
 /* Product planning settings (WP-15, SCR-137): lead-time parts, target and safety stock, MOQ /

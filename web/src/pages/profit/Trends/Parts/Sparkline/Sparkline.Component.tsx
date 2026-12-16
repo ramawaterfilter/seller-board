@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js';
 import { Text } from '../../../../../components/atoms';
-import type { TrendValue } from '../../../../../profitApi';
+import type { TrendValue } from '../../../../../services/profit';
 import type { SparklineProps } from './Sparkline.Types';
 
 /** A trend value as a Decimal (money amount or ratio string); null stays null. */

@@ -1,4 +1,4 @@
-import type { MoneyValue } from '../../../profitApi';
+import type { MoneyValue } from '../../../services/profit';
 
 export type TargetValue = MoneyValue | { count: number } | null;
 export type TargetStatusCode = 'on_track' | 'at_risk' | 'off_track' | null;

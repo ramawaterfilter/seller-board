@@ -1,4 +1,4 @@
-import type { Grant } from '../../../api';
+import type { Grant } from '../../../services/auth';
 import type { LinkedConnection } from './Parts/ShopifyReporting';
 
 export type { Store } from './Parts/ShopifyReporting';

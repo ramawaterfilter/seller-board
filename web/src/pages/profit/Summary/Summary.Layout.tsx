@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import Decimal from 'decimal.js';
-import { api, ApiError } from '../../../api';
+import { api, ApiError } from '../../../services/http';
 import { Button, Checkbox, MoneyText, Text } from '../../../components/atoms';
 import { Flags, Panel } from '../../../components/molecules';
 import { MetricLine, MetricTile } from '../../../components/molecules/MetricTile';
@@ -10,8 +10,8 @@ import { ReportTable, type ReportColumn } from '../../../components/organisms/Re
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { StaleBadge } from '../../../components/ui/StaleBadge';
 import { ViewTabs } from '../../../components/ui/ViewTabs';
-import { profitPath, type Metrics, type MoneyValue, type Pnl, type PnlRow, type Summary } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type Metrics, type MoneyValue, type Pnl, type PnlRow, type Summary } from '../../../services/profit';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { signedPercent } from '../../../utils/format';
 import { LINE_LABELS, TOTAL_LINES } from '../../../utils/pnl';
 import type { Account, Loaded, MoneyKey, Store, SummaryDashboardProps } from './Summary.Types';

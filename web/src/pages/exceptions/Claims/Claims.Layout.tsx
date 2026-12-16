@@ -3,9 +3,10 @@ import { Badge, Button, Input, MoneyText, Text, type BadgeTone } from '../../../
 import { Notice, Panel, StatCard } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { AMOUNT_PATTERN, send } from '../../../costsApi';
+import { AMOUNT_PATTERN } from '../../../services/costs';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { useApiGet } from '../../../profitApi';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { percent } from '../../../utils/format';
 import type { Claim, ClaimList, ClaimsProps } from './Claims.Types';
 

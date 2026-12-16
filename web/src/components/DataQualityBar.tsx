@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { readPreference, writePreference } from '../services/storage';
 import {
   ChevronDown, ChevronUp, CircleCheck, Info, OctagonX, TriangleAlert, type LucideIcon,
 } from 'lucide-react';
 import { percent } from '../utils/format';
-import { profitPath, useApiGet, type MoneyValue } from '../profitApi';
+import { profitPath, type MoneyValue } from '../services/profit';
+import { useApiGet } from '../hooks/useApiGet';
 import { ROUTES, type ScreenId } from '../routes';
-import { useReportFilter } from '../shell/filters';
+import { useReportFilter } from '../hooks/useReportFilter';
 import { Money } from './ui/Money';
 import { DataQualityBarSlot } from './ui/DataQualityBarSlot';
 import { When } from './ui/When';
@@ -14,7 +16,7 @@ const SOURCE_LABELS: Record<string, string> = { orders: 'Orders', fees: 'Fees', 
 
 /* SCR-130 data freshness & completeness bar (F-B14, REQ-081). Server-computed checks only:
    null count / amount / share render nothing (never 0). The expanded flag is the only
-   value kept in localStorage (`rci.quality.expanded`). */
+   value kept as a preference (`rci.quality.expanded`, services/storage). */
 
 type Severity = 'error' | 'warning' | 'info';
 export interface QualityCheck {
@@ -38,7 +40,7 @@ const SEVERITY: Record<Severity, { Icon: LucideIcon; text: string }> = {
 // Sync instants carry no store; show them in the viewer's own timezone, named explicitly.
 const VIEWER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const readExpanded = () => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } };
+const readExpanded = () => readPreference(KEY) === '1';
 
 export function DataQualityBar({ workspace, preview, onSessionExpired, go, note }: {
   workspace: string; preview: boolean; onSessionExpired: () => void; go: (screen: ScreenId) => void; note?: string;
@@ -64,7 +66,7 @@ export function DataQualityBar({ workspace, preview, onSessionExpired, go, note 
   function toggle() {
     const next = !expanded;
     setExpanded(next);
-    try { localStorage.setItem(KEY, next ? '1' : '0'); } catch { /* storage blocked: session-only */ }
+    writePreference(KEY, next ? '1' : '0');
   }
 
   const pill = !data ? null : data.status === 'error'

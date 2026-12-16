@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Grant } from '../../../api';
+import type { Grant } from '../../../services/auth';
 import { Button, Text } from '../../../components/atoms';
 import { Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';

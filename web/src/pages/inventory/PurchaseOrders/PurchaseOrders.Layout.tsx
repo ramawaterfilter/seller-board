@@ -4,9 +4,10 @@ import { Badge, Button, Input, MoneyText, Select, Text, type BadgeTone } from '.
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { AMOUNT_PATTERN, send } from '../../../costsApi';
+import { AMOUNT_PATTERN } from '../../../services/costs';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { useApiGet } from '../../../profitApi';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { percent } from '../../../utils/format';
 import type { Po, PurchaseOrdersProps, Supplier, Warehouse } from './PurchaseOrders.Types';
 

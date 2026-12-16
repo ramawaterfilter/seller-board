@@ -4,12 +4,13 @@ import { Badge, Button, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { profitPath, useApiGet } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { percent } from '../../../utils/format';
-import { download } from '../../../xlsx';
+import { download } from '../../../utils/xlsx';
 import type { CycleProduct, DueBuyer, Replenishment, ReplenishmentDueProps } from './ReplenishmentDue.Types';
 
 /* Replenishment due (WP-14, SCR-132): per-product repurchase cycles and the buyers who fall due.

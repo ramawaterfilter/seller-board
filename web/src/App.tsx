@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { readPreference, writePreference } from './services/storage';
 import { ArrowRight, Building2, LogOut } from 'lucide-react';
-import { api, ApiError, type Grant, type Identity } from './api';
+import { api, ApiError } from './services/http';
+import { type Grant, type Identity } from './services/auth';
 import { Brand, EmptyState, ErrorNotice, ThemeButton } from './components/ui';
 import type { ScreenId } from './routes';
 import { Login } from './pages/Login';
@@ -58,8 +60,8 @@ import { Help } from './pages/settings/Help';
 import { SummaryDashboard } from './pages/profit/Summary';
 import { Stub } from './pages/Stub';
 import { Shell } from './shell/Shell';
-import { filterQuery, parseFilter, type ReportFilter } from './shell/filters';
-import { matchRoute, pathFor } from './shell/nav';
+import { filterQuery, parseFilter, type ReportFilter } from './utils/reportFilter';
+import { matchRoute, pathFor } from './config/nav';
 
 const HOME = pathFor('SCR-120');
 const currentLocation = () => ({ path: window.location.pathname, search: window.location.search });
@@ -76,11 +78,11 @@ export function App() {
   const [grantAttempt, setGrantAttempt] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
   const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem('rci-theme') === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
+    return readPreference('rci-theme') === 'light' ? 'light' : 'dark';
   });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem('rci-theme', theme); } catch { /* Preference storage is optional. */ }
+    writePreference('rci-theme', theme);
   }, [theme]);
   useEffect(() => {
     const changed = () => setLocation(currentLocation());

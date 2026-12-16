@@ -1,4 +1,4 @@
-import type { MoneyValue } from '../../../profitApi';
+import type { MoneyValue } from '../../../services/profit';
 
 export interface Rule {
   id: string; store_id: string | null; payment_method: 'any' | 'prepaid' | 'cod'; name: string; mode: 'rule' | 'auto';

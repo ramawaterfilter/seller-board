@@ -5,10 +5,11 @@ import { Button, MoneyText, Select, Text } from '../../../components/atoms';
 import { Field, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet, type MoneyValue } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type MoneyValue } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { percent } from '../../../utils/format';
-import { download } from '../../../xlsx';
+import { download } from '../../../utils/xlsx';
 import type { Cohort, CohortData, CohortsProps } from './Cohorts.Types';
 
 /* Cohorts (WP-14, SCR-051): month cells stay IMMATURE until the calendar month has ended

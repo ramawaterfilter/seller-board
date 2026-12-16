@@ -2,7 +2,7 @@ import { Text } from '../../../components/atoms';
 import { Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { useApiGet } from '../../../profitApi';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { percent } from '../../../utils/format';
 import type { InboundProps, Shipment } from './Inbound.Types';
 

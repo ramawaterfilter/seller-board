@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Plus, Save } from 'lucide-react';
-import { api, ApiError } from '../../../api';
+import { api, ApiError } from '../../../services/http';
 import { Badge, Button, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { Tabs } from '../../../components/molecules/Tabs';

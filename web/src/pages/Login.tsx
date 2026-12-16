@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import { api, type Challenge } from '../api';
+import { api } from '../services/http';
+import { type Challenge } from '../services/auth';
 import { Brand, ErrorNotice, ThemeButton } from '../components/ui';
 
 export function Login({ onAuthenticated, preview, theme, toggleTheme }: {

@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FILTER, FilterContext } from '../../../shell/filters';
+import { DEFAULT_FILTER } from '../../../utils/reportFilter';
+import { FilterContext } from '../../../hooks/useReportFilter';
 import { AccountingExport } from './AccountingExport.Layout';
 
 const ACCOUNTS = { items: [{ pnl_line: 'sales', default: 'Sales', account: 'Sales' }, { pnl_line: 'cogs', default: 'Cost of goods sold', account: 'COGS' }] };

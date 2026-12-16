@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FILTER, FilterContext } from '../../../shell/filters';
+import { DEFAULT_FILTER } from '../../../utils/reportFilter';
+import { FilterContext } from '../../../hooks/useReportFilter';
 import { RepeatCustomers } from '.';
 
 const inr = (amount: string) => ({ amount, currency: 'INR' });

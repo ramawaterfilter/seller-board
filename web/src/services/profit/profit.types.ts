@@ -1,9 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError } from './api';
-import { DEFAULT_FILTER, type ReportFilter } from './shell/filters';
-
 /* Wire types of /api/v1/profit/* (replica M3). Money is {amount: 4-dp string, currency};
    ratios are 4-dp strings; null means unknown (flags say why) — never coerce to 0. */
+
 export interface MoneyValue { amount: string; currency: string }
 export type Flag = 'COGS_MISSING' | 'FX_MISSING' | 'AD_SPEND_ESTIMATE' | 'UNCLASSIFIED_FEE'
   | 'PL_MODE_MISMATCH' | 'ESTIMATE' | string;
@@ -61,44 +58,3 @@ export interface ProductRow { key: string; label: string; sku: string | null; or
 export interface Products extends Envelope { group_by: string; items: ProductRow[] }
 
 /** Query string for the shared report filter (defaults omitted) plus endpoint extras. */
-export function profitPath(endpoint: string, filter: ReportFilter, extra: Record<string, string> = {}) {
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(filter) as [keyof ReportFilter, string][]) {
-    if (value !== DEFAULT_FILTER[key] || key === 'period') query.set(key, value);
-  }
-  for (const [key, value] of Object.entries(extra)) query.set(key, value);
-  return `/profit/${endpoint}?${query.toString()}`;
-}
-
-export interface Loaded<T> { data?: T; error?: string; loading: boolean; retry: () => void }
-
-/** GET with abort on change; 401 hands control back to the session owner. */
-export function useApiGet<T>(path: string | null, workspace: string, onSessionExpired: () => void): Loaded<T> {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: !!path });
-  const [attempt, setAttempt] = useState(0);
-  const retry = useCallback(() => setAttempt(n => n + 1), []);
-  useEffect(() => {
-    if (!path) { setState({ loading: false }); return; }
-    const controller = new AbortController();
-    setState(current => ({ data: current.data, loading: true }));
-    api<T>(path, { headers: { 'X-Workspace-Id': workspace }, signal: controller.signal })
-      .then(data => setState({ data, loading: false }))
-      .catch(error => {
-        if (controller.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 401) onSessionExpired();
-        else setState({ loading: false, error: error instanceof Error ? error.message : 'Unable to load.' });
-      });
-    return () => controller.abort();
-  }, [path, workspace, onSessionExpired, attempt]);
-  return { ...state, retry };
-}
-
-export const FLAG_LABELS: Record<string, string> = {
-  COGS_MISSING: 'COGS missing', FX_MISSING: 'FX rate missing', AD_SPEND_ESTIMATE: 'Ad spend est.',
-  UNCLASSIFIED_FEE: 'Unclassified fees', PL_MODE_MISMATCH: 'P&L mode mismatch', ESTIMATE: 'Estimate',
-  SHIPPING_COST_MISSING: 'Shipping profile missing', PICK_PACK_MISSING: 'Pick & pack profile missing',
-  RETURN_COST_MISSING: 'Return cost profile missing',
-  COURIER_UNMATCHED: 'Courier charges unmatched', COURIER_INVOICE_UNBALANCED: 'Courier invoice held',
-  COURIER_PARTIAL: 'Some orders without courier charges',
-  FULFILMENT_ESTIMATE: 'Fulfilment est.', PAYMENT_FEE_ESTIMATE: 'Payment fee est.', PAYMENT_FEE_PENDING: 'Payment fee pending',
-};

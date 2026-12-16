@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PnL } from '../pages/profit/PnL';
-import { DEFAULT_FILTER, FilterContext, type ReportFilter } from '../shell/filters';
+import { DEFAULT_FILTER, type ReportFilter } from '../utils/reportFilter';
+import { FilterContext } from '../hooks/useReportFilter';
 import { DataQualityBar, type DataQuality } from './DataQualityBar';
 import { LineageButton, LineageContext, type Explain } from './LineageDrawer';
 

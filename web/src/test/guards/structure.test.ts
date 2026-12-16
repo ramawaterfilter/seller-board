@@ -48,6 +48,9 @@ export function violationsIn(file: string, source: string): Partial<Record<Rule,
   const out: Partial<Record<Rule, number>> = {};
   const add = (rule: Rule, n: number) => { if (n) out[rule] = (out[rule] ?? 0) + n; };
   const imports = [...text.matchAll(IMPORT)].map(m => target(file, m[1])).filter((t): t is string => t !== null);
+  // Type-only imports carry no runtime coupling: components may use the wire types of services.
+  const valueImports = [...text.replace(/^\s*import type [^;]*;/gm, '').matchAll(IMPORT)]
+    .map(m => target(file, m[1])).filter((t): t is string => t !== null);
 
   if (file.startsWith('pages/')) {
     add('raw-control-in-page', count(CONTROL, text));
@@ -64,7 +67,7 @@ export function violationsIn(file: string, source: string): Partial<Record<Rule,
 
   const layer = layerOf(file);
   if (layer >= 0) {
-    add('layer-direction', imports.filter(t =>
+    add('layer-direction', valueImports.filter(t =>
       t.startsWith('pages/') || t.startsWith('services/') || layerOf(t) > layer).length);
   }
   return out;
@@ -101,9 +104,6 @@ function walk(dir: string): string[] {
 
 // Today's violations (2026-12-16). Lower or delete an entry when you fix it; never raise one.
 const ALLOWED: Record<string, number> = {
-  'fetch-outside-http:api.ts': 1,
-  'storage-outside-storage:App.tsx': 2,
-  'storage-outside-storage:components/DataQualityBar.tsx': 2,
   'raw-control-in-page:pages/Login.tsx': 7,
   'visual-class-in-page:pages/Login.tsx': 20,
   'visual-class-in-page:pages/Stub.tsx': 2,
@@ -174,5 +174,8 @@ describe('web architecture guard', () => {
       .toEqual({ 'fetch-outside-http': 1, 'storage-outside-storage': 1 });
     expect(violationsIn('services/http/http.service.ts', "/* fetch( in a comment */ fetch('/x');")).toEqual({});
     expect(violationsIn('components/organisms/Table/Table.Component.tsx', "import { Button } from '../../atoms/Button';")).toEqual({});
+    expect(violationsIn('components/molecules/X/X.Types.ts', "import type { MoneyValue } from '../../../services/profit';")).toEqual({});
+    expect(violationsIn('components/molecules/X/X.Component.tsx', "import { profitPath } from '../../../services/profit';"))
+      .toEqual({ 'layer-direction': 1 });
   });
 });

@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Metrics } from '../../../profitApi';
-import { DEFAULT_FILTER, FilterContext } from '../../../shell/filters';
+import type { Metrics } from '../../../services/profit';
+import { DEFAULT_FILTER } from '../../../utils/reportFilter';
+import { FilterContext } from '../../../hooks/useReportFilter';
 import { PnL } from '.';
 
 const money = (amount: string) => ({ amount, currency: 'INR' });

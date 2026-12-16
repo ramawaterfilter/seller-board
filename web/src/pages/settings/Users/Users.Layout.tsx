@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, UserPlus } from 'lucide-react';
-import { api, ApiError, type Grant } from '../../../api';
+import { api, ApiError } from '../../../services/http';
+import { type Grant } from '../../../services/auth';
 import { Badge, Button, Checkbox, Input, Text, type BadgeTone } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';

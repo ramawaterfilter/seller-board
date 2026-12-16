@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { Button, Checkbox, Input, Select } from '../../../components/atoms';
 import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';

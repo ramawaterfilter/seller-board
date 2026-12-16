@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { MoneyValue } from '../../../profitApi';
+import type { MoneyValue } from '../../../services/profit';
 
 export interface Profile {
   id: string; store_id: string | null; variant_id: string | null; kind: 'shipping' | 'pick_pack'; name: string;

@@ -4,9 +4,10 @@ import { Button, Input, MoneyText, Select, Text } from '../../../components/atom
 import { ConfirmDelete, Field, Notice, Panel, StatCard } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
-import { profitPath, useApiGet } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { send } from '../../../services/http';
+import { profitPath } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { useRunner } from '../../../hooks/useRunner';
 import type { CashEntry, CashflowData, CashflowProps, CashRow } from './Cashflow.Types';
 

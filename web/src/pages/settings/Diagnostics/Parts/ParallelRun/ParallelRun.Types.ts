@@ -1,4 +1,4 @@
-import type { Grant } from '../../../../../api';
+import type { Grant } from '../../../../../services/auth';
 
 export type RunStatus = 'planned' | 'running' | 'passed' | 'failed' | 'aborted';
 export interface Run { id: string; store_id: string; store_name: string; currency: string; name: string; starts_on: string; ends_on: string;

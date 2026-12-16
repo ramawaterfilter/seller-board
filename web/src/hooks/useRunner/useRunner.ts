@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError } from '../../api';
+import { ApiError } from '../../services/http';
 
 /** Run a write or download: busy flag, safe error text, 401 -> session expired, refresh on success.
     A 409 (stale revision) also refreshes, so the screen shows the current version next to the error. */

@@ -4,10 +4,12 @@ import { Button, Input, MoneyText, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { AMOUNT_PATTERN, send } from '../../../costsApi';
+import { AMOUNT_PATTERN } from '../../../services/costs';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { profitPath, useApiGet } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import type { Candidate, CandidateList, MoneyBackGroup, MoneyBackProps } from './MoneyBack.Types';
 
 /* Money Back candidates (WP-16): lost & damaged (SCR-070), refunds without return (SCR-071) and

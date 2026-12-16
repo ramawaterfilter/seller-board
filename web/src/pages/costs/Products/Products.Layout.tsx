@@ -3,8 +3,8 @@ import { Badge, Button, Input, MoneyText, Select, Text, type BadgeTone } from '.
 import { Field, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import type { ProductItem } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import type { ProductItem } from '../../../services/costs';
+import { useApiGet } from '../../../hooks/useApiGet';
 import type { ProductsProps } from './Products.Types';
 
 /* Products (SCR-020): COGS coverage per product so missing costs are visible before they

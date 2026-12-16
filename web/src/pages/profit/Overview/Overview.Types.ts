@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Metrics } from '../../../profitApi';
+import type { Metrics } from '../../../services/profit';
 
 export interface OverviewProps { workspace: string; preview: boolean; onSessionExpired: () => void; lockedChannel?: string }
 

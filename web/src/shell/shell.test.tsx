@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { ROUTES, type ScreenId } from '../routes';
 import { SCREEN_CONTRACTS } from '../screenContracts.generated';
 import { searchScreens } from './CommandPalette';
-import { DEFAULT_FILTER, filterQuery, parseFilter } from './filters';
-import { matchRoute, moduleTag, NAV_GROUPS, pathFor, SEARCHABLE, TAB_GROUPS } from './nav';
+import { DEFAULT_FILTER, filterQuery, parseFilter } from '../utils/reportFilter';
+import { matchRoute, moduleTag, NAV_GROUPS, pathFor, SEARCHABLE, TAB_GROUPS } from '../config/nav';
 import { Shell } from './Shell';
 
 afterEach(cleanup);

@@ -1,7 +1,7 @@
 // SCR-101 Account settings tabs (M11b): Tax, Calculation logic, Retention, Privacy, History.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Save } from 'lucide-react';
-import { api } from '../../../../../api';
+import { api } from '../../../../../services/http';
 import { Button, Checkbox, Input, Select, Text, Textarea } from '../../../../../components/atoms';
 import { Field, Notice, Panel } from '../../../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';

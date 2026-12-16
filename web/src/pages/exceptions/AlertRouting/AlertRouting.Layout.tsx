@@ -2,9 +2,9 @@ import { Checkbox, Select, Text } from '../../../components/atoms';
 import { Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { useApiGet } from '../../../profitApi';
+import { useApiGet } from '../../../hooks/useApiGet';
 import type { AlertRoutingProps, Rule, RuleList } from './AlertRouting.Types';
 
 /* Alert routing (WP-17, SCR-077): per-rule switch, priority, e-mail channel and recipients, saved

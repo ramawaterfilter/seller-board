@@ -5,10 +5,11 @@ import { Button, MoneyText, Select, Text } from '../../../components/atoms';
 import { Field, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet, type MoneyValue } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type MoneyValue } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { percent } from '../../../utils/format';
-import { download, type XlsxCell } from '../../../xlsx';
+import { download, type XlsxCell } from '../../../utils/xlsx';
 import type { Brand, Repeat, RepeatCustomersProps } from './RepeatCustomers.Types';
 
 /* Repeat customers (WP-14, SCR-052): repeat orders per brand, never called subscriptions (REQ-172). */

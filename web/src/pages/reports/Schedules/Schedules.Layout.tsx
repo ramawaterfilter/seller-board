@@ -5,8 +5,8 @@ import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecul
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { When } from '../../../components/ui/When';
-import { send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';
 import type { Schedule, SchedulesProps } from './Schedules.Types';
 

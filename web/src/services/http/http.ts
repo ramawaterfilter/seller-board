@@ -1,18 +1,5 @@
-export interface Identity {
-  id: string;
-  email: string;
-  display_name: string;
-  workspace_ids: string[];
-  workspaces?: { id: string; name: string; demo_mode: boolean }[];
-  csrf_token: string;
-  authentication_method?: 'password' | 'mfa';
-}
-export interface Grant {
-  function_code: string;
-  product_scope: string;
-  market_scope: string;
-}
-export interface Challenge { challenge_id: string; method: 'totp' | 'email'; expires_in: number }
+/* services/http is the only module that calls fetch: /api/v1 prefix, same-origin cookies, JSON,
+   timeout, the error envelope (ApiError with trace id), and writes with workspace + CSRF headers. */
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public traceId?: string) {
@@ -42,4 +29,13 @@ export async function api<T>(path: string, options: RequestInit & { timeoutMs?: 
       body?.error?.trace_id);
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
+}
+
+/** A write with the workspace and CSRF headers. Amounts in `body` stay decimal strings. */
+export function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, workspace: string,
+  csrf: string, body?: unknown): Promise<T> {
+  return api<T>(path, {
+    method, headers: { 'X-Workspace-Id': workspace, 'X-CSRF-Token': csrf },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }

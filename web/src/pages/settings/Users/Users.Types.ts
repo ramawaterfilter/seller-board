@@ -1,4 +1,4 @@
-import type { Grant } from '../../../api';
+import type { Grant } from '../../../services/auth';
 
 export interface UsersProps {
   workspace: string; csrf: string; grants: Grant[]; preview: boolean; onSessionExpired: () => void;

@@ -1,4 +1,4 @@
-import type { MoneyValue } from '../../../profitApi';
+import type { MoneyValue } from '../../../services/profit';
 
 export interface Expense {
   id: string; store_id: string | null; kind: 'indirect' | 'variable'; name: string; category: string | null;

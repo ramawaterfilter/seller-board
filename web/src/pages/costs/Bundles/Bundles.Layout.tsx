@@ -4,8 +4,8 @@ import { Button, Input, MoneyText, Select, Text } from '../../../components/atom
 import { Field, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';
 import type { BundleRow, BundlesProps, ProductOption } from './Bundles.Types';
 

@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Building2, ChevronRight, FileSearch, LayoutGrid, LogOut, Search, ShieldCheck, UserRound } from 'lucide-react';
-import { api, ApiError } from '../api';
+import { api, ApiError } from '../services/http';
 import { Brand, Dialog } from '../components/ui';
 import { DataQualityBar } from '../components/DataQualityBar';
 import { LineageContext } from '../components/LineageDrawer';
 import { ROUTES, type ScreenId } from '../routes';
 import { SCREEN_CONTRACTS } from '../screenContracts.generated';
 import { CommandPalette } from './CommandPalette';
-import { FilterContext, PERIODS, type ReportFilter } from './filters';
-import {
-  isReporting, moduleTag, NAV_GROUPS, pathFor, releaseTag, screenTitle, tabLabel, tabsFor,
-} from './nav';
+import { FilterContext } from '../hooks/useReportFilter';
+import { PERIODS, type ReportFilter } from '../utils/reportFilter';
+import { isReporting, moduleTag, NAV_GROUPS, pathFor, releaseTag, screenTitle, tabLabel, tabsFor } from '../config/nav';
 
 interface Store { id: string; name: string; channel: string; market: string; currency: string; active: boolean; legal_entity_id: string | null }
 interface Entity { id: string; name: string; country?: string; active: boolean }

@@ -7,10 +7,11 @@ import { ToggleGroup } from '../../../components/molecules/ToggleGroup';
 import { RegionTileMap, type MapTile, type TileHeat } from '../../../components/organisms/RegionTileMap';
 import { ReportTable, type ReportColumn } from '../../../components/organisms/ReportTable';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet, type Metrics, type Regions as RegionsBody } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type Metrics, type Regions as RegionsBody } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { GEOS, geoOf, regionName } from '../../../utils/geo';
-import { download, type XlsxCell } from '../../../xlsx';
+import { download, type XlsxCell } from '../../../utils/xlsx';
 import { RegionOrders } from './Parts/RegionOrders';
 import type { MapMetric, RegionsProps, TotalsLine } from './Regions.Types';
 

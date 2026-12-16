@@ -1,5 +1,3 @@
-import { createContext, useContext } from 'react';
-
 /* Global report filter (replica M1). Lives in the URL query so a view can be shared.
    Values are keys only: period boundaries are computed server-side in the store
    timezone, amounts are never computed here. */
@@ -51,9 +49,3 @@ export function filterQuery(filter: ReportFilter): string {
   const text = query.toString();
   return text ? `?${text}` : '';
 }
-
-export interface FilterContextValue { filter: ReportFilter; setFilter: (next: Partial<ReportFilter>) => void }
-export const FilterContext = createContext<FilterContextValue>({
-  filter: DEFAULT_FILTER, setFilter: () => undefined,
-});
-export const useReportFilter = () => useContext(FilterContext);

@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { ApiError } from '../../../api';
+import { ApiError } from '../../../services/http';
 import { Badge, Button, MoneyText, Select } from '../../../components/atoms';
 import { Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { When } from '../../../components/ui';
-import { PNL_LINE_LABELS, send, type FeeCode, type FeeTaxonomy } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { PNL_LINE_LABELS, type FeeCode, type FeeTaxonomy } from '../../../services/costs';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import type { FeeMappingProps } from './FeeMapping.Types';
 
 /* Fee mapping (SCR-032, CALC-003, GV-011): every observed fee code with its P&L line.

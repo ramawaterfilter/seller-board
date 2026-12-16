@@ -1,4 +1,4 @@
-import type { Pnl, Summary } from '../../../profitApi';
+import type { Pnl, Summary } from '../../../services/profit';
 
 export interface SummaryDashboardProps {
   workspace: string; preview: boolean; onSessionExpired: () => void; onOpenStore: (storeId: string) => void;

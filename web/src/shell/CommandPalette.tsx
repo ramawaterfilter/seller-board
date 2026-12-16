@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '../components/ui';
 import { ROUTES, type ScreenId } from '../routes';
-import { moduleTag, screenTitle, SEARCHABLE } from './nav';
+import { moduleTag, screenTitle, SEARCHABLE } from '../config/nav';
 
 /** Screens matching every word of the query (id, title or register name). */
 export function searchScreens(query: string): ScreenId[] {

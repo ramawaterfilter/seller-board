@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Metrics } from '../../../profitApi';
-import { DEFAULT_FILTER, FilterContext } from '../../../shell/filters';
+import type { Metrics } from '../../../services/profit';
+import { DEFAULT_FILTER } from '../../../utils/reportFilter';
+import { FilterContext } from '../../../hooks/useReportFilter';
 import { SummaryDashboard } from '.';
 
 /* SCR-003 summary dashboard (F-A05, REQ-005). Synthetic stores and amounts only. */

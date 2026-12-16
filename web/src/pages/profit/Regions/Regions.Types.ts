@@ -1,4 +1,4 @@
-import type { MoneyValue, RegionRow } from '../../../profitApi';
+import type { MoneyValue, RegionRow } from '../../../services/profit';
 
 export interface RegionsProps { workspace: string; preview: boolean; onSessionExpired: () => void }
 export type MapMetric = 'sales' | 'net_profit';

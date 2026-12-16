@@ -3,8 +3,8 @@ import { Badge, Button, Input, MoneyText, Select, Text, type BadgeTone } from '.
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { percent } from '../../../utils/format';
 import { useRunner } from '../../../hooks/useRunner';
 import type { Detail, InvoicesProps, Line, Note, Post, Row, Run, Series } from './Invoices.Types';

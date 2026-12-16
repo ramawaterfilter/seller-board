@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import type { MoneyValue } from '../../profitApi';
+import type { MoneyValue } from '../../services/profit';
 
 /** Pick a heat level 0..4 for a value against the row's largest magnitude (tint only, never a figure). */
 export function heatLevel(value: MoneyValue | null, max: Decimal): 0 | 1 | 2 | 3 | 4 {

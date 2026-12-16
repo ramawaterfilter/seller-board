@@ -1,4 +1,4 @@
-import type { Grant } from '../../../api';
+import type { Grant } from '../../../services/auth';
 import type { TabStore } from './Parts/AccountTabs';
 
 export interface AccountSettingsProps {

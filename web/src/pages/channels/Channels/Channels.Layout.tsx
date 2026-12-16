@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, CalendarClock, Link2, Pause, Plus, RefreshCw, Unplug } from 'lucide-react';
-import { api, ApiError } from '../../../api';
+import { api, ApiError } from '../../../services/http';
 import { Badge, Button, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { EmptyState, ErrorState } from '../../../components/templates';

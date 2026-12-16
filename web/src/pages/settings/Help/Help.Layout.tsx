@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { Button, Input, Select, Text } from '../../../components/atoms';
 import { Field, Panel } from '../../../components/molecules';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { useApiGet } from '../../../profitApi';
+import { useApiGet } from '../../../hooks/useApiGet';
 import type { Calc, HelpProps } from './Help.Types';
 
 /* SCR-116 Help (all roles; REQ-155). Original glossary wording plus the calculation catalogue served

@@ -9,8 +9,10 @@ import { DataTable } from '../../../components/organisms';
 import { ReportTable, type ReportColumn } from '../../../components/organisms/ReportTable';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { LineageButton } from '../../../components/LineageDrawer';
-import { profitPath, useApiGet, type MoneyValue } from '../../../profitApi';
-import { PERIODS, useReportFilter } from '../../../shell/filters';
+import { profitPath, type MoneyValue } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { PERIODS } from '../../../utils/reportFilter';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { percent } from '../../../utils/format';
 import type { FxMode, Mix as MixBody, MixPane, MixProps, MixRow, Pair, SalesBasis } from './Mix.Types';
 

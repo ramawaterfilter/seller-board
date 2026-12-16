@@ -74,7 +74,8 @@ src/
 │                        profit/, costs/, b2b/, ... (typed clients, one per API context)
 ├── hooks/               useApiGet, useRunner, useReportFilter, useMediaQuery
 ├── utils/               format/ (percent, number), xlsx/, cx/
-├── config/              routes.ts, nav.ts, screenContracts.generated.ts (generated, read-only)
+├── config/              nav.ts (routes.ts and screenContracts.generated.ts stay at src/ root: generated
+│                        artefacts whose path the spec packs name)
 └── test/                setup.ts, render.tsx, guards/ (tokens, vendor, structure)
 ```
 

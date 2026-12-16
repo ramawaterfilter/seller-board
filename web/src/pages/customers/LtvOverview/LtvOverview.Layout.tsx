@@ -5,10 +5,11 @@ import { Button, MoneyText, Select, Text } from '../../../components/atoms';
 import { Field, Panel, StatCard } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet, type MoneyValue } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type MoneyValue } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { multiple, percent } from '../../../utils/format';
-import { download, type XlsxCell } from '../../../xlsx';
+import { download, type XlsxCell } from '../../../utils/xlsx';
 import type { Buyer, Ltv, LtvOverviewProps, ProductWindows } from './LtvOverview.Types';
 
 /* LTV overview (WP-14, SCR-050). Buyers are pseudonyms (market + hashed id); no names or contact

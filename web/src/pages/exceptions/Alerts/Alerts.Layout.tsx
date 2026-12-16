@@ -5,10 +5,11 @@ import { Field, Notice, Panel, StatCard } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { When } from '../../../components/ui/When';
-import { send } from '../../../costsApi';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { profitPath, useApiGet } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import type { Alert, AlertList, AlertsProps } from './Alerts.Types';
 
 /* Alerts dashboard (WP-17, SCR-076). Checks run once on open for users who may manage alerts;

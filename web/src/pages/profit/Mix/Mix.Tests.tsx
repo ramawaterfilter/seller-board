@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_FILTER, FilterContext } from '../../../shell/filters';
+import { DEFAULT_FILTER } from '../../../utils/reportFilter';
+import { FilterContext } from '../../../hooks/useReportFilter';
 import { Mix } from '.';
 
 /* SCR-121 (F-M07; REQ-112, REQ-181). Synthetic GV-114 shaped figures only. */

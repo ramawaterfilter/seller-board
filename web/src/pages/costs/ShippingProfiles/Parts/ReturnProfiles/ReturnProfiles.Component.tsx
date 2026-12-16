@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { AMOUNT_PATTERN, send } from '../../../../../costsApi';
-import { useApiGet } from '../../../../../profitApi';
+import { AMOUNT_PATTERN } from '../../../../../services/costs';
+import { send } from '../../../../../services/http';
+import { useApiGet } from '../../../../../hooks/useApiGet';
 import { Button, Input, MoneyText, Select } from '../../../../../components/atoms';
 import { ConfirmDelete, Field, Panel } from '../../../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';

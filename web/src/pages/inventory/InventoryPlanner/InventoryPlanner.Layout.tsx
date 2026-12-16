@@ -5,9 +5,10 @@ import { Badge, Button, IconButton, MoneyText, Select, Text, type BadgeTone } fr
 import { Field, Notice, Panel, StatCard } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet, type MoneyValue } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
-import { download, type XlsxCell } from '../../../xlsx';
+import { profitPath, type MoneyValue } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
+import { download, type XlsxCell } from '../../../utils/xlsx';
 import type { InventoryPlannerProps, PlanRow, Planner } from './InventoryPlanner.Types';
 
 /* Inventory planner (WP-15, SCR-060). Units are whole numbers; velocity, cover and money come

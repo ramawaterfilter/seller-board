@@ -2,8 +2,9 @@ import { MoneyText, Text } from '../../../components/atoms';
 import { Panel } from '../../../components/molecules';
 import { DataTable } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet, type Pnl } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type Pnl } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import type { ChartProps } from './Chart.Types';
 
 /* Chart (SCR-012): Sales bars with a net-profit line per period, from /profit/pnl.

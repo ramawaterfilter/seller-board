@@ -1,4 +1,4 @@
-import type { MoneyValue } from '../../../profitApi';
+import type { MoneyValue } from '../../../services/profit';
 
 export interface Charge {
   id: string; invoice_no: string; invoice_date: string; awb: string | null; order_ref: string | null;

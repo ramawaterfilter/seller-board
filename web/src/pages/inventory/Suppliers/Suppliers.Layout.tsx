@@ -4,9 +4,9 @@ import { Button, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
+import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
-import { useApiGet } from '../../../profitApi';
+import { useApiGet } from '../../../hooks/useApiGet';
 import type { Supplier, SuppliersProps } from './Suppliers.Types';
 
 /* Suppliers (WP-15, SCR-062): the factories and vendors purchase orders go to; lead time is

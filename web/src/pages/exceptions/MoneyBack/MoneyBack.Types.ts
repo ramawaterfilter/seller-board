@@ -1,4 +1,4 @@
-import type { MoneyValue } from '../../../profitApi';
+import type { MoneyValue } from '../../../services/profit';
 
 export type MoneyBackGroup = 'lost-damaged' | 'returns' | 'fee-changes';
 

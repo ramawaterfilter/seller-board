@@ -5,10 +5,11 @@ import { Field, Flags, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { When } from '../../../components/ui/When';
-import { profitPath, useApiGet, type Metrics, type OrderItem, type OrderItems as OrderItemsBody } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type Metrics, type OrderItem, type OrderItems as OrderItemsBody } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { regionName } from '../../../utils/geo';
-import { download, type XlsxCell } from '../../../xlsx';
+import { download, type XlsxCell } from '../../../utils/xlsx';
 import type { OrderItemsProps, OrderSort } from './OrderItems.Types';
 
 /* Order items (SCR-017, REQ-016): every order in the period with its own P&L. Order-linked

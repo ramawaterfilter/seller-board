@@ -5,11 +5,12 @@ import { Button, Checkbox, MoneyText, Select, Text } from '../../../components/a
 import { Field, Panel } from '../../../components/molecules';
 import { ReportTable, type ReportColumn } from '../../../components/organisms/ReportTable';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { profitPath, useApiGet, type TrendRow, type TrendValue, type Trends as TrendsBody } from '../../../profitApi';
-import { useReportFilter } from '../../../shell/filters';
+import { profitPath, type TrendRow, type TrendValue, type Trends as TrendsBody } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { multiple, percent, signedPercent } from '../../../utils/format';
 import { heatLevel } from '../../../utils/pnl';
-import { download, type XlsxCell } from '../../../xlsx';
+import { download, type XlsxCell } from '../../../utils/xlsx';
 import { amountOf, Sparkline } from './Parts/Sparkline';
 import type { TrendCompare, TrendSort, TrendsProps } from './Trends.Types';
 

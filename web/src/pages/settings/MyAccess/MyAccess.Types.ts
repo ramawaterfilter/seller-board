@@ -1,4 +1,4 @@
-import type { Grant, Identity } from '../../../api';
+import type { Grant, Identity } from '../../../services/auth';
 
 export interface MyAccessProps {
   identity: Identity | null; workspace: string; grants: Grant[]; preview: boolean;

@@ -9,12 +9,12 @@ import { EmptyState, ErrorState } from '../../../components/templates';
 import { LineageButton } from '../../../components/LineageDrawer';
 import { Dialog } from '../../../components/ui/Dialog';
 import { MorePopover } from '../../../components/ui/MorePopover';
-import {
-  profitPath, useApiGet, type Metrics, type ProductRow, type Products, type Summary, type Tile, type Tiles,
-} from '../../../profitApi';
-import { PERIODS, useReportFilter, type ReportFilter } from '../../../shell/filters';
+import { profitPath, type Metrics, type ProductRow, type Products, type Summary, type Tile, type Tiles } from '../../../services/profit';
+import { useApiGet } from '../../../hooks/useApiGet';
+import { PERIODS, type ReportFilter } from '../../../utils/reportFilter';
+import { useReportFilter } from '../../../hooks/useReportFilter';
 import { multiple, percent, signedPercent } from '../../../utils/format';
-import { download, type XlsxCell } from '../../../xlsx';
+import { download, type XlsxCell } from '../../../utils/xlsx';
 import type { MetricColumn, OverviewProps } from './Overview.Types';
 
 /* Business overview (SCR-120 / SCR-010 / SCR-016 / SCR-090): KPI strip, period tiles with

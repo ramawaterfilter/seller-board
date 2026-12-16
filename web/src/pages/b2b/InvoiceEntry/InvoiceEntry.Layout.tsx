@@ -4,8 +4,8 @@ import { Plus, Save } from 'lucide-react';
 import { Button, Checkbox, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../costsApi';
-import { useApiGet } from '../../../profitApi';
+import { send } from '../../../services/http';
+import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';
 import type { CustomerOption, InvoiceEntryProps, LineDraft, Lookups } from './InvoiceEntry.Types';
 

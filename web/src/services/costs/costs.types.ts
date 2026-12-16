@@ -1,7 +1,6 @@
-import { api } from './api';
-import type { MoneyValue } from './profitApi';
+import type { MoneyValue } from '../profit';
 
-/* Wire types and writes for /api/v1 costing endpoints (replica M5a). Amounts go out as
+/* Wire types for /api/v1 costing endpoints (replica M5a). Amounts go out as
    decimal strings exactly as typed (validated server-side), never as JS numbers. */
 export interface ProductItem {
   product_id: string; variant_id: string; sku: string; title: string; tags: string[]; hidden: boolean;
@@ -21,14 +20,6 @@ export interface FeeCode {
 export interface FeeTaxonomy { items: FeeCode[]; pnl_lines: string[]; timezone: string }
 
 export const AMOUNT_PATTERN = '^\\d{1,14}(\\.\\d{1,4})?$';
-
-export function send<T>(method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, workspace: string,
-  csrf: string, body?: unknown): Promise<T> {
-  return api<T>(path, {
-    method, headers: { 'X-Workspace-Id': workspace, 'X-CSRF-Token': csrf },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-}
 
 export const PNL_LINE_LABELS: Record<string, string> = {
   payment_fee: 'Payment fees', marketplace_fee: 'Marketplace fees', shipping: 'Shipping costs',
