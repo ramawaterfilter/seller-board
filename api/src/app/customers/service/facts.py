@@ -91,7 +91,3 @@ def history(conn, workspace, stores: list[dict], end: date, currency: str) -> Hi
 
 def spend_between(h: History, start: date, end: date) -> Decimal:
     return sum((v for d, v in h.spend.items() if start <= d <= end), Decimal(0))
-
-
-# Read-only projections for the router (B1: routers never import repo/).
-cycles = read.cycles

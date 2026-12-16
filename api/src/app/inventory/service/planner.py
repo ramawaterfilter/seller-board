@@ -235,6 +235,53 @@ def reconciliation(conn, workspace, warehouses: list[dict], start: date, end: da
     return out
 
 
-# Read-only projections for the router (B1: routers never import repo/).
-warehouses = read.warehouses
-snapshots = read.snapshots
+def warehouses(conn, workspace) -> list[dict]:
+    return read.warehouses(conn, workspace)
+
+
+def snapshots(conn, workspace, warehouse_id, variant_id, since: date, until: date):
+    return read.snapshots(conn, workspace, warehouse_id, variant_id, since, until)
+
+
+# --- request use cases (one transaction each; the router maps the result to the wire) -------
+async def _run(db, workspace, fn):
+    async with db.transaction(workspace) as session:
+        return await session.run_sync(fn)
+
+
+def _scope(conn, workspace, user_id, f):
+    """f: report filters (entity, channel, store, currency, period, start, end)."""
+    return report.context(conn, workspace, user_id, f.entity, f.channel, f.store, f.currency)
+
+
+async def planner_page(db, workspace, user_id, f, warehouse: str):
+    """SCR-060 rows and visible warehouses with the report currency and business day."""
+
+    def build(conn):
+        stores, currency, today = _scope(conn, workspace, user_id, f)
+        rows, whs = planner(conn, workspace, stores, currency, today, warehouse)
+        return rows, whs, currency, today
+
+    return await _run(db, workspace, build)
+
+
+async def history_page(db, workspace, user_id, f, warehouse: str, variant: str):
+    """SCR-064: (from, to, reconciliation rows, daily series, visible warehouses); the series
+    only when both a warehouse and a product are given."""
+
+    def build(conn):
+        stores, _, today = _scope(conn, workspace, user_id, f)
+        first = report.first_day(conn, workspace, stores)
+        start, end = report.resolve_period(f.period, today, first, f.start, f.end)
+        whs = visible_warehouses(conn, workspace, stores, warehouse)
+        rows = reconciliation(conn, workspace, whs, start, end)
+        series = []
+        if warehouse and variant and whs:
+            series = snapshots(conn, workspace, whs[0]["id"], variant, start, end)
+        return start, end, rows, series, whs
+
+    return await _run(db, workspace, build)
+
+
+async def warehouse_list(db, workspace) -> list[dict]:
+    return await _run(db, workspace, lambda conn: warehouses(conn, workspace))
