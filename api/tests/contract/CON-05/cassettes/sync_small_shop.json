@@ -1,0 +1,184 @@
+{
+  "connector": "CON-05",
+  "api_version": "2026-07",
+  "shop_domain": "synth-contract.myshopify.com",
+  "note": "Synthetic, post-processed GraphQL responses (shapes from app/ingestion/connectors/shopify/queries.py). Invented gids, SYNTH names; no real shop, order, customer or token.",
+  "interactions": [
+    {
+      "operation": "RciShopifyProbe",
+      "variables": {},
+      "response": {
+        "data": {
+          "shop": {
+            "id": "gid://shopify/Shop/5001",
+            "name": "SYNTH Contract Shop",
+            "myshopifyDomain": "synth-contract.myshopify.com",
+            "currencyCode": "INR",
+            "ianaTimezone": "Asia/Kolkata",
+            "billingAddress": {"countryCodeV2": "IN"}
+          },
+          "currentAppInstallation": {
+            "accessScopes": [
+              {"handle": "read_inventory"},
+              {"handle": "read_locations"},
+              {"handle": "read_orders"},
+              {"handle": "read_products"}
+            ]
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1999, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciProducts",
+      "variables": {"after": null},
+      "response": {
+        "data": {
+          "products": {
+            "nodes": [
+              {"id": "gid://shopify/Product/5001", "title": "SYNTH Filter Cartridge", "status": "ACTIVE", "updatedAt": "2026-12-01T04:00:00Z"}
+            ],
+            "pageInfo": {"hasNextPage": true, "endCursor": "synth-cursor-products-1"}
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1990, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciProducts",
+      "variables": {"after": "synth-cursor-products-1"},
+      "response": {
+        "data": {
+          "products": {
+            "nodes": [
+              {"id": "gid://shopify/Product/5002", "title": "SYNTH Tap Adapter", "status": "ACTIVE", "updatedAt": "2026-12-01T04:05:00Z"}
+            ],
+            "pageInfo": {"hasNextPage": false, "endCursor": "synth-cursor-products-2"}
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1980, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciVariants",
+      "variables": {"after": null},
+      "response": {
+        "data": {
+          "productVariants": {
+            "nodes": [
+              {"id": "gid://shopify/ProductVariant/5101", "sku": "SYNTH-CON05-A", "title": "Default Title", "updatedAt": "2026-12-01T04:00:00Z", "product": {"id": "gid://shopify/Product/5001"}, "inventoryItem": {"id": "gid://shopify/InventoryItem/5201"}},
+              {"id": "gid://shopify/ProductVariant/5102", "sku": "SYNTH-CON05-B", "title": "Default Title", "updatedAt": "2026-12-01T04:05:00Z", "product": {"id": "gid://shopify/Product/5002"}, "inventoryItem": {"id": "gid://shopify/InventoryItem/5202"}}
+            ],
+            "pageInfo": {"hasNextPage": false, "endCursor": "synth-cursor-variants-1"}
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1970, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciInventory",
+      "variables": {"after": null},
+      "response": {
+        "data": {
+          "inventoryItems": {
+            "nodes": [
+              {"id": "gid://shopify/InventoryItem/5201", "sku": "SYNTH-CON05-A", "tracked": true, "updatedAt": "2026-12-01T04:00:00Z"},
+              {"id": "gid://shopify/InventoryItem/5202", "sku": "SYNTH-CON05-B", "tracked": true, "updatedAt": "2026-12-01T04:05:00Z"}
+            ],
+            "pageInfo": {"hasNextPage": false, "endCursor": "synth-cursor-items-1"}
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1960, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciInventoryLevels",
+      "variables": {"id": "gid://shopify/InventoryItem/5201", "after": null},
+      "response": {
+        "data": {
+          "inventoryItem": {
+            "id": "gid://shopify/InventoryItem/5201",
+            "inventoryLevels": {
+              "nodes": [
+                {"id": "gid://shopify/InventoryLevel/5301", "location": {"id": "gid://shopify/Location/5401", "name": "SYNTH Contract WH"}, "quantities": [{"name": "available", "quantity": 12}, {"name": "on_hand", "quantity": 14}, {"name": "committed", "quantity": 2}]}
+              ],
+              "pageInfo": {"hasNextPage": false, "endCursor": "synth-cursor-levels-1"}
+            }
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1950, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciInventoryLevels",
+      "variables": {"id": "gid://shopify/InventoryItem/5202", "after": null},
+      "response": {
+        "data": {
+          "inventoryItem": {
+            "id": "gid://shopify/InventoryItem/5202",
+            "inventoryLevels": {"nodes": [], "pageInfo": {"hasNextPage": false, "endCursor": null}}
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1940, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciOrders",
+      "variables": {"after": null},
+      "response": {
+        "data": {
+          "orders": {
+            "nodes": [
+              {
+                "id": "gid://shopify/Order/5501",
+                "createdAt": "2026-12-10T10:00:00+05:30",
+                "updatedAt": "2026-12-10T11:30:00+05:30",
+                "processedAt": "2026-12-10T10:00:00+05:30",
+                "cancelledAt": null,
+                "displayFinancialStatus": "PAID",
+                "displayFulfillmentStatus": "FULFILLED",
+                "currencyCode": "INR",
+                "presentmentCurrencyCode": "INR",
+                "tags": ["synth"],
+                "customer": {"id": "gid://shopify/Customer/5701"},
+                "totalPriceSet": {"shopMoney": {"amount": "1300.00", "currencyCode": "INR"}},
+                "subtotalPriceSet": {"shopMoney": {"amount": "1300.00", "currencyCode": "INR"}},
+                "totalTaxSet": {"shopMoney": {"amount": "198.30", "currencyCode": "INR"}},
+                "currentTotalDiscountsSet": {"shopMoney": {"amount": "0.00", "currencyCode": "INR"}},
+                "totalShippingPriceSet": {"shopMoney": {"amount": "0.00", "currencyCode": "INR"}},
+                "currentTotalPriceSet": {"shopMoney": {"amount": "1300.00", "currencyCode": "INR"}},
+                "totalRefundedSet": {"shopMoney": {"amount": "0.00", "currencyCode": "INR"}},
+                "taxLines": [{"title": "IGST", "rate": 0.18, "priceSet": {"shopMoney": {"amount": "198.30", "currencyCode": "INR"}}}],
+                "transactions": [
+                  {"id": "gid://shopify/OrderTransaction/5801", "kind": "SALE", "status": "SUCCESS", "gateway": "razorpay", "processedAt": "2026-12-10T10:00:00+05:30", "amountSet": {"shopMoney": {"amount": "1300.00", "currencyCode": "INR"}}}
+                ],
+                "refunds": []
+              }
+            ],
+            "pageInfo": {"hasNextPage": false, "endCursor": "synth-cursor-orders-1"}
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1900, "restoreRate": 100}}}
+      }
+    },
+    {
+      "operation": "RciOrderLines",
+      "variables": {"id": "gid://shopify/Order/5501", "after": null},
+      "response": {
+        "data": {
+          "order": {
+            "id": "gid://shopify/Order/5501",
+            "lineItems": {
+              "nodes": [
+                {"id": "gid://shopify/LineItem/5601", "sku": "SYNTH-CON05-A", "quantity": 2, "variant": {"id": "gid://shopify/ProductVariant/5101"}, "originalUnitPriceSet": {"shopMoney": {"amount": "500.00", "currencyCode": "INR"}}, "discountedTotalSet": {"shopMoney": {"amount": "1000.00", "currencyCode": "INR"}}, "taxLines": [{"priceSet": {"shopMoney": {"amount": "152.54", "currencyCode": "INR"}}}]},
+                {"id": "gid://shopify/LineItem/5602", "sku": "SYNTH-CON05-B", "quantity": 1, "variant": {"id": "gid://shopify/ProductVariant/5102"}, "originalUnitPriceSet": {"shopMoney": {"amount": "300.00", "currencyCode": "INR"}}, "discountedTotalSet": {"shopMoney": {"amount": "300.00", "currencyCode": "INR"}}, "taxLines": [{"priceSet": {"shopMoney": {"amount": "45.76", "currencyCode": "INR"}}}]}
+              ],
+              "pageInfo": {"hasNextPage": false, "endCursor": "synth-cursor-lines-1"}
+            }
+          }
+        },
+        "extensions": {"cost": {"throttleStatus": {"maximumAvailable": 2000, "currentlyAvailable": 1890, "restoreRate": 100}}}
+      }
+    }
+  ]
+}

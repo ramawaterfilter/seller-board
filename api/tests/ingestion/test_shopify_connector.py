@@ -524,3 +524,39 @@ def test_pages_follow_cursors_and_reject_stuck_pagination():
     assert asyncio.run(collect(Pager(two))) == [[1], [2]]
     stuck = [{"nodes": [1], "pageInfo": {"hasNextPage": True, "endCursor": None}}]
     assert code_of(lambda: asyncio.run(collect(Pager(stuck)))) == "SHOPIFY_CURSOR_INVALID"
+
+
+def test_pages_reject_a_repeated_cursor():
+    calls = []
+
+    class SameCursor:
+        async def query(self, operation, variables):
+            calls.append(variables["after"])
+            return {
+                "products": {"nodes": [1], "pageInfo": {"hasNextPage": True, "endCursor": "c1"}}
+            }
+
+    async def collect():
+        return [nodes async for nodes in svc.pages(SameCursor(), "q", "products")]
+
+    assert code_of(lambda: asyncio.run(collect())) == "SHOPIFY_CURSOR_INVALID"
+    assert calls == [None, "c1"]  # the second page returned the cursor it was asked with
+
+
+def test_pages_stop_at_the_manual_sync_limit():
+    class Endless:
+        calls = 0
+
+        async def query(self, operation, variables):
+            self.calls += 1
+            info = {"hasNextPage": True, "endCursor": f"c{self.calls}"}
+            return {"products": {"nodes": [self.calls], "pageInfo": info}}
+
+    endless, got = Endless(), []
+
+    async def collect():
+        async for nodes in svc.pages(endless, "q", "products"):
+            got.extend(nodes)
+
+    assert code_of(lambda: asyncio.run(collect())) == "SHOPIFY_SYNC_LIMIT"
+    assert endless.calls == 2000 and got == list(range(1, 2001))  # every page before the stop
