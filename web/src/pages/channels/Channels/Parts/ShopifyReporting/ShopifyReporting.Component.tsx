@@ -73,7 +73,10 @@ export function ShopifyReporting({ c, workspace, csrf, stores, disabled, onChang
       <Text block weight="medium">{summary.orders.orders_written} orders updated · {summary.orders.orders_unchanged} unchanged · {summary.orders.refund_rows} refund rows</Text>
       <Text block size="xs" tone="muted">{summary.catalogue.sku_maps_added} new SKU links · {summary.inventory.snapshots} stock counts{summary.orders.orders_invalid ? ` · ${summary.orders.orders_invalid} orders could not be read` : ''}</Text>
       {summary.orders.unmapped_skus.length > 0 && <Text block size="xs" tone="muted">SKUs without a product: {summary.orders.unmapped_skus.slice(0, 5).join(', ')}{summary.orders.unmapped_skus.length > 5 ? '…' : ''} (COGS stays missing until mapped)</Text>}
-      {summary.inventory.unmapped_locations.length > 0 && <Text block size="xs" tone="muted">Locations without a warehouse: {summary.inventory.unmapped_locations.join(', ')} (map them under Inventory)</Text>}
+      {summary.inventory.unmapped_locations.length > 0 && <Text block size="xs" tone="muted">Locations without a warehouse: {summary.inventory.unmapped_locations.join(', ')} </Text>}
+      {summary.inventory.unmapped_locations.length > 0 && <div><Button variant="ghost" onClick={() => {
+        window.history.pushState(null, '', '/inventory/history?tab=locations'); window.dispatchEvent(new PopStateEvent('popstate')); }}>
+        Map locations to warehouses</Button></div>}
       {Object.keys(summary.orders.flags).length > 0 && <Text block size="xs" tone="muted">Checks: {Object.entries(summary.orders.flags).map(([k, v]) => `${k.replaceAll('_', ' ').toLowerCase()} × ${v}`).join(', ')}</Text>}
     </Notice>}
     <div className="flex flex-wrap gap-2">

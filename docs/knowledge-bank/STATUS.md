@@ -233,6 +233,18 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   RCI_SYNC_TIMEOUT_SECONDS (600; 3600 recommended for a first 60-day sync); store cards show
   queued / running / next sync. First real store (UK) connected read-only with client
   credentials; its first full sync had not yet completed when this was recorded.
+- WP-15 warehouses, location mapping and stock feeds (branch claude/relaxed-wozniak-a7f11a, on top
+  of wp-03/architecture-phase-1; not pushed): migration 0025_stock_feeds (location_map revision +
+  nullable warehouse = "not stock"; warehouse revision + stock_source shopify|feed|auto;
+  inv.stock_feed / inv.stock_feed_run; inv.claim_due_stock_feed()). API /inventory/locations,
+  /warehouses, /stock-feeds (+ validate / run). Feeds read a published CSV (sku, location,
+  on_hand, as_of), all-or-nothing, through app/platform/feed_fetch.py (SSRF-checked; follows up
+  to 3 re-checked redirects because Google Sheets publish links redirect). Due feeds run on the
+  sync worker tick as the feed's creator. A warehouse counts stock from Shopify or a feed, never
+  both (Shopify normalize skips feed-owned warehouses and not-stock locations). Web: tabs
+  "Warehouses & locations" and "Stock feeds" on SCR-064 (?tab=locations|feeds; no register SCR
+  id fits). Feed locations are stored with the existing location_map source '3pl_file'.
+  Owner step: create warehouses, map the 4 Shopify locations, add the published Sheet CSV link.
 
 ## Verification
 
