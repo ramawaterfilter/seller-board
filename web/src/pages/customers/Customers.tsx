@@ -7,7 +7,8 @@ import { send } from '../../costsApi';
 import { profitPath, useApiGet, type MoneyValue } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
-import { MoneyText, multiple, percent } from '../profit/format';
+import { MoneyText } from '../../components/atoms/Money';
+import { multiple, percent } from '../../utils/format';
 
 /* Customer economics (WP-14): LTV overview (SCR-050), cohorts (SCR-051), repeat customers
    (SCR-052) and replenishment due (SCR-132). Buyers are pseudonyms (market + hashed id);

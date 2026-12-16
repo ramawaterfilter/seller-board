@@ -5,7 +5,9 @@ import { EmptyState, ErrorState, StaleBadge } from '../components/ui';
 import { ViewTabs } from '../components/ui/ViewTabs';
 import { profitPath, type Metrics, type MoneyValue, type Pnl, type Summary } from '../profitApi';
 import { useReportFilter } from '../shell/filters';
-import { Flags, LINE_LABELS, MoneyText, signedPercent, TOTAL_LINES } from './profit/format';
+import { Flags, LINE_LABELS, TOTAL_LINES } from './profit/format';
+import { MoneyText } from '../components/atoms/Money';
+import { signedPercent } from '../utils/format';
 
 /* Summary dashboard, all accounts (SCR-003, F-A05, REQ-005). One /profit/pnl call per account
    plus one consolidated call (the Total); a source-currency /profit/summary per account whose

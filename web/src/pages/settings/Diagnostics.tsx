@@ -5,7 +5,7 @@ import { EmptyState, ErrorState, StatusBadge, When } from '../../components/ui';
 import { ViewTabs } from '../../components/ui/ViewTabs';
 import { send } from '../../costsApi';
 import { useApiGet } from '../../profitApi';
-import { useRunner } from '../reports/Reports';
+import { useRunner } from '../../hooks/useRunner';
 import { ParallelRun } from './ParallelRun';
 
 /* SCR-114 Diagnostics (admin; REQ-156, REQ-175). Sync-job history and data freshness per store.

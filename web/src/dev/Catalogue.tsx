@@ -1,5 +1,10 @@
 import { useState, type ReactNode } from 'react';
-import { Button, EmptyState, ErrorState, Money, StaleBadge, StatusBadge, When } from '../components/ui';
+import { Download, Trash2, Upload } from 'lucide-react';
+import { Badge, Button, Checkbox, IconButton, Input, MoneyText, Select, Text, Textarea } from '../components/atoms';
+import { Field, Notice, Panel, StatCard } from '../components/molecules';
+import { DataTable } from '../components/organisms';
+import { EmptyState, ErrorState } from '../components/templates';
+import { Button as LegacyButton, Money, StaleBadge, StatusBadge, When } from '../components/ui';
 import { cx } from '../utils/cx';
 import '../design/themes/rama.css'; // dev-only preview of the RAMA token swap (not shipped)
 
@@ -58,10 +63,76 @@ export function Catalogue() {
         <span className={cx('h-3 bg-accent', cls)} aria-hidden="true" /><span className="text-sm text-muted">{name}</span></div>)}
     </Section>
 
+
+    <Section title="Atoms">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button>Apply costs</Button><Button variant="secondary" icon={<Download size={16} aria-hidden="true" />}>Export</Button>
+        <Button variant="ghost">Cancel</Button><Button variant="danger" icon={<Trash2 size={16} aria-hidden="true" />}>Delete</Button>
+        <Button loading>Saving</Button><Button disabled>Disabled</Button>
+        <IconButton label="Upload file" icon={<Upload size={18} aria-hidden="true" />} />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {(['success', 'warning', 'danger', 'info', 'neutral'] as const).map(t => <Badge key={t} tone={t} label={t === 'warning' ? 'Stale' : t} />)}
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <MoneyText value={{ amount: '148845.8800', currency: 'GBP' }} /><MoneyText value={{ amount: '1234567.8950', currency: 'INR' }} />
+        <MoneyText value={null} />
+      </div>
+      <div className="flex flex-col gap-1">
+        <Text>Gravity filter kit</Text><Text tone="muted" size="xs" mono>PKC2</Text>
+        <Text tone="muted" size="xs">since 2026-10-01</Text><Text tone="danger" size="xs">Unit cost is required</Text>
+      </div>
+    </Section>
+
+    <Section title="Molecules">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="SKU" hint="Product SKU or Shopify variant id">{p => <Input {...p} placeholder="PKC2" />}</Field>
+        <Field label="Unit cost" error="Use up to 4 decimals">{p => <Input {...p} inputMode="decimal" defaultValue="12.34567" />}</Field>
+        <Field label="Currency">{p => <Select {...p} defaultValue="GBP"><option>GBP</option><option>INR</option></Select>}</Field>
+        <Field label="CSV file">{p => <Input {...p} type="file" />}</Field>
+        <Field label="CSV content" className="sm:col-span-2">{p => <Textarea {...p} mono placeholder="sku,receipt_date,unit_cost,currency,comment" />}</Field>
+        <Checkbox label="Include archived products" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <StatCard label="% refunds (units)" value="1.4%" detail="7 of 519 units" />
+        <StatCard label="Sellable returns" value="28.6%" detail="2 restocked" />
+        <StatCard label="Refunded · GBP" value={<MoneyText value={{ amount: '928.8500', currency: 'GBP' }} />} detail="COGS restored —" />
+      </div>
+      <div className="flex flex-col gap-2">
+        <Notice>Read only: downloads work; saving needs costing write access</Notice>
+        <Notice tone="warning">41 products sold without a cost batch</Notice>
+        <Notice tone="success">32 rows valid, 0 problems</Notice>
+      </div>
+      <Panel title="Import product costs" description="Rows match a product by SKU or Shopify variant id"
+        actions={<Button variant="secondary" icon={<Download size={16} aria-hidden="true" />}>Export current costs</Button>}
+        footer="Validation writes nothing; the same file is never applied twice">
+        <p className="m-0">Panel body</p>
+      </Panel>
+    </Section>
+
+    <Section title="Organisms and templates">
+      <Panel title="Products" flush>
+        <DataTable caption="Products" rowKey={r => r.sku} columns={[
+          { key: 'sku', header: 'Product / SKU', rowHeader: true, cell: (r: { sku: string; title: string; cost: string | null; units: number }) =>
+            <span className="flex flex-col"><span>{r.title}</span><span className="font-code text-xs text-muted">{r.sku}</span></span> },
+          { key: 'cost', header: 'Current unit COGS', align: 'right', cell: r => <MoneyText value={r.cost ? { amount: r.cost, currency: 'GBP' } : null} /> },
+          { key: 'units', header: 'Units sold', align: 'right', cell: r => r.units },
+          { key: 'state', header: 'COGS', cell: r => <Badge tone={r.cost ? 'success' : 'warning'} label={r.cost ? 'Costed' : 'Missing'} /> },
+        ]} rows={[
+          { sku: 'PKC2', title: 'Gravity filter kit', cost: '41.2000', units: 458 },
+          { sku: 'P12C2D0', title: '12 L filter, 2 candles', cost: null, units: 102 },
+        ]} />
+      </Panel>
+      <DataTable caption="Empty table" rowKey={() => 'x'} columns={[{ key: 'a', header: 'Feed', cell: () => null }]} rows={[]}
+        empty={{ title: 'No feeds', detail: 'Point to a published CSV' }} />
+      <EmptyState title="No records match" detail="Empty state: what is missing and the next action" action={<Button variant="secondary">Add feed</Button>} />
+      <ErrorState message="Could not load costs" retry={() => undefined} />
+    </Section>
+
     <Section title="Legacy components (components/ui, before the layer migration)">
       <div className="flex flex-wrap items-center gap-3">
-        <Button>Primary</Button><Button variant="secondary">Secondary</Button><Button variant="text">Text</Button>
-        <Button disabled>Disabled</Button>
+        <LegacyButton>Primary</LegacyButton><LegacyButton variant="secondary">Secondary</LegacyButton><LegacyButton variant="text">Text</LegacyButton>
+        <LegacyButton disabled>Disabled</LegacyButton>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {(['success', 'warning', 'danger', 'info', 'neutral'] as const).map(t => <StatusBadge key={t} tone={t} label={t} />)}

@@ -4,8 +4,8 @@ import { EmptyState, ErrorState, StatusBadge } from '../../components/ui';
 import { When } from '../../components/ui/When';
 import { send } from '../../costsApi';
 import { useApiGet } from '../../profitApi';
-import { percent } from '../profit/format';
-import { useRunner } from '../reports/Reports';
+import { percent } from '../../utils/format';
+import { useRunner } from '../../hooks/useRunner';
 import { AMOUNT, Preview, RecordOnly, type B2BProps } from './B2B';
 
 /* Tax masters (SCR-128; REQ-113) and B2B import (SCR-126; REQ-109). Rates, thresholds and

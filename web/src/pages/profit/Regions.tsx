@@ -6,7 +6,7 @@ import { When } from '../../components/ui/When';
 import { profitPath, useApiGet, type Metrics, type OrderItems, type Regions as RegionsBody } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
-import { MoneyText } from './format';
+import { MoneyText } from '../../components/atoms/Money';
 import { GEOS, geoOf, regionName } from './geo';
 
 /* Regional performance (SCR-014, CALC-111): ship-to regions as supplied by the source

@@ -76,7 +76,8 @@ PascalCase. Every component or screen folder has `index.ts` and the matching
 - No arbitrary colours: `bg-[#…]`, `text-[rgb(…)]` **[guard]**. Arbitrary sizes need a
   comment saying why.
 - Visual classes (colour, border, radius, shadow, type) live in atoms and molecules. Pages and
-  templates use layout utilities only (`flex`, `grid`, `gap-*`, `col-span-*`, `w-*`,
+  templates use layout utilities only **[guard: visual-class-in-page]**; text colour and size in a
+  screen go through the `Text` atom (`flex`, `grid`, `gap-*`, `col-span-*`, `w-*`,
   `max-w-*`, `p-*`, `m-*`, responsive prefixes).
 - Variants are a typed `Record<Variant, string>` in the component, joined with `utils/cx`.
 - Until the migration ends, legacy classes in `src/design/app.css` still work. Do not add new

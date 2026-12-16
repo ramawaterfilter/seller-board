@@ -1203,3 +1203,26 @@ Checks: web 30 files / 173 passed, tsc clean, build ok. API: throwaway PG16/Redi
 55432/56379; full suite 509 passed, 33 xfailed before and after; OpenAPI document byte-identical
 before/after (re-generated independently); architecture guard 12 passed; ruff check clean;
 check_register exit 0. mypy not installed in the venv (NOT RUN).
+
+## 2026-12-16 — web phase 2: component layers + costs screens migrated (visible)
+
+- New layers (Tailwind, visual-quality rules, tests next to each, catalogue entries):
+  atoms Button / IconButton / Input / Select / Textarea / Checkbox / Badge / Money / Text;
+  molecules Field / Panel / Notice / StatCard; organism DataTable; templates EmptyState /
+  ErrorState. Theme fix: resetting --font-* had cleared font weights (font-medium was a no-op);
+  weights 400/500/600, radius scale 4/8/12/16 and ease-standard added to design/tailwind.css.
+- Shared helpers out of pages: utils/format (percent, multiple, signedPercent),
+  components/atoms/Money (MoneyText), hooks/useRunner, services/http/downloadFile; 27 files
+  re-pointed; page -> page imports 23 -> 0; fetch in Reports -> services/http.
+- Costs group migrated by four parallel agents, verified here: pages/costs/{Products,
+  CogsBatches, FeeMapping, LandedCost, Bundles, CostImport, RefundsReport, Expenses, Courier,
+  ShippingProfiles (+Parts/ReturnProfiles), PaymentFees, OrderRules}/X.Layout.tsx + X.Types.ts +
+  X.Tests.tsx + index.ts. CostTools.tsx, Fulfilment.tsx, costs.test.tsx and cost-tools.test.tsx
+  removed (every describe/it name and REQ id kept in the new tests); App.tsx imports the folders and
+  wires the courier actuals block into SCR-033. Visible changes: Panel sections with header
+  actions, labelled fields, new tables with muted meta lines, stat cards on the refunds report,
+  edit forms for batches / landed cost in a panel instead of inline rows.
+- Guard: TIGHTEN_GUARD=1 mode (lowers caps only); new rule visual-class-in-page with a legacy
+  baseline; allow-list 56 -> 31 entries before the new rule's baseline; costs group has none.
+Checks: web 57 files / 199 tests pass, tsc -b clean, build ok; browser: Products, Import / export,
+Expenses, Refunds, Shipping profiles on the UK workspace (dark, desktop).

@@ -1,7 +1,7 @@
 import { EmptyState, ErrorState } from '../../components/ui';
 import { profitPath, useApiGet, type Pnl } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
-import { MoneyText } from './format';
+import { MoneyText } from '../../components/atoms/Money';
 
 /* Chart (SCR-012): Sales bars with a net-profit line per period, from /profit/pnl.
    String amounts become numbers only to place marks on the SVG; every label is the

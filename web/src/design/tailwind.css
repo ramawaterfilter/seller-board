@@ -20,6 +20,11 @@
 
   --font-ui: var(--font-sans);
   --font-code: var(--font-mono);
+  /* Resetting --font-* also cleared the weights; only 400 / 500 / 600 exist (visual-quality.md). */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
 
   --text-xs: var(--fs-xs);
   --text-sm: var(--fs-sm);
@@ -27,7 +32,11 @@
   --text-lg: var(--fs-lg);
   --text-xl: var(--fs-xl);
 
-  --radius-md: var(--radius);
+  /* Radius by size, nested math inner = outer - padding (visual-quality.md §7). */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-pill: 999px;
   --shadow-low: var(--shadow-sm);
   --shadow-high: var(--shadow);

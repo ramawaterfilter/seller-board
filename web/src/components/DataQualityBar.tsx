@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown, ChevronUp, CircleCheck, Info, OctagonX, TriangleAlert, type LucideIcon,
 } from 'lucide-react';
-import { percent } from '../pages/profit/format';
+import { percent } from '../utils/format';
 import { profitPath, useApiGet, type MoneyValue } from '../profitApi';
 import { ROUTES, type ScreenId } from '../routes';
 import { useReportFilter } from '../shell/filters';

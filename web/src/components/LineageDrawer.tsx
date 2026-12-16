@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { ChevronRight, Copy, Info, X } from 'lucide-react';
-import { Flags, MoneyText, multiple, percent } from '../pages/profit/format';
+import { Flags } from '../pages/profit/format';
+import { MoneyText } from './atoms/Money';
+import { multiple, percent } from '../utils/format';
 import { profitPath, useApiGet, type MoneyValue } from '../profitApi';
 import type { ScreenId } from '../routes';
 import { useReportFilter, type ReportFilter } from '../shell/filters';

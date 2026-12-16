@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { EmptyState, ErrorState, StatusBadge } from '../../components/ui';
 import { send } from '../../costsApi';
 import { useApiGet } from '../../profitApi';
-import { MoneyText, percent } from '../profit/format';
-import { useRunner } from '../reports/Reports';
+import { MoneyText } from '../../components/atoms/Money';
+import { percent } from '../../utils/format';
+import { useRunner } from '../../hooks/useRunner';
 import { Preview, ReadOnlyNote, RecordOnly, inr, useLookups, type B2BProps } from './B2B';
 
 /* Invoices & credit notes (SCR-124; REQ-107, REQ-108, REQ-180, REQ-182). Maker != checker: the

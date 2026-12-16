@@ -10,7 +10,9 @@ import {
 import { PERIODS, useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
 import { progressPath, TargetRule, type ProgressItem } from '../Targets';
-import { Flags, MoneyText, multiple, percent, signedPercent } from './format';
+import { Flags } from './format';
+import { MoneyText } from '../../components/atoms/Money';
+import { multiple, percent, signedPercent } from '../../utils/format';
 
 /* Business overview (SCR-120 / SCR-010 / SCR-016 / SCR-090): KPI strip, period tiles with
    the "More · P&L" popover (SCR-011) and the product performance table. Every number is a

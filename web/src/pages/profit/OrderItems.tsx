@@ -6,7 +6,8 @@ import { When } from '../../components/ui/When';
 import { profitPath, useApiGet, type Metrics, type OrderItems as OrderItemsBody } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
-import { Flags, MoneyText } from './format';
+import { Flags } from './format';
+import { MoneyText } from '../../components/atoms/Money';
 import { regionName } from './geo';
 
 /* Order items (SCR-017, REQ-016): every order in the period with its own P&L. Order-linked

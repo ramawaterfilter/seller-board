@@ -9,7 +9,11 @@ import { PnL } from './pages/profit/PnL';
 import { Chart } from './pages/profit/Chart';
 import { AlertRouting, Alerts, Claims, MoneyBack } from './pages/exceptions/Exceptions';
 import { AccountingExport, Cashflow, ReportsCatalogue, Schedules } from './pages/reports/Reports';
-import { Bundles, CostImport, LandedCost, RefundsReport } from './pages/costs/CostTools';
+import { Bundles } from './pages/costs/Bundles';
+import { CostImport } from './pages/costs/CostImport';
+import { CourierActuals } from './pages/costs/Courier';
+import { LandedCost } from './pages/costs/LandedCost';
+import { RefundsReport } from './pages/costs/RefundsReport';
 import { Customers as B2BCustomers, InvoiceEntry } from './pages/b2b/B2B';
 import { Invoices } from './pages/b2b/Invoices';
 import { B2BImport, TaxMasters } from './pages/b2b/Masters';
@@ -25,7 +29,9 @@ import { Products } from './pages/costs/Products';
 import { CogsBatches } from './pages/costs/CogsBatches';
 import { FeeMapping } from './pages/costs/FeeMapping';
 import { Expenses } from './pages/costs/Expenses';
-import { OrderRules, PaymentFees, ShippingProfiles } from './pages/costs/Fulfilment';
+import { OrderRules } from './pages/costs/OrderRules';
+import { PaymentFees } from './pages/costs/PaymentFees';
+import { ShippingProfiles } from './pages/costs/ShippingProfiles';
 import { Channels } from './pages/Channels';
 import { Users } from './pages/Users';
 import { AccountSettings } from './pages/AccountSettings';
@@ -207,7 +213,8 @@ export function App() {
           variantId={match?.params.id ?? 'all'} onOpenBatches={openBatches} />;
         if (screen === 'SCR-030' || screen === 'SCR-031') return <Expenses key={`${workspace}:${screen}`} {...costs}
           kind={screen === 'SCR-030' ? 'indirect' : 'variable'} />;
-        if (screen === 'SCR-033') return <ShippingProfiles key={workspace} {...costs} />;
+        if (screen === 'SCR-033') return <ShippingProfiles key={workspace} {...costs}
+          renderCourier={stores => <CourierActuals {...costs} stores={stores} />} />; // CON-32 actuals block
         if (screen === 'SCR-135') return <PaymentFees key={workspace} {...costs} />;
         if (screen === 'SCR-136') return <OrderRules key={workspace} {...costs} />;
         if (screen === 'SCR-022') return <LandedCost key={workspace} {...costs} />;
