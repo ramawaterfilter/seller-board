@@ -3,32 +3,14 @@
 removes billed + free units from the dispatch warehouse and posting a sellable sales-return
 credit note puts them back. Only whole units move; a fractional quantity is reported back."""
 
-from sqlalchemy import text
-
+from app.b2b.repo import stock as repo
 from app.inventory.service import movements
 
 
-def _enabled(conn, entity) -> bool:
-    return bool(
-        conn.execute(
-            text("SELECT stock_deduction FROM b2b.policy WHERE legal_entity_id = :e"), {"e": entity}
-        ).scalar_one_or_none()
-    )
-
-
 def dispatch(conn, workspace, user_id, inv: dict, doc_no: str) -> dict:
-    if not _enabled(conn, inv["legal_entity_id"]):
+    if not repo.deduction_enabled(conn, inv["legal_entity_id"]):
         return {"moved": 0, "skipped": 0}
-    lines = (
-        conn.execute(
-            text(
-                "SELECT variant_id, warehouse_id, qty FROM b2b.invoice_line WHERE invoice_id = :id"
-            ),
-            {"id": inv["id"]},
-        )
-        .mappings()
-        .all()
-    )
+    lines = repo.invoice_lines(conn, inv["id"])
     whole = [ln for ln in lines if ln["qty"] == ln["qty"].to_integral_value()]
     moved = movements.record(
         conn,
@@ -50,17 +32,9 @@ def dispatch(conn, workspace, user_id, inv: dict, doc_no: str) -> dict:
 
 
 def restock(conn, workspace, user_id, note: dict, doc_no: str) -> dict:
-    if not _enabled(conn, note["legal_entity_id"]):
+    if not repo.deduction_enabled(conn, note["legal_entity_id"]):
         return {"moved": 0, "skipped": 0}
-    lines = (
-        conn.execute(
-            text("""SELECT variant_id, warehouse_id, qty FROM b2b.credit_note_line
-                WHERE credit_note_id = :id AND return_condition = 'SELLABLE' AND qty > 0 AND warehouse_id IS NOT NULL"""),
-            {"id": note["id"]},
-        )
-        .mappings()
-        .all()
-    )
+    lines = repo.sellable_return_lines(conn, note["id"])
     whole = [ln for ln in lines if ln["qty"] == ln["qty"].to_integral_value()]
     moved = movements.record(
         conn,

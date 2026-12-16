@@ -2,11 +2,11 @@
 """Synthetic B2B masters (FIX-B2B-001, atlas §SCR-122) for the demo / test workspaces: the India
 entity's B2B store and tax settings, one approved HSN rate (⚠ illustrative, not CA-confirmed),
 number series for FY 2026-27 and three customers with synthetic SYNTH GSTINs. Idempotent.
-Rates need a maker and a different checker, so both users are passed in."""
+Rates need a maker and a different checker, so both users are passed in. SQL in repo/demo.py."""
 
 from uuid import NAMESPACE_URL, uuid5
 
-from sqlalchemy import text
+from app.b2b.repo import demo as repo
 
 NS = uuid5(NAMESPACE_URL, "rci:synthetic:b2b")
 CUSTOMERS = (  # code, name, type, state, GSTIN, terms, limit, tds
@@ -21,64 +21,25 @@ def _id(workspace, *parts):
 
 
 def seed_b2b(conn, workspace, maker_id, checker_id) -> dict:
-    conn.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(workspace)})
-    entity = conn.execute(
-        text("""SELECT id FROM ws.legal_entity WHERE workspace_id = :ws AND country IN ('IN', 'India')
-                ORDER BY name LIMIT 1"""),
-        {"ws": workspace},
-    ).scalar_one()
+    entity = repo.india_entity(conn, workspace)
     store = _id(workspace, "store")
     params = {"ws": workspace, "e": entity, "store": store, "mk": maker_id, "ck": checker_id}
-    conn.execute(
-        text("""INSERT INTO ws.store (id, workspace_id, name, channel, market, currency, timezone,
-                legal_entity_id, tax_basis) VALUES (:store, :ws, 'B2B India (SYNTH)', 'b2b', 'IN', 'INR',
-                'Asia/Kolkata', :e, 'exclusive') ON CONFLICT DO NOTHING"""),
-        params,
-    )
-    conn.execute(
-        text("""INSERT INTO tax.entity_setting (legal_entity_id, workspace_id, state_code, gstin)
-                VALUES (:e, :ws, '33', '33SYNTH0009Z1Z3') ON CONFLICT DO NOTHING"""),
-        params,
-    )
-    conn.execute(
-        text("""INSERT INTO tax.hsn_rate (id, workspace_id, hsn_code, description, gst_rate,
-                effective_from, source_note, maker_id, checker_id, approved_at)
-                VALUES (:id, :ws, '8421', 'Filters (illustrative demo rate)', 0.18, '2026-01-01',
-                'Synthetic demo rate - not CA-confirmed', :mk, :ck, now()) ON CONFLICT DO NOTHING"""),
-        params | {"id": _id(workspace, "rate", "8421")},
-    )
+    repo.seed_store_and_tax(conn, params, _id(workspace, "rate", "8421"))
     for doc_type, prefix, mode in (
         ("invoice", "B2B/26-27/", "internal"),
         ("credit_note", "", "external"),
         ("export_invoice", "EXP/26-27/", "internal"),
     ):
-        conn.execute(
-            text("""INSERT INTO b2b.doc_series (workspace_id, legal_entity_id, fy, doc_type, prefix,
-                    pad_width, numbering_mode) VALUES (:ws, :e, '2026-27', :t, :p, 4, :m)
-                    ON CONFLICT DO NOTHING"""),
-            params | {"t": doc_type, "p": prefix, "m": mode},
-        )
+        repo.seed_series(conn, params, doc_type, prefix, mode)
     territory = _id(workspace, "territory", "SOUTH")
-    conn.execute(
-        text("""INSERT INTO b2b.territory (id, workspace_id, legal_entity_id, code, name)
-                VALUES (:id, :ws, :e, 'SOUTH', 'South') ON CONFLICT DO NOTHING"""),
-        params | {"id": territory},
-    )
+    repo.seed_territory(conn, params, territory)
     salesperson = _id(workspace, "salesperson", "SP-01")
-    conn.execute(
-        text("""INSERT INTO b2b.salesperson (id, workspace_id, legal_entity_id, code, display_name,
-                territory_id) VALUES (:id, :ws, :e, 'SP-01', 'Salesperson 01', :t) ON CONFLICT DO NOTHING"""),
-        params | {"id": salesperson, "t": territory},
-    )
+    repo.seed_salesperson(conn, params, salesperson, territory)
     ids = {}
     for code, name, kind, state, gstin, terms, limit, tds in CUSTOMERS:
         ids[code] = _id(workspace, "customer", code)
-        conn.execute(
-            text("""INSERT INTO b2b.customer (id, workspace_id, legal_entity_id, customer_code, legal_name,
-                    customer_type, gstin, state_code, place_of_supply_default, credit_terms_days,
-                    credit_limit, credit_limit_currency, salesperson_id, territory_id, tds_194q_deductor)
-                    VALUES (:id, :ws, :e, :code, :name, :kind, :gstin, :st, :st, :terms, :lim,
-                    CASE WHEN :has_lim THEN 'INR' END, :sp, :t, :tds) ON CONFLICT DO NOTHING"""),
+        repo.seed_customer(
+            conn,
             params
             | {
                 "id": ids[code],
@@ -108,24 +69,12 @@ def seed_b2b_documents(conn, workspace, maker_id, checker_id, today, count: int 
     from app.b2b.service import invoices, receivables, workflow
     from app.tax.domain.gst import india_fy
 
-    done = conn.execute(
-        text("SELECT count(*) FROM b2b.invoice WHERE workspace_id = :ws AND source = 'manual'"),
-        {"ws": workspace},
-    ).scalar_one()
+    done = repo.manual_invoice_count(conn, workspace)
     if done or india_fy(today) != "2026-27":  # number series are seeded for FY 2026-27 only
         return []
     fy_start = today.replace(year=2026, month=4, day=1)
-    ids = {
-        r[0]: r[1]
-        for r in conn.execute(
-            text("SELECT variant_sku, id FROM cost.product_variant WHERE workspace_id = :ws"),
-            {"ws": workspace},
-        ).all()
-    }
-    wh = conn.execute(
-        text("SELECT id FROM inv.warehouse WHERE workspace_id = :ws AND code = 'WH-IN-FACTORY'"),
-        {"ws": workspace},
-    ).scalar_one_or_none()
+    ids = repo.variant_ids(conn, workspace)
+    wh = repo.factory_warehouse(conn, workspace)
     if wh is None or not {"SKU-GF-17L", "SKU-CARBON-4", "SKU-CANDLE-2"} <= set(ids):
         return []
     made = []
