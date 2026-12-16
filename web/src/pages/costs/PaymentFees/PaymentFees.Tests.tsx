@@ -39,7 +39,7 @@ describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ payment_method: 'any', mode: 'rule',
       platform_pct: '0', gateway_pct: '0.02', fixed_fee: '3', currency: 'INR', store_id: null });
-    fireEvent.click(screen.getAllByRole('button').find(b => b.textContent === 'Delete SYNTH COD remittance')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete SYNTH COD remittance' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect(writes()[1][0]).toContain('/payment-fee-rules/r1?revision=3');

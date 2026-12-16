@@ -1,11 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import Decimal from 'decimal.js';
 import { Plus } from 'lucide-react';
-import { ApiError } from '../../../api';
 import { AMOUNT_PATTERN, send } from '../../../costsApi';
 import { useApiGet } from '../../../profitApi';
 import { Button, Input, MoneyText, Select } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { useRunner } from '../../../hooks/useRunner';
@@ -20,21 +19,11 @@ const PCT_PATTERN = '^(100(\\.0{1,4})?|\\d{1,2}(\\.\\d{1,4})?)$';
 const fraction = (pct: string) => new Decimal(pct || '0').dividedBy(100).toString();
 
 // ponytail: confirm-before-delete is copied per screen (no cross-screen imports); a shared molecule replaces it.
-function DeleteButton({ name, onConfirm, busy }: { name: string; onConfirm: () => void; busy: boolean }) {
-  const [confirming, setConfirming] = useState(false);
-  return confirming
-    ? <Button variant="danger" disabled={busy} onClick={onConfirm}>Confirm delete</Button>
-    : <Button variant="secondary" onClick={() => setConfirming(true)}>Delete<span className="sr-only"> {name}</span></Button>;
-}
-
 export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpired }: PaymentFeesProps) {
   const list = useApiGet<{ items: Rule[] }>(preview || !workspace ? null : '/payment-fee-rules', workspace, onSessionExpired);
   const stores = useApiGet<{ stores: StoreOption[] }>(preview || !workspace ? null : '/stores', workspace, onSessionExpired);
   const runner = useRunner(onSessionExpired, list.retry);
-  const run = (action: () => Promise<unknown>) => runner.run(() => action().catch((err: unknown) => {
-    if (err instanceof ApiError && err.status === 409) list.retry();  // stale revision: reload
-    throw err;
-  }));
+  const { run } = runner;
   const { busy, error } = runner;
   const empty: Fields = { currency: 'INR', payment_method: 'any', mode: 'rule' };
   const [f, setF] = useState<Fields>(empty);
@@ -65,7 +54,7 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
     { key: 'fixed', header: 'Fixed', align: 'right', cell: r => <MoneyText value={r.fixed_fee} /> },
     { key: 'starts', header: 'Starts', cell: r => r.starts_on },
     { key: 'ends', header: 'Ends', cell: r => r.ends_on ?? 'Open' },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: r => !readOnly && <DeleteButton name={r.name}
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: r => !readOnly && <ConfirmDelete name={r.name}
       busy={busy} onConfirm={() => void run(() => send('DELETE', `/payment-fee-rules/${r.id}?revision=${r.revision}`,
         workspace, csrf))} /> },
   ];

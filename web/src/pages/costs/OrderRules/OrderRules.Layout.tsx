@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { ApiError } from '../../../api';
 import { send } from '../../../costsApi';
 import { useApiGet } from '../../../profitApi';
 import { Button, Checkbox, Input, Select } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { useRunner } from '../../../hooks/useRunner';
@@ -16,22 +15,12 @@ import type { InclusionRule, Observed, OrderRulesProps, StoreOption } from './Or
 const TYPE_LABELS = { status: 'Order status', channel: 'Sales channel', tag: 'Order tag' };
 
 // ponytail: confirm-before-delete is copied per screen (no cross-screen imports); a shared molecule replaces it.
-function DeleteButton({ name, onConfirm, busy }: { name: string; onConfirm: () => void; busy: boolean }) {
-  const [confirming, setConfirming] = useState(false);
-  return confirming
-    ? <Button variant="danger" disabled={busy} onClick={onConfirm}>Confirm delete</Button>
-    : <Button variant="secondary" onClick={() => setConfirming(true)}>Delete<span className="sr-only"> {name}</span></Button>;
-}
-
 export function OrderRules({ workspace, csrf, preview, readOnly, onSessionExpired }: OrderRulesProps) {
   const list = useApiGet<{ items: InclusionRule[]; observed: Observed }>(
     preview || !workspace ? null : '/order-inclusion-rules', workspace, onSessionExpired);
   const stores = useApiGet<{ stores: StoreOption[] }>(preview || !workspace ? null : '/stores', workspace, onSessionExpired);
   const runner = useRunner(onSessionExpired, list.retry);
-  const run = (action: () => Promise<unknown>) => runner.run(() => action().catch((err: unknown) => {
-    if (err instanceof ApiError && err.status === 409) list.retry();  // stale revision: reload
-    throw err;
-  }));
+  const { run } = runner;
   const { busy, error } = runner;
   const empty = { rule_type: 'tag' as InclusionRule['rule_type'], value: '', store_id: '', retain_costs: true, treat_as_rto: false };
   const [f, setF] = useState(empty);
@@ -57,7 +46,7 @@ export function OrderRules({ workspace, csrf, preview, readOnly, onSessionExpire
         { revision: r.revision, retain_costs: e.target.checked }))}
       label={<>{r.retain_costs ? 'Kept' : 'Dropped'}<span className="sr-only"> for {r.value}</span></>} /> },
     { key: 'rto', header: 'RTO', cell: r => (r.treat_as_rto ? 'Yes' : 'No') },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: r => !readOnly && <DeleteButton name={r.value}
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: r => !readOnly && <ConfirmDelete name={r.value}
       busy={busy} onConfirm={() => void run(() => send('DELETE', `/order-inclusion-rules/${r.id}?revision=${r.revision}`,
         workspace, csrf))} /> },
   ];

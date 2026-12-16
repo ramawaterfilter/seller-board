@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { ApiError } from '../../../../../api';
 import { AMOUNT_PATTERN, send } from '../../../../../costsApi';
 import { useApiGet } from '../../../../../profitApi';
 import { Button, Input, MoneyText, Select } from '../../../../../components/atoms';
-import { Field, Panel } from '../../../../../components/molecules';
+import { ConfirmDelete, Field, Panel } from '../../../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';
 import { ErrorState } from '../../../../../components/templates';
 import { useRunner } from '../../../../../hooks/useRunner';
@@ -17,21 +16,11 @@ const CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
 const SURCHARGE_PATTERN = '^\\s*([A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)(\\s*,\\s*[A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)*\\s*$';
 
 // ponytail: copy of the screen's confirm-before-delete; becomes a shared molecule when one exists.
-function DeleteButton({ name, onConfirm, busy }: { name: string; onConfirm: () => void; busy: boolean }) {
-  const [confirming, setConfirming] = useState(false);
-  return confirming
-    ? <Button variant="danger" disabled={busy} onClick={onConfirm}>Confirm delete</Button>
-    : <Button variant="secondary" onClick={() => setConfirming(true)}>Delete<span className="sr-only"> {name}</span></Button>;
-}
-
 export function ReturnProfiles({ workspace, csrf, preview, readOnly, onSessionExpired, stores }: ReturnProfilesProps) {
   const list = useApiGet<{ items: ReturnProfile[] }>(preview || !workspace ? null : '/return-cost-profiles',
     workspace, onSessionExpired);
   const runner = useRunner(onSessionExpired, list.retry);
-  const run = (action: () => Promise<unknown>) => runner.run(() => action().catch((err: unknown) => {
-    if (err instanceof ApiError && err.status === 409) list.retry();  // stale revision: reload
-    throw err;
-  }));
+  const { run } = runner;
   const { busy, error } = runner;
   const empty: Fields = { currency: 'INR' };
   const [f, setF] = useState<Fields>(empty);
@@ -60,7 +49,7 @@ export function ReturnProfiles({ workspace, csrf, preview, readOnly, onSessionEx
       <span key={s.country} className="block">{s.country} <MoneyText value={s.amount} /></span>) : '—') },
     { key: 'starts', header: 'Starts', cell: p => p.starts_on },
     { key: 'ends', header: 'Ends', cell: p => p.ends_on ?? 'Open' },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: p => !readOnly && <DeleteButton name={p.name}
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: p => !readOnly && <ConfirmDelete name={p.name}
       busy={busy} onConfirm={() => void run(() => send('DELETE', `/return-cost-profiles/${p.id}?revision=${p.revision}`,
         workspace, csrf))} /> },
   ];
