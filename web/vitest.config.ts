@@ -5,6 +5,6 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
-    include: ['src/**/*.test.{ts,tsx}', 'tests/ip/**/*.test.ts'],
+    include: ['src/**/*.test.{ts,tsx}', 'src/**/*.Tests.{ts,tsx}', 'tests/ip/**/*.test.ts'],
   },
 });

@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text
 
 from app.platform.audit import append_audit
+from app.platform.http.deps import database, require_permission, selected_workspace
 from app.profit.domain.calcs import freshness
-from app.workspace.api.deps import database, require_permission, selected_workspace
 
 router = APIRouter(tags=["diagnostics"])
 MANAGE = require_permission("users.manage", product="*", market="*")

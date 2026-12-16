@@ -6,57 +6,21 @@ Stores outside the caller's profit.read market scope are simply absent (empty re
 """
 
 import calendar
-import re
 from datetime import date
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from app.errors import AppError
+from app.platform.http.deps import current_user, database, selected_workspace
+from app.platform.http.report_query import Filters, money, ratio
 from app.profit.domain import calcs, pnl
-from app.profit.repo import read
 from app.profit.service import report
-from app.workspace.api.deps import current_user, database, selected_workspace
+from app.profit.service.projections import data_as_of, order_headers
 from fastapi import APIRouter, Depends, Query, Request
 
 router = APIRouter(prefix="/profit", tags=["profit"])
-Q4 = Decimal("0.0001")
-PERIODS = ("today", "yesterday", "mtd", "last_month", "all", "custom")
 MONEY = ("sales", "net_sales", "ad_cost", "expenses", "cogs", "gross_profit", "net_profit")
 RATIOS = ("np_margin", "gp_margin", "roi", "roas", "poas", "mer", "tacos", "aov", "pct_refunds")
-
-
-class Filters:
-    def __init__(
-        self,
-        entity: str = "consolidated",
-        channel: str = "",
-        store: str = "",
-        period: str = "mtd",
-        start: Annotated[date | None, Query(alias="from")] = None,
-        end: Annotated[date | None, Query(alias="to")] = None,
-        currency: str = "",
-    ):
-        if period not in PERIODS:
-            raise AppError(422, "VALIDATION_ERROR", "Unknown period.")
-        if currency and not re.fullmatch(r"[A-Z]{3}", currency):
-            raise AppError(422, "VALIDATION_ERROR", "Currency must be an ISO 4217 code.")
-        if period == "custom" and (start is None or end is None or start > end):
-            raise AppError(422, "VALIDATION_ERROR", "Custom periods need from <= to.")
-        self.entity, self.channel, self.store = entity, channel, store
-        self.period, self.start, self.end, self.currency = period, start, end, currency
-
-
-def money(value: Decimal | None, currency: str, flags) -> dict | None:
-    if value is None or "FX_MISSING" in flags:
-        return None
-    return {
-        "amount": format(value.quantize(Q4, rounding=ROUND_HALF_EVEN), "f"),
-        "currency": currency,
-    }
-
-
-def ratio(value: Decimal | None) -> str | None:
-    return None if value is None else format(value.quantize(Q4, rounding=ROUND_HALF_EVEN), "f")
 
 
 def metrics_out(components: pnl.Components, currency: str, scale=None) -> dict:
@@ -101,9 +65,7 @@ def _envelope(conn, workspace, stores, currency, start, end, book=None) -> dict:
             {"id": s["id"], "name": s["name"], "market": s["market"], "currency": s["currency"]}
             for s in stores
         ],
-        "data_as_of": read.data_as_of(conn, workspace, [s["id"] for s in stores])
-        if stores
-        else None,
+        "data_as_of": data_as_of(conn, workspace, [s["id"] for s in stores]) if stores else None,
         "fx_rate_ids": sorted(book.lineage) if book else [],
     }
 
@@ -355,7 +317,7 @@ async def order_items(
         )
         body = _envelope(conn, workspace, stores, currency, start, end, book)
         items, rest = _detail_rows(report.products(book, "order") if book else [])
-        heads = read.order_headers(conn, workspace, [r["key"] for r in items])
+        heads = order_headers(conn, workspace, [r["key"] for r in items])
         names = {s["id"]: s["name"] for s in stores}
         needle = q.strip().upper()
         rows = []

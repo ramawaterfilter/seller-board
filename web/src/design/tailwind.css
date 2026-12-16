@@ -1,0 +1,81 @@
+/* Tailwind v4 mapped onto the RCI design tokens (decision 2026-12-16, web/docs/conventions.md).
+   - Tokens stay in tokens.css / themes/*.css. `@theme inline` makes every utility resolve to
+     var(--token), so dark / light / RAMA remain pure token swaps (no `dark:` variants).
+   - Default palette, fonts, sizes, radii and shadows are reset: only RCI values exist.
+   - No Preflight until migration phase 6: the legacy stylesheet sits in a lower cascade layer,
+     so unmigrated screens render exactly as before and utilities win where both apply. */
+@layer theme, legacy, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "./app.css" layer(legacy);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@theme inline {
+  --color-*: initial;
+  --font-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  --spacing: var(--space-1);
+
+  --font-ui: var(--font-sans);
+  --font-code: var(--font-mono);
+  /* Resetting --font-* also cleared the weights; only 400 / 500 / 600 exist (visual-quality.md). */
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --text-xs: var(--fs-xs);
+  --text-sm: var(--fs-sm);
+  --text-md: var(--fs-md);
+  --text-lg: var(--fs-lg);
+  --text-xl: var(--fs-xl);
+
+  /* Radius by size, nested math inner = outer - padding (visual-quality.md §7). */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 999px;
+  --shadow-low: var(--shadow-sm);
+  --shadow-high: var(--shadow);
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-alt: var(--surface-alt);
+  --color-sidebar: var(--sidebar);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--button-text);
+  --color-button: var(--button-bg);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-bg);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-bg);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-bg);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-bg);
+  --color-overlay: var(--overlay);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-tile-today: var(--tile-today);
+  --color-tile-yesterday: var(--tile-yesterday);
+  --color-tile-mtd: var(--tile-mtd);
+  --color-tile-forecast: var(--tile-forecast);
+  --color-tile-lastmonth: var(--tile-lastmonth);
+  --color-on-tile: var(--tile-text);
+  --color-nav-active: var(--nav-active-bg);
+  --color-on-nav-active: var(--nav-active-text);
+  --color-table-head: var(--table-head);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+}

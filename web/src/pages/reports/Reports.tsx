@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import { Download, Link2, Plus, TriangleAlert } from 'lucide-react';
-import { ApiError, api } from '../../api';
+import { api } from '../../api';
 import { EmptyState, ErrorState } from '../../components/ui';
 import { When } from '../../components/ui/When';
 import { send } from '../../costsApi';
 import { profitPath, useApiGet, type MoneyValue } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
-import { MoneyText } from '../profit/format';
+import { MoneyText } from '../../components/atoms/Money';
 
 /* Reports & finance (WP-11 / WP-25): catalogue and exports (SCR-110), schedules with
    signed private links (SCR-111), cashflow (SCR-112) and the journal export (SCR-113).
@@ -24,34 +24,11 @@ function ReadOnly({ on }: { on: boolean }) {
     Read only: downloads work; saving exports, schedules and finance settings needs the right role outside demo workspaces.</div> : null;
 }
 
-/** Fetch an authenticated file and hand it to the browser. */
-export async function downloadFile(path: string, workspace: string, fallbackName: string, init: RequestInit = {}) {
-  const response = await fetch(`/api/v1${path}`, { ...init, credentials: 'same-origin', cache: 'no-store',
-    headers: { 'X-Workspace-Id': workspace, ...(init.headers ?? {}) } });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, body?.error?.message ?? 'The file could not be produced.');
-  }
-  const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
-  const url = URL.createObjectURL(await response.blob());
-  Object.assign(document.createElement('a'), { href: url, download: name }).click();
-  URL.revokeObjectURL(url);
-}
-
-export function useRunner(onSessionExpired: () => void, refresh?: () => void) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function run(action: () => Promise<unknown>) {
-    setBusy(true); setError('');
-    try { await action(); refresh?.(); return true; }
-    catch (err) {
-      if (err instanceof ApiError && err.status === 401) onSessionExpired();
-      else setError(err instanceof Error ? err.message : 'Something went wrong.');
-      return false;
-    } finally { setBusy(false); }
-  }
-  return { busy, error, run };
-}
+// Moved (architecture phase 2): downloadFile -> services/http, useRunner -> hooks/useRunner.
+export { downloadFile } from '../../services/http';
+export { useRunner } from '../../hooks/useRunner';
+import { downloadFile } from '../../services/http';
+import { useRunner } from '../../hooks/useRunner';
 
 interface ExportRow { id: string; report_code: string; format: string; rows: number; file_name: string; size: number; created_at: string; schedule_id: string | null }
 

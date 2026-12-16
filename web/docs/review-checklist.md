@@ -16,4 +16,5 @@ Walk this before calling web work done.
 | Accessibility | icon button without `aria-label`; input without label; status by colour only; target < 44 px; axe fails |
 | Mobile | layout breaks at 390×844 |
 | Guard | `src/test/guards/structure.test.ts` fails, or `ALLOWED` was raised instead of the code fixed |
+| Visual quality | a sign from `visual-quality.md` (uppercase tracked labels, weights 700+, off-scale spacing or radius, gradients, glows, looping motion, emoji, copy with `!`); the `visual-slop` guard rule fails |
 | Gates | `npm test` and `npm run build` pass; screen checked in the browser in both themes |

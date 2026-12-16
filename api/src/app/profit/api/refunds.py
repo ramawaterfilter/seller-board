@@ -9,11 +9,12 @@ from decimal import Decimal
 from typing import Annotated
 
 from app.costing.domain.rules import return_cost
-from app.profit.api.routes import Filters, _context, _range, money, ratio
+from app.platform.http.deps import current_user, database, selected_workspace
+from app.platform.http.report_query import Filters, money, ratio
+from app.profit.api.routes import _context, _range
 from app.profit.domain import calcs
-from app.profit.repo.refunds import refund_rows, units_sold
 from app.profit.service import report
-from app.workspace.api.deps import current_user, database, selected_workspace
+from app.profit.service.projections import refund_rows, units_sold
 from fastapi import APIRouter, Depends, Request
 
 router = APIRouter(prefix="/profit", tags=["profit"])

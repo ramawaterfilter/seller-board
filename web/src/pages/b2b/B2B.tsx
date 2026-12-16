@@ -4,8 +4,8 @@ import { Plus, Save, TriangleAlert } from 'lucide-react';
 import { EmptyState, ErrorState } from '../../components/ui';
 import { send } from '../../costsApi';
 import { useApiGet, type MoneyValue } from '../../profitApi';
-import { MoneyText } from '../profit/format';
-import { useRunner } from '../reports/Reports';
+import { MoneyText } from '../../components/atoms/Money';
+import { useRunner } from '../../hooks/useRunner';
 
 /* B2B (WP-31 slice 31a): customer master (SCR-122) and invoice entry (SCR-123). Documents are
    recorded only: no IRN, e-way bill or GST return is generated or filed. All amounts and GST are

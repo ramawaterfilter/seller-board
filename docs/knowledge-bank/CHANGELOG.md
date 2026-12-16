@@ -1183,3 +1183,46 @@ docs/architecture/{context-README-template,lld-template}.md. No app code changed
 Checks: web vitest 28 files / 171 passed, tsc -b exit 0, build ok; API architecture guard
 12 passed, ruff clean; pytest --collect-only 542 collected; check_register exit 0. Full API
 suite NOT RUN: test Postgres (55432) not running; the change touches tests/docs only.
+
+## 2026-12-16 — web phase 1 (Tailwind) + unslop rules + API B1 (shared HTTP deps)
+
+- Web (80a46ee): Tailwind 4.3.5 + @tailwindcss/vite (dev, MIT) mapped onto tokens via
+  `@theme inline` with defaults reset; no Preflight; app.css in `@layer legacy` below utilities.
+  Browser check: Business overview and Import / export unchanged at desktop and 375x812, only the
+  pre-login 401 in the console. utils/cx; dev-only /dev/components (dark / light / RAMA, axe);
+  Vitest includes *.Tests.ts(x). web/docs/visual-quality.md adapts unslop (Damir Sokolovsky,
+  CC BY 4.0) in polish mode with an audit of today's UI; guard rule `visual-slop` (0 allowed).
+- API B1 (parallel agent, verified): app/workspace/api/deps.py -> app/platform/http/deps.py
+  (shim kept; 23 importers moved); its two queries -> workspace/repo/access.py via
+  workspace/service/rbac.py; profit router helpers (Filters, PERIODS, money, ratio) ->
+  platform/http/report_query.py; tax router helpers -> platform/http/records.py (run_read /
+  run_write); own-repo imports in profit / customers / inventory routers go through service
+  aliases (profit/service/projections.py). Allow-list: cross-context 21 files -> 0,
+  api-imports 6 -> 2 files, sql-outside-repo 47 -> 46 files.
+Checks: web 30 files / 173 passed, tsc clean, build ok. API: throwaway PG16/Redis7 on
+55432/56379; full suite 509 passed, 33 xfailed before and after; OpenAPI document byte-identical
+before/after (re-generated independently); architecture guard 12 passed; ruff check clean;
+check_register exit 0. mypy not installed in the venv (NOT RUN).
+
+## 2026-12-16 — web phase 2: component layers + costs screens migrated (visible)
+
+- New layers (Tailwind, visual-quality rules, tests next to each, catalogue entries):
+  atoms Button / IconButton / Input / Select / Textarea / Checkbox / Badge / Money / Text;
+  molecules Field / Panel / Notice / StatCard; organism DataTable; templates EmptyState /
+  ErrorState. Theme fix: resetting --font-* had cleared font weights (font-medium was a no-op);
+  weights 400/500/600, radius scale 4/8/12/16 and ease-standard added to design/tailwind.css.
+- Shared helpers out of pages: utils/format (percent, multiple, signedPercent),
+  components/atoms/Money (MoneyText), hooks/useRunner, services/http/downloadFile; 27 files
+  re-pointed; page -> page imports 23 -> 0; fetch in Reports -> services/http.
+- Costs group migrated by four parallel agents, verified here: pages/costs/{Products,
+  CogsBatches, FeeMapping, LandedCost, Bundles, CostImport, RefundsReport, Expenses, Courier,
+  ShippingProfiles (+Parts/ReturnProfiles), PaymentFees, OrderRules}/X.Layout.tsx + X.Types.ts +
+  X.Tests.tsx + index.ts. CostTools.tsx, Fulfilment.tsx, costs.test.tsx and cost-tools.test.tsx
+  removed (every describe/it name and REQ id kept in the new tests); App.tsx imports the folders and
+  wires the courier actuals block into SCR-033. Visible changes: Panel sections with header
+  actions, labelled fields, new tables with muted meta lines, stat cards on the refunds report,
+  edit forms for batches / landed cost in a panel instead of inline rows.
+- Guard: TIGHTEN_GUARD=1 mode (lowers caps only); new rule visual-class-in-page with a legacy
+  baseline; allow-list 56 -> 31 entries before the new rule's baseline; costs group has none.
+Checks: web 57 files / 199 tests pass, tsc -b clean, build ok; browser: Products, Import / export,
+Expenses, Refunds, Shipping profiles on the UK workspace (dark, desktop).

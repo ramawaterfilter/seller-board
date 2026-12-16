@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -13,10 +13,20 @@ const STORAGE = /\b(localStorage|sessionStorage)\b/g;
 const FETCH = /\bfetch\(/g;
 const ARBITRARY_COLOUR = /-\[(#|rgb|hsl)/g;
 const IMPORT = /(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
+// Mechanical signs from web/docs/visual-quality.md (adapted from unslop, CC BY 4.0): looping
+// motion, transition-all, hover scaling, gradients, heavy weights, uppercase / wide tracking,
+// off-scale px values, emoji.
+const SLOP = /(?<![\w-])(animate-(?:pulse|ping|bounce)|transition-all|hover:scale-[\w.]+|bg-(?:linear|radial|conic|gradient)-[\w-]+|font-(?:bold|extrabold|black)|uppercase|tracking-(?:wide|wider|widest)|[\w:-]+-\[-?\d+(?:\.\d+)?px\])(?![\w-])/g;
+const EMOJI = /\p{Extended_Pictographic}/gu;
+// Screens compose components; they may only lay them out (conventions.md "Styling"). Any other
+// class in a page's className="..." (colour, border, type, legacy app.css classes) is counted.
+const CLASS_ATTR = /className="([^"]*)"/g;
+const LAYOUT_CLASS = /^(?:(?:sm|md|lg|xl|2xl):)?(?:flex|inline-flex|grid|block|inline|inline-block|hidden|contents|sr-only|flex-(?:col|row|wrap|1|none|auto)|grid-cols-\d+|col-span-(?:\d+|full)|row-span-\d+|items-\w+|justify-\w+|self-\w+|content-\w+|place-\w+(?:-\w+)?|gap(?:-[xy])?-\d+(?:\.5)?|-?[pm][xytrbl]?-(?:\d+(?:\.5)?|auto)|(?:min-|max-)?[wh]-[\w/.]+|size-\d+|shrink-0|grow|basis-[\w/]+|order-\d+|overflow-[\w-]+|truncate|whitespace-[\w-]+|text-(?:left|right|center)|list-\w+|align-\w+)$/;
 
 export type Rule =
   | 'raw-control-in-page' | 'page-imports-page' | 'fetch-outside-http'
-  | 'storage-outside-storage' | 'layer-direction' | 'arbitrary-colour';
+  | 'storage-outside-storage' | 'layer-direction' | 'arbitrary-colour' | 'visual-slop'
+  | 'visual-class-in-page';
 
 // ponytail: comment stripping is line-based (block comments + whole-line //), so a
 // trailing `// fetch(` after code still counts; good enough for a ratchet.
@@ -44,10 +54,13 @@ export function violationsIn(file: string, source: string): Partial<Record<Rule,
     // A page may import its own folder (and Parts/ below it), never another page folder.
     const own = posix.dirname(file);
     add('page-imports-page', imports.filter(t => t.startsWith('pages/') && !`${posix.dirname(t)}/`.startsWith(`${own}/`)).length);
+    add('visual-class-in-page', [...text.matchAll(CLASS_ATTR)]
+      .flatMap(m => m[1].split(/\s+/).filter(Boolean)).filter(c => !LAYOUT_CLASS.test(c)).length);
   }
   if (!file.startsWith('services/http/')) add('fetch-outside-http', count(FETCH, text));
   if (!file.startsWith('services/storage/')) add('storage-outside-storage', count(STORAGE, text));
   add('arbitrary-colour', count(ARBITRARY_COLOUR, text));
+  if (file.endsWith('.tsx')) add('visual-slop', count(SLOP, text) + count(EMOJI, text));
 
   const layer = layerOf(file);
   if (layer >= 0) {
@@ -93,35 +106,14 @@ const ALLOWED: Record<string, number> = {
   'storage-outside-storage:components/DataQualityBar.tsx': 2,
   'raw-control-in-page:pages/AccountSettings.tsx': 29,
   'raw-control-in-page:pages/b2b/B2B.tsx': 39,
-  'page-imports-page:pages/b2b/B2B.tsx': 2,
   'raw-control-in-page:pages/b2b/Collections.tsx': 30,
-  'page-imports-page:pages/b2b/Collections.tsx': 2,
   'raw-control-in-page:pages/b2b/Invoices.tsx': 22,
-  'page-imports-page:pages/b2b/Invoices.tsx': 2,
   'raw-control-in-page:pages/b2b/Masters.tsx': 38,
-  'page-imports-page:pages/b2b/Masters.tsx': 2,
   'raw-control-in-page:pages/Channels.tsx': 11,
-  'raw-control-in-page:pages/costs/CogsBatches.tsx': 12,
-  'page-imports-page:pages/costs/CogsBatches.tsx': 1,
-  'raw-control-in-page:pages/costs/CostTools.tsx': 32,
-  'page-imports-page:pages/costs/CostTools.tsx': 2,
-  'raw-control-in-page:pages/costs/Courier.tsx': 8,
-  'page-imports-page:pages/costs/Courier.tsx': 1,
-  'raw-control-in-page:pages/costs/Expenses.tsx': 17,
-  'page-imports-page:pages/costs/Expenses.tsx': 1,
-  'raw-control-in-page:pages/costs/FeeMapping.tsx': 3,
-  'page-imports-page:pages/costs/FeeMapping.tsx': 1,
-  'raw-control-in-page:pages/costs/Fulfilment.tsx': 42,
-  'page-imports-page:pages/costs/Fulfilment.tsx': 1,
-  'raw-control-in-page:pages/costs/Products.tsx': 4,
-  'page-imports-page:pages/costs/Products.tsx': 1,
   'raw-control-in-page:pages/customers/Customers.tsx': 16,
-  'page-imports-page:pages/customers/Customers.tsx': 1,
   'raw-control-in-page:pages/exceptions/Exceptions.tsx': 27,
-  'page-imports-page:pages/exceptions/Exceptions.tsx': 1,
   'raw-control-in-page:pages/Help.tsx': 3,
   'raw-control-in-page:pages/inventory/Inventory.tsx': 38,
-  'page-imports-page:pages/inventory/Inventory.tsx': 1,
   'raw-control-in-page:pages/Login.tsx': 7,
   'raw-control-in-page:pages/MyAccess.tsx': 3,
   'raw-control-in-page:pages/profit/Chart.tsx': 1,
@@ -133,23 +125,49 @@ const ALLOWED: Record<string, number> = {
   'raw-control-in-page:pages/profit/Regions.tsx': 9,
   'raw-control-in-page:pages/profit/Trends.tsx': 7,
   'raw-control-in-page:pages/reports/Reports.tsx': 32,
-  'page-imports-page:pages/reports/Reports.tsx': 1,
-  'fetch-outside-http:pages/reports/Reports.tsx': 1,
   'raw-control-in-page:pages/settings/AccountTabs.tsx': 19,
   'raw-control-in-page:pages/settings/Diagnostics.tsx': 5,
-  'page-imports-page:pages/settings/Diagnostics.tsx': 1,
   'raw-control-in-page:pages/settings/ParallelRun.tsx': 31,
-  'page-imports-page:pages/settings/ParallelRun.tsx': 2,
   'raw-control-in-page:pages/ShopifyReporting.tsx': 8,
   'raw-control-in-page:pages/Summary.tsx': 4,
   'raw-control-in-page:pages/Targets.tsx': 12,
   'raw-control-in-page:pages/Users.tsx': 15,
+  // visual-class-in-page baseline (rule added 2026-12-16 with the costs migration)
+  'visual-class-in-page:pages/AccountSettings.tsx': 44,
+  'visual-class-in-page:pages/b2b/B2B.tsx': 87,
+  'visual-class-in-page:pages/b2b/Collections.tsx': 143,
+  'visual-class-in-page:pages/b2b/Invoices.tsx': 74,
+  'visual-class-in-page:pages/b2b/Masters.tsx': 104,
+  'visual-class-in-page:pages/Channels.tsx': 29,
+  'visual-class-in-page:pages/customers/Customers.tsx': 111,
+  'visual-class-in-page:pages/exceptions/Exceptions.tsx': 87,
+  'visual-class-in-page:pages/Help.tsx': 15,
+  'visual-class-in-page:pages/inventory/Inventory.tsx': 133,
+  'visual-class-in-page:pages/Login.tsx': 20,
+  'visual-class-in-page:pages/MyAccess.tsx': 10,
+  'visual-class-in-page:pages/profit/Chart.tsx': 20,
+  'visual-class-in-page:pages/profit/format.tsx': 1,
+  'visual-class-in-page:pages/profit/Mix.tsx': 69,
+  'visual-class-in-page:pages/profit/OrderItems.tsx': 26,
+  'visual-class-in-page:pages/profit/Overview.tsx': 57,
+  'visual-class-in-page:pages/profit/PnL.tsx': 24,
+  'visual-class-in-page:pages/profit/Regions.tsx': 45,
+  'visual-class-in-page:pages/profit/Trends.tsx': 33,
+  'visual-class-in-page:pages/reports/Reports.tsx': 109,
+  'visual-class-in-page:pages/settings/AccountTabs.tsx': 43,
+  'visual-class-in-page:pages/settings/Diagnostics.tsx': 32,
+  'visual-class-in-page:pages/settings/ParallelRun.tsx': 103,
+  'visual-class-in-page:pages/ShopifyReporting.tsx': 24,
+  'visual-class-in-page:pages/Stub.tsx': 2,
+  'visual-class-in-page:pages/Summary.tsx': 39,
+  'visual-class-in-page:pages/Targets.tsx': 38,
+  'visual-class-in-page:pages/Users.tsx': 41,
 };
 
 const srcDir = join(process.cwd(), 'src');
 const sources = walk(srcDir)
   .map(f => relative(srcDir, f).replaceAll('\\', '/'))
-  .filter(f => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !f.startsWith('test/'));
+  .filter(f => /\.tsx?$/.test(f) && !/\.(test|Tests)\.tsx?$/.test(f) && !f.startsWith('test/'));
 
 function actual(): Record<string, number> {
   const found: Record<string, number> = {};
@@ -168,6 +186,19 @@ describe('web architecture guard', () => {
 
   it('has no violation beyond the shrinking allow-list', () => {
     const found = actual();
+    // TIGHTEN_GUARD=1 npx vitest run src/test/guards: lowers caps to today's counts and drops
+    // zeros. It never raises a cap or adds an entry, so new violations still fail below.
+    if (process.env.TIGHTEN_GUARD === '1') {
+      const self = join(srcDir, 'test', 'guards', 'structure.test.ts');
+      const lines = Object.keys(ALLOWED)
+        .map(k => [k, Math.min(ALLOWED[k], found[k] ?? 0)] as const)
+        .filter(([, n]) => n > 0)
+        .map(([k, n]) => `  '${k}': ${n},`);
+      const text = readFileSync(self, 'utf8');
+      writeFileSync(self, text.replace(/(const ALLOWED: Record<string, number> = \{\r?\n)[\s\S]*?(\r?\n\};)/, `$1${lines.join('\n')}$2`));
+      for (const k of Object.keys(ALLOWED)) ALLOWED[k] = Math.min(ALLOWED[k], found[k] ?? 0);
+      for (const k of Object.keys(ALLOWED)) if (!ALLOWED[k]) delete ALLOWED[k];
+    }
     const keys = [...new Set([...Object.keys(found), ...Object.keys(ALLOWED)])].sort();
     const drift = keys
       .filter(k => (found[k] ?? 0) !== (ALLOWED[k] ?? 0))
@@ -185,9 +216,15 @@ describe('web architecture guard', () => {
     expect(violationsIn('pages/b2b/Invoices.tsx',
       "import { pct } from '../profit/format';\nimport x from './Parts/Row';\nexport const A = () => <><button /><table></table></>;"))
       .toEqual({ 'raw-control-in-page': 2, 'page-imports-page': 1 });
+    expect(violationsIn('pages/costs/X/X.Layout.tsx',
+      '<div className="flex flex-col gap-4 sm:grid-cols-2 max-w-3xl sr-only"><p className="panel text-muted">x</p></div>'))
+      .toEqual({ 'visual-class-in-page': 2 });
     expect(violationsIn('components/atoms/Button/Button.Component.tsx',
       "import { Card } from '../../organisms/Card';\nimport { get } from '@/services/http';\nconst c = 'bg-[#fff]';"))
       .toEqual({ 'layer-direction': 2, 'arbitrary-colour': 1 });
+    expect(violationsIn('components/atoms/Tag/Tag.Component.tsx',
+      "const a = 'uppercase tracking-widest font-black animate-pulse mt-[13px] bg-linear-to-r';\nconst b = '🚀 New';\nconst ok = 'text-sm font-medium tabular-nums gap-2';"))
+      .toEqual({ 'visual-slop': 7 });
     expect(violationsIn('App.tsx', "fetch('/x'); localStorage.getItem('k');"))
       .toEqual({ 'fetch-outside-http': 1, 'storage-outside-storage': 1 });
     expect(violationsIn('services/http/http.service.ts', "/* fetch( in a comment */ fetch('/x');")).toEqual({});

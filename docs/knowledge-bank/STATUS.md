@@ -301,14 +301,19 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 
 ## Next concrete task
 
-Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16): web phase 0 and API
-B0 are done on wp-03/architecture-guards (guards in report mode with shrinking allow-lists,
-web/docs rulebook, docs/architecture templates). Next: web phase 1 (Tailwind v4 without
-Preflight, @theme token mapping, utils/cx, /dev/components) and API B1 (workspace/api/deps.py
--> platform/http with a re-export shim; remove router-to-router imports), in parallel.
-Guard baselines: web 56 file entries (raw page controls, 23 cross-page imports, 2 fetch,
-4 storage); API sql-outside-repo 493 calls / 47 files, cross-context 68, api-imports 8,
-module-size 11 files.
+Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16), branch
+wp-03/architecture-phase-1. Done: guards + rulebooks (phase 0 / B0), Tailwind on tokens (phase 1),
+API B1 (shared HTTP deps in app/platform/http), and web phase 2 + first page group: atoms
+(Button, IconButton, Input, Select, Textarea, Checkbox, Badge, Money, Text), molecules (Field,
+Panel, Notice, StatCard), organism DataTable, templates (EmptyState, ErrorState); helpers moved
+to utils/format, hooks/useRunner, services/http (downloadFile); no cross-page imports left; the
+whole costs group (13 screens) lives in pages/costs/<Screen>/<Screen>.Layout.tsx with tests next
+to it. Guard rule visual-class-in-page (screens use layout classes only) added with a legacy
+baseline. Next: migrate the next groups (profit, b2b, settings/reports, inventory/customers/
+exceptions) the same way, plus ConfirmDelete molecule and useRunner onConflict; API B2 (split
+costing/api/routes.py). Follow-ups found: forms default currency to INR (hard-coded, pre-existing);
+refunds report shows Shopify order GIDs instead of order names (pre-existing). Owner decisions open:
+uppercase eyebrow labels, "Welcome back" headline, colour-coded period tiles.
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
 M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the

@@ -7,7 +7,8 @@ import { When } from '../../components/ui/When';
 import { AMOUNT_PATTERN, send } from '../../costsApi';
 import { profitPath, useApiGet, type MoneyValue } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
-import { MoneyText, percent } from '../profit/format';
+import { MoneyText } from '../../components/atoms/Money';
+import { percent } from '../../utils/format';
 
 /* Exceptions (WP-17) and Money Back (WP-16): alerts dashboard (SCR-076), alert routing
    (SCR-077), candidates (SCR-070 lost & damaged, SCR-071 refunds without return, SCR-072

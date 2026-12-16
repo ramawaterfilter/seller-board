@@ -6,7 +6,9 @@ import { EmptyState, ErrorState, StatusBadge } from '../../components/ui';
 import { formatMoney } from '../../components/ui/Money';
 import { profitPath, useApiGet, type MoneyValue } from '../../profitApi';
 import { PERIODS, useReportFilter } from '../../shell/filters';
-import { Flags, MoneyText, percent } from './format';
+import { Flags } from './format';
+import { MoneyText } from '../../components/atoms/Money';
+import { percent } from '../../utils/format';
 
 /* SCR-121 Channel & entity mix, consolidation and intercompany elimination (F-M07, REQ-112,
    REQ-181; CALC-101, CALC-100, CALC-110, CALC-026 / CALC-081). Every amount, share and the

@@ -13,7 +13,7 @@ from app.costing.api.routes import READ, WRITE, money, workspace_today
 from app.costing.service import costs, feed_fetch
 from app.errors import AppError
 from app.platform.audit import append_audit
-from app.workspace.api.deps import database, selected_workspace
+from app.platform.http.deps import database, selected_workspace
 from fastapi import APIRouter, Depends, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response

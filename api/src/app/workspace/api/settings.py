@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.errors import AppError
 from app.platform.audit import append_audit
-from app.workspace.api.deps import database, require_permission, selected_workspace
+from app.platform.http.deps import database, require_permission, selected_workspace
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import text

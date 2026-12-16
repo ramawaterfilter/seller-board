@@ -15,12 +15,11 @@ from sqlalchemy import text
 from app.costing.service.batches import create_po_batch
 from app.errors import AppError
 from app.inventory.domain import planner as calc
-from app.inventory.repo import read
 from app.inventory.service import planner as service
 from app.platform.audit import append_audit
-from app.profit.api.routes import Filters  # shared report filter parameters
+from app.platform.http.deps import database, require_permission, selected_workspace
+from app.platform.http.report_query import Filters
 from app.profit.service import report
-from app.workspace.api.deps import database, require_permission, selected_workspace
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 READ = require_permission("profit.read", product="*", market="*")
@@ -127,7 +126,7 @@ async def stock_history(
         rows = service.reconciliation(conn, workspace, whs, start, end)
         series = []
         if warehouse and variant and whs:
-            series = read.snapshots(conn, workspace, whs[0]["id"], variant, start, end)
+            series = service.snapshots(conn, workspace, whs[0]["id"], variant, start, end)
         return {
             "from": start,
             "to": end,
@@ -143,7 +142,7 @@ async def stock_history(
 async def warehouses(request: Request, workspace=Depends(selected_workspace), user=Depends(READ)):
     def build(conn):
         keys = ("id", "code", "name", "kind", "stores", "locations")
-        return {"items": [{k: w[k] for k in keys} for w in read.warehouses(conn, workspace)]}
+        return {"items": [{k: w[k] for k in keys} for w in service.warehouses(conn, workspace)]}
 
     return await _run(request, workspace, build)
 

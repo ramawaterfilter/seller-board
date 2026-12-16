@@ -6,8 +6,9 @@ import { EmptyState, ErrorState, StatusBadge } from '../components/ui';
 import { AMOUNT_PATTERN, send } from '../costsApi';
 import { useApiGet, type MoneyValue } from '../profitApi';
 import { useReportFilter, type ReportFilter } from '../shell/filters';
-import { MoneyText, percent, signedPercent } from './profit/format';
-import { useRunner } from './reports/Reports';
+import { MoneyText } from '../components/atoms/Money';
+import { percent, signedPercent } from '../utils/format';
+import { useRunner } from '../hooks/useRunner';
 
 /* SCR-131 Targets & budget vs actual (F-B15, REQ-082, CALC-107). Variance, variance % and status
    are server values; this screen sends targets as typed decimal strings and computes nothing. */

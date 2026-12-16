@@ -5,7 +5,9 @@ import { EmptyState, ErrorState } from '../../components/ui';
 import { profitPath, useApiGet, type TrendValue, type Trends as TrendsBody } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
-import { heatLevel, MoneyText, multiple, percent, signedPercent } from './format';
+import { heatLevel } from './format';
+import { MoneyText } from '../../components/atoms/Money';
+import { multiple, percent, signedPercent } from '../../utils/format';
 
 /* Product trends (SCR-015, REQ-014): one metric per product and month, the all-products row,
    a run-rate forecast for the current month (CALC-045, an estimate, never added to actuals)

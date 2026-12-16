@@ -5,8 +5,8 @@ import { ApiError, type Grant } from '../../api';
 import { EmptyState, ErrorState, Money, StatusBadge, When } from '../../components/ui';
 import { send } from '../../costsApi';
 import { useApiGet } from '../../profitApi';
-import { percent } from '../profit/format';
-import { useRunner } from '../reports/Reports';
+import { percent } from '../../utils/format';
+import { useRunner } from '../../hooks/useRunner';
 
 /* SCR-114 Diagnostics · Parallel run (F-B16, REQ-083, CALC-051). Compares the compat P&L with
    exports finance downloads by hand from the other tool; no vendor API is used. The API does every

@@ -5,7 +5,9 @@ import { EmptyState, ErrorState } from '../../components/ui';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { profitPath, useApiGet, type Pnl } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
-import { Flags, heatLevel, LINE_LABELS, MoneyText, percent, signedPercent, TOTAL_LINES } from './format';
+import { Flags, heatLevel, LINE_LABELS, TOTAL_LINES } from './format';
+import { MoneyText } from '../../components/atoms/Money';
+import { percent, signedPercent } from '../../utils/format';
 
 /* Profit & loss (SCR-013): Compat mode (signed lines summed in catalogue order) or the
    contribution view (CALC-013). Both give the same net profit by construction (GV-074). */

@@ -20,8 +20,8 @@ from app.b2b.service import (
     receivables,
     workflow,
 )
-from app.tax.api.routes import AMOUNT, _read, _write
-from app.workspace.api.deps import database, require_permission, selected_workspace
+from app.platform.http.deps import database, require_permission, selected_workspace
+from app.platform.http.records import AMOUNT, run_read, run_write
 from app.workspace.service.rbac import permitted
 
 router = APIRouter(prefix="/b2b", tags=["b2b"])
@@ -179,7 +179,7 @@ def _invoice(body: InvoiceBody) -> dict:
 
 @router.get("/lookups")
 async def lookups(request: Request, workspace=Depends(selected_workspace), user=Depends(READ)):
-    return await _read(
+    return await run_read(
         request, workspace, lambda c: masters.lookups(c, workspace) | {"user_id": user["id"]}
     )
 
@@ -190,7 +190,7 @@ async def list_customers(
 ):
     async with database(request).transaction(workspace) as session:
         unmasked = await permitted(session, user["id"], workspace, "tax.identifier.read", "*", "*")
-    return await _read(
+    return await run_read(
         request,
         workspace,
         lambda c: {"items": masters.list_customers(c, workspace, unmasked), "unmasked": unmasked},
@@ -202,7 +202,7 @@ async def create_customer(
     body: CustomerBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
 ):
     data = body.model_dump()
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -223,7 +223,7 @@ async def update_customer(
 ):
     data = body.model_dump(exclude_unset=True)
     data.pop("legal_entity_id", None)
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -239,7 +239,7 @@ async def create_territory(
     body: NamedBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
 ):
     data = body.model_dump()
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -255,7 +255,7 @@ async def create_salesperson(
     body: NamedBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
 ):
     data = body.model_dump() | {"display_name": body.name}
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -273,7 +273,7 @@ async def list_invoices(
     workspace=Depends(selected_workspace),
     user=Depends(READ),
 ):
-    return await _read(
+    return await run_read(
         request,
         workspace,
         lambda c: {
@@ -288,7 +288,7 @@ async def list_invoices(
 async def get_invoice(
     invoice_id: UUID, request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
 ):
-    return await _read(request, workspace, lambda c: invoices.detail(c, workspace, invoice_id))
+    return await run_read(request, workspace, lambda c: invoices.detail(c, workspace, invoice_id))
 
 
 @router.post("/invoices", status_code=201)
@@ -296,7 +296,7 @@ async def create_invoice(
     body: InvoiceBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
 ):
     data = _invoice(body)
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -315,7 +315,7 @@ async def update_invoice(
     user=Depends(WRITE),
 ):
     data = _invoice(body)
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -334,7 +334,7 @@ async def delete_invoice(
     workspace=Depends(selected_workspace),
     user=Depends(WRITE),
 ):
-    await _write(
+    await run_write(
         request,
         workspace,
         user,
@@ -353,7 +353,7 @@ async def approve(
     workspace=Depends(selected_workspace),
     user=Depends(APPROVE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -372,7 +372,7 @@ async def acknowledge(
     workspace=Depends(selected_workspace),
     user=Depends(WRITE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -391,7 +391,7 @@ async def reopen(
     workspace=Depends(selected_workspace),
     user=Depends(WRITE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -410,7 +410,7 @@ async def post(
     workspace=Depends(selected_workspace),
     user=Depends(APPROVE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -429,7 +429,7 @@ async def override(
     workspace=Depends(selected_workspace),
     user=Depends(APPROVE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -451,7 +451,7 @@ async def cancel(
     workspace=Depends(selected_workspace),
     user=Depends(APPROVE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -474,7 +474,7 @@ async def compliance_refs(
     user=Depends(APPROVE),
 ):
     refs = body.model_dump()
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -494,7 +494,7 @@ async def create_note(
 ):
     data = body.model_dump()
     data["lines"] = [ln.model_dump() for ln in body.lines]
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -513,7 +513,7 @@ async def approve_note(
     workspace=Depends(selected_workspace),
     user=Depends(APPROVE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -532,7 +532,7 @@ async def post_note(
     workspace=Depends(selected_workspace),
     user=Depends(APPROVE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -549,14 +549,14 @@ async def run_import(
 ):
     """validate_only writes nothing (not even audit); commit writes drafts only."""
     if body.mode == "validate_only":
-        return await _read(
+        return await run_read(
             request,
             workspace,
             lambda c: imports.run(
                 c, workspace, user["id"], body.file_name, body.content, body.mode
             ),
         )
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -571,7 +571,7 @@ async def run_import(
 async def import_history(
     request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
 ):
-    return await _read(
+    return await run_read(
         request,
         workspace,
         lambda c: {"items": imports.history(c, workspace), "template": imports.TEMPLATE},
@@ -627,7 +627,7 @@ async def receivables_view(
     workspace=Depends(selected_workspace),
     user=Depends(READ),
 ):
-    return await _read(
+    return await run_read(
         request,
         workspace,
         lambda c: receivables.aging(c, workspace, as_of)
@@ -641,7 +641,7 @@ async def record_receipt(
 ):
     data = body.model_dump()
     data["allocations"] = [a.model_dump() for a in body.allocations]
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -660,7 +660,7 @@ async def reverse_receipt(
     workspace=Depends(selected_workspace),
     user=Depends(APPROVE),
 ):
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -674,7 +674,7 @@ async def reverse_receipt(
 
 @router.get("/policy")
 async def get_policy(request: Request, workspace=Depends(selected_workspace), user=Depends(READ)):
-    return await _read(request, workspace, lambda c: {"items": receivables.policy(c, workspace)})
+    return await run_read(request, workspace, lambda c: {"items": receivables.policy(c, workspace)})
 
 
 @router.put("/policy/{entity_id}")
@@ -698,7 +698,7 @@ async def put_policy(
             422, "VALIDATION_ERROR", "Provision rates are fractions between 0 and 1."
         ) from exc
     data = body.model_dump() | {"ecl_matrix_json": json.dumps(body.ecl_matrix)}
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,
@@ -728,7 +728,7 @@ async def performance_view(
     start = start or date(today.year if today.month >= 4 else today.year - 1, 4, 1)
     if end < start:
         raise AppError(422, "VALIDATION_ERROR", "The end date is before the start date.")
-    return await _read(
+    return await run_read(
         request,
         workspace,
         lambda c: performance.performance(c, workspace, start, end, group)
@@ -741,7 +741,7 @@ async def add_rule(
     body: RuleBody, request: Request, workspace=Depends(selected_workspace), user=Depends(APPROVE)
 ):
     data = body.model_dump()
-    return await _write(
+    return await run_write(
         request,
         workspace,
         user,

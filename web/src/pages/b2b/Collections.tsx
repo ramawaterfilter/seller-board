@@ -3,8 +3,9 @@ import { Plus } from 'lucide-react';
 import { EmptyState, ErrorState, StatusBadge } from '../../components/ui';
 import { send } from '../../costsApi';
 import { useApiGet, type MoneyValue } from '../../profitApi';
-import { MoneyText, percent } from '../profit/format';
-import { useRunner } from '../reports/Reports';
+import { MoneyText } from '../../components/atoms/Money';
+import { percent } from '../../utils/format';
+import { useRunner } from '../../hooks/useRunner';
 import { AMOUNT, Preview, RecordOnly, inr, useLookups, type B2BProps } from './B2B';
 
 /* Collections (SCR-125; REQ-110, REQ-111) and sales performance (SCR-127; REQ-115). Receipts

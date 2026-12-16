@@ -8,7 +8,8 @@ import { AMOUNT_PATTERN, send } from '../../costsApi';
 import { profitPath, useApiGet, type MoneyValue } from '../../profitApi';
 import { useReportFilter } from '../../shell/filters';
 import { download, type XlsxCell } from '../../xlsx';
-import { MoneyText, percent } from '../profit/format';
+import { MoneyText } from '../../components/atoms/Money';
+import { percent } from '../../utils/format';
 
 /* Inventory (WP-15): planner (SCR-060), purchase orders (SCR-061), suppliers (SCR-062),
    inbound (SCR-063), stock history & reconciliation (SCR-064), product settings (SCR-137).

@@ -7,9 +7,10 @@ the consolidated row. Money: {"amount": "<4 dp>", "currency"} or null; shares 4 
 
 from typing import Annotated, Literal
 
-from app.profit.api.routes import Filters, _range, _run, money, ratio
+from app.platform.http.deps import current_user, selected_workspace
+from app.platform.http.report_query import Filters, money, ratio
+from app.profit.api.routes import _range, _run
 from app.profit.service import mix, report
-from app.workspace.api.deps import current_user, selected_workspace
 from fastapi import APIRouter, Depends, Request
 
 router = APIRouter(tags=["mix"])

@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends
 
 from app.errors import AppError
-from app.workspace.api.deps import current_user
+from app.platform.http.deps import current_user
 
 router = APIRouter(tags=["help"])
 REGISTER = Path(__file__).resolve().parents[4] / "engineering" / "scope_register.json"

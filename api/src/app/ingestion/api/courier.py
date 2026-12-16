@@ -14,7 +14,7 @@ from app.errors import AppError
 from app.ingestion.connectors.courier import parse as courier
 from app.ingestion.service import courier as service
 from app.platform.audit import append_audit
-from app.workspace.api.deps import database, require_permission, selected_workspace
+from app.platform.http.deps import database, require_permission, selected_workspace
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
