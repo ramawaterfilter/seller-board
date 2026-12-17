@@ -93,12 +93,6 @@ def test_invariant_allocation_conservation(amount, weights):
         assert sum(parts) == amount and len(parts) == len(weights)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: calcs.allocate gives the rounding remainder to the largest part, so with a "
-    "negative amount a zero-weight row gets -0.0001 (allocate(-1, [1, 1, 1, 0]) -> last part "
-    "-0.0001); remainder should go to the largest weight, as b2b.documents.allocate does",
-)
 @example(D("-1"), [D(1), D(1), D(1), D(0)])
 @given(
     money(min_value=-1000, max_value=1000),

@@ -195,12 +195,13 @@ def units_ratio(part: int, whole: int) -> Decimal | None:
 
 def allocate(amount: Decimal, weights: Sequence[Decimal], quantum: Decimal) -> list[Decimal]:
     """CALC-023: proportional split quantized to `quantum`; the rounding remainder goes to
-    the largest share so the parts always sum to the total (allocation conservation)."""
+    the largest weight (never a zero-weight row, also for negative amounts) so the parts
+    always sum to the total (allocation conservation)."""
     weight_sum = sum(weights, ZERO)
     if not weights or weight_sum <= 0:
         return []
     parts = [(amount * w / weight_sum).quantize(quantum, rounding=ROUND_HALF_EVEN) for w in weights]
-    largest = max(range(len(parts)), key=lambda i: parts[i])
+    largest = max(range(len(parts)), key=lambda i: weights[i])
     parts[largest] += amount - sum(parts, ZERO)
     return parts
 
