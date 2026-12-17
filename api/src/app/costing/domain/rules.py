@@ -7,7 +7,13 @@ from datetime import date
 from decimal import Decimal
 
 ZERO = Decimal(0)
-IDENTIFIERS = ("variant_gid", "asin", "sku", "ean")  # precedence: variant id / ASIN > SKU > barcode
+IDENTIFIERS = (
+    "variant_gid",
+    "asin",
+    "sku",
+    "ean",
+    "upc",
+)  # precedence: variant id / ASIN > SKU > barcode
 
 
 def landed_unit(

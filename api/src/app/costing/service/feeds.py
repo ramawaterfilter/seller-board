@@ -80,7 +80,7 @@ async def run_now(db, workspace, actor, trace_id, feed_id) -> dict:
         raise AppError(404, "NOT_FOUND", "Feed was not found.")
     if not feed["active"]:
         raise AppError(409, "FEED_PAUSED", "Resume the feed before running it.")
-    status, result = "ok", None
+    status, result, problems = "ok", None, []
     try:
         content = await asyncio.to_thread(feed_fetch.fetch, feed["url"])
         result = await records.write(
@@ -97,8 +97,17 @@ async def run_now(db, workspace, actor, trace_id, feed_id) -> dict:
         )
     except AppError as exc:
         status = exc.code
+        # IMPORT_HAS_ERRORS row errors (first 200; row, field, code, fixed message; no cells).
+        problems = (exc.details or {}).get("fields", [])
     async with db.transaction(workspace) as session:
-        await feeds.record_run(session, workspace, feed_id, status, (result or {}).get("batches"))
+        await feeds.record_run(
+            session, workspace, feed_id, status, (result or {}).get("batches"), problems
+        )
     if result is None:
-        raise AppError(422, status, "The feed could not be applied; see its last status.")
+        raise AppError(
+            422,
+            status,
+            "The feed could not be applied; see its last status.",
+            {"fields": problems},
+        )
     return result
