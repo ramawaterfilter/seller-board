@@ -8,8 +8,8 @@ from app.costing.repo import expenses
 from app.costing.service import records
 from app.errors import AppError
 from app.platform.audit import append_audit
-from app.workspace.domain.periods import next_key
-from app.workspace.service.periods import closed_months
+from app.workspace.domain.periods import first_day
+from app.workspace.service.periods import closed_months, require_open
 
 FREQUENCIES = ("one_time", "daily", "weekly", "monthly", "monthly_amortized")
 BASES = ("pct_of_sales", "per_order", "per_unit", "pct_ad_spend")
@@ -47,17 +47,19 @@ def check_expense(e: dict) -> None:
 
 
 async def _guard_closed(session, workspace, old: dict | None, new: dict | None) -> None:
-    """REQ-174: an expense write must not change a closed month's lines (422 PERIOD_CLOSED)."""
-    closed = await session.run_sync(lambda conn: closed_months(conn, workspace))
-    month = expense_changes_closed(old, new, closed)
-    if month:
-        suggested = next_key(closed[-1])
-        raise AppError(
-            422,
-            "PERIOD_CLOSED",
-            f"This change would alter closed period {month}; let it start in {suggested} or later.",
-            {"closed_period": month, "suggested_period": suggested},
-        )
+    """REQ-174: an expense write must not change a closed month's lines (422 PERIOD_CLOSED, month
+    and store in details). A store's expense checks that store's closed months; a
+    workspace-wide one (allocated across stores, CALC-023) checks every store's."""
+    stores = {e.get("store_id") for e in (old, new) if e is not None}
+    scope = None if None in stores else next(iter(stores)) if len(stores) == 1 else None
+
+    def run(conn):
+        month = expense_changes_closed(old, new, closed_months(conn, workspace, scope))
+        if month:
+            day = first_day(month)
+            require_open(conn, workspace, scope, day, day, "This expense change")
+
+    await session.run_sync(run)
 
 
 def _values(e: dict) -> dict:

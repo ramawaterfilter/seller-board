@@ -207,23 +207,40 @@ The owner chose the following, so the code now matches spec §7.4, §6.3, §5.3 
   - Retries happen only in worker mode; inline runs have no worker.
   - Not done: honouring `Retry-After` from the provider (the backoff step is used instead).
 
-## 2026-12-17 — period close and WP-31 build choices (conservative; owner to confirm)
+## 2026-12-17 — period close: owner decisions; WP-31 build choices
 
-Period close (REQ-174, CALC-024, GV-025) was built with these choices:
-- Periods are workspace-level calendar months. The cookbook's per-store x month grain is not
-  built.
-- Late orders, refunds and fees post live to the earliest open month with `ORIGINAL:<month>`
-  lineage (`ws.posted_day`). No `posted_period_key` column is stored.
-- A restated order in a closed month is held, not posted as a reverse-and-rebook delta. It
-  applies after reopen.
-- Cost batches and expenses that would change a closed month are refused with 422 `PERIOD_CLOSED`
-  and a suggested open month. They are not auto-posted with lineage. B2B posting is refused the
-  same way.
-- Only the latest closed month can be reopened (422 `LATER_PERIOD_CLOSED`). Its late postings
-  return to their own month on reopen.
-- These are detected by `close_hash` drift but not blocked: profiles, inclusion rules, fee
-  taxonomy, FX, ad spend restatements and courier matching. A sync that commits just after a
-  close lands in the closed month, and the drift check catches it.
+The owner decided period close (REQ-174, CALC-024, GV-025) as follows; the code follows it
+(migration `0031_period_close_store`):
+- **Per-store periods.** Each store's months close separately (`ws.period.store_id` set; the
+  store's timezone sets the month bounds and the "has ended" check). The Periods tab lists months
+  per store with a store filter; close, reopen and the drift check work per store, and only a
+  store's latest closed month can be reopened (422 `LATER_PERIOD_CLOSED`). A workspace-level row
+  (store_id NULL) from before 0031 stays readable and counts as closed for every store; new
+  closes are per store.
+- Late orders, refunds and fees post live to the store's earliest open month with
+  `ORIGINAL:<month>` lineage (`ws.posted_day(ws, store, day, recorded_at)`); no
+  `posted_period_key` column is stored. Reopening returns them to their own month.
+- **A restated order of a closed month posts the difference.** Its lines stay as closed (frozen
+  from then on); new minus counted per line (units, price, tax, promo, shipping; a remapped
+  variant is reversed and re-booked) is appended to `ledger.order_restatement` and read by the
+  book at the store's first open month, COGS at the order's own day. The closed month and its
+  close hash do not move; compat == CM still holds. Header-only changes (status, tags,
+  destination, payment method) of a frozen order are not posted; refunds and fees still arrive
+  as their own events.
+- **Late costs unchanged:** cost batches and expenses that would change a closed month are
+  refused with 422 `PERIOD_CLOSED` naming the month and store and a suggested month. An
+  all-store batch or a workspace-wide expense is refused when any store's month would change.
+  B2B posting checks the document's store (`b2b.invoice.store_id`).
+- **Settings that would alter a closed month are refused** (422 `PERIOD_CLOSED`, month and store
+  in `details`), by database triggers so every write path meets them: shipping / pick-pack and
+  return profiles and payment-fee rules (by their effective dates), order inclusion rules (when a
+  matched order posts in a closed month), fee taxonomy reclassification (when an event of the
+  code posts in a closed month), FX rates (`ws.currency_rate`, from the rate date on) and the
+  store's P&L settings (timezone, currency, tax basis, shipping policy, refund booking, refunded
+  COGS policy, pending returns). Edits that only touch open months go through.
+- Still detected only by `close_hash` drift (`CLOSED_PERIOD_DRIFT`): product unsellable-recovery
+  %, SKU remapping of existing lines, ad spend restatements, courier matching, and a sync that
+  commits just after a close.
 
 WP-31 choices (the first four were superseded the same day by the owner decisions below):
 - ~~One TDS certificate reference per receipt. Per customer x quarter needs CA input.~~

@@ -1,9 +1,11 @@
 """Period close rules (REQ-174, F-D09; CALC-024, GV-025; spec §4.3). Pure: no framework imports.
 
-A period is a workspace-level calendar month 'YYYY-MM'; each store's local days of that month
-belong to it. A fact recorded after its month was closed posts to the earliest later month that
-was still open when it was recorded, with lineage ORIGINAL:<month>. The SQL function
-ws.posted_day (migration 0029) mirrors posting(); test_periods checks they agree.
+A period is a store's calendar month 'YYYY-MM' in the store's timezone (owner decision
+2026-12-17; a workspace-level row from before migration 0031 counts for every store). A fact
+recorded after its store's month was closed posts to the store's earliest later month that was
+still open when it was recorded, with lineage ORIGINAL:<month>. The SQL function
+ws.posted_day(ws, store, day, recorded) (migration 0031) mirrors posting(); test_period_close
+checks they agree.
 """
 
 import hashlib
@@ -42,7 +44,8 @@ def bounds(key: str, tz: str) -> tuple[datetime, datetime]:
 
 
 def ended(key: str, timezones: list[str], now: datetime) -> bool:
-    """The month is over in every timezone that reports it (workspace and each store)."""
+    """The month is over in every timezone given (the store's; for a workspace-level row the
+    workspace's and every store's)."""
     return all(now.astimezone(ZoneInfo(tz)).date() > last_day(key) for tz in timezones)
 
 

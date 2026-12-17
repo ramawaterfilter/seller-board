@@ -1,7 +1,7 @@
 """Period close routes (WP-07; REQ-174; spec §6.2 GET/POST /periods, close, reopen). Members read;
 finance.period.close materializes and closes, finance.period.reopen reopens (CSRF, demo
 read-only and grants from require_permission; a missing grant is 404). Writes take the row
-revision in the body or If-Match."""
+revision in the body or If-Match. Months are per store (REQ-174, owner decision 2026-12-17)."""
 
 from uuid import UUID
 
@@ -18,6 +18,7 @@ REOPEN = require_permission("finance.period.reopen", product="*", market="*")
 class PeriodBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     period_key: str
+    store_id: UUID
 
 
 class RevisionBody(BaseModel):
@@ -26,8 +27,10 @@ class RevisionBody(BaseModel):
 
 
 @router.get("/periods")
-async def periods(request: Request, workspace=Depends(selected_workspace)):
-    return await service.list_periods(database(request), workspace)
+async def periods(
+    request: Request, store: UUID | None = None, workspace=Depends(selected_workspace)
+):
+    return await service.list_periods(database(request), workspace, store)
 
 
 @router.post("/periods", status_code=201)
@@ -35,7 +38,12 @@ async def create_period(
     body: PeriodBody, request: Request, workspace=Depends(selected_workspace), user=Depends(CLOSE)
 ):
     return await service.create(
-        database(request), workspace, user["id"], request.state.trace_id, body.period_key
+        database(request),
+        workspace,
+        user["id"],
+        request.state.trace_id,
+        body.period_key,
+        body.store_id,
     )
 
 

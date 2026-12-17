@@ -20,15 +20,16 @@ def _wire(value):
     return value
 
 
-def month_totals(conn, workspace, start: date, end: date) -> dict:
-    """Every active store's book total for [start, end] in its own currency (no reporting-currency
-    FX, so a new rate for another currency is not drift); 4 dp strings, flags sorted."""
+def month_totals(conn, workspace, start: date, end: date, store=None) -> dict:
+    """The store's (None: every active store's) book total for [start, end] in its own currency
+    (no reporting-currency FX, so a new rate for another currency is not drift); 4 dp strings,
+    flags sorted."""
     out = {}
-    for store in repo.active_stores(conn, workspace):
-        book = build_book(conn, workspace, [store], start, end, store["currency"])
-        out[str(store["id"])] = {k: _wire(v) for k, v in asdict(total(book.cells)).items()}
+    for row in repo.active_stores(conn, workspace, store):
+        book = build_book(conn, workspace, [row], start, end, row["currency"])
+        out[str(row["id"])] = {k: _wire(v) for k, v in asdict(total(book.cells)).items()}
     return out
 
 
-def late_postings(conn, workspace, since) -> list[dict]:
-    return [] if since is None else repo.late_postings(conn, workspace, since)
+def late_postings(conn, workspace, since, store=None) -> list[dict]:
+    return [] if since is None else repo.late_postings(conn, workspace, since, store)

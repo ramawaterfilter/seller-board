@@ -164,23 +164,37 @@ ERROR_CODES = frozenset(
 )
 
 
-# Raised by the cost.cost_batch_period_guard trigger (migration 0029, REQ-174): every write path
-# that changes COGS (manual, import, landed elements, bundles, purchase orders) meets it.
-PERIOD_GUARD = re.compile(r"PERIOD_CLOSED (\d{4}-\d{2}) (\d{4}-\d{2})")
+# Raised by ws.closed_month_guard (migrations 0029 / 0031, REQ-174): the cost-batch, profile,
+# payment-fee rule, inclusion rule, fee taxonomy, FX rate and store-setting triggers all meet it.
+PERIOD_GUARD = re.compile(r"PERIOD_CLOSED (\d{4}-\d{2}) (\d{4}-\d{2})(?: (\S+) ?([^\n]*))?")
 
 
-def period_closed(exc: Exception) -> "AppError | None":
-    """The 422 PERIOD_CLOSED for a cost-batch guard violation, else None."""
-    found = PERIOD_GUARD.search(str(getattr(exc, "orig", exc)))
-    if not found:
-        return None
-    closed, suggested = found.groups()
+def closed_period_error(
+    closed: str, suggested: str | None, store_id=None, store_name=None, what="The change"
+) -> "AppError":
+    """422 PERIOD_CLOSED naming the closed month, its store and the first month allowed."""
+    store = str(store_id) if store_id and store_id != "-" else None
+    where = f" of {store_name}" if store and store_name else ""
     return AppError(
         422,
         "PERIOD_CLOSED",
-        f"The cost change would alter closed period {closed}; date it {suggested} or later.",
-        {"closed_period": closed, "suggested_period": suggested},
+        f"{what} would alter closed period {closed}{where}; use {suggested} or later.",
+        {
+            "closed_period": closed,
+            "suggested_period": suggested,
+            "store_id": store,
+            "store_name": (store_name or None) if store else None,
+        },
     )
+
+
+def period_closed(exc: Exception) -> "AppError | None":
+    """The 422 PERIOD_CLOSED for a closed-month guard violation, else None."""
+    found = PERIOD_GUARD.search(str(getattr(exc, "orig", exc)))
+    if not found:
+        return None
+    closed, suggested, store_id, store_name = found.groups()
+    return closed_period_error(closed, suggested, store_id, store_name)
 
 
 class ErrorDetail(BaseModel):

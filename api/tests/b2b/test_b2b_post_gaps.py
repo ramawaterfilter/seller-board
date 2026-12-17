@@ -514,27 +514,35 @@ def test_concurrent_posts_on_one_internal_series_get_consecutive_numbers(env):
 @pytest.mark.req("REQ-174")
 @pytest.mark.req("REQ-107")
 def test_posting_into_a_closed_month_is_refused(env):
-    """Spec §7.4 posting step 1 / REQ-174: an approved document dated in a closed month is not
-    posted (422 PERIOD_CLOSED with the suggested open month); after reopen it posts."""
+    """Spec §7.4 posting step 1 / REQ-174: an approved document dated in a closed month of its
+    store is not posted (422 PERIOD_CLOSED with the month, store and suggested open month);
+    after reopen it posts."""
+    approved = approve(env, "invoices", draft(env, doc_date="2026-09-15"))
+    with env["engine"].begin() as c:
+        store, name = c.execute(
+            text("""SELECT s.id, s.name FROM b2b.invoice i JOIN ws.store s ON s.id = i.store_id
+                    WHERE i.id = :id"""),
+            {"id": approved["id"]},
+        ).one()
 
     def set_closed(closed: bool):
         with env["engine"].begin() as c:
             c.execute(
-                text("""INSERT INTO ws.period (workspace_id, grain, period_key, starts_at, ends_at)
-                        VALUES (:ws, 'month', '2026-09', '2026-08-31T18:30:00+00:00',
+                text("""INSERT INTO ws.period (workspace_id, store_id, grain, period_key, starts_at,
+                          ends_at)
+                        VALUES (:ws, :st, 'month', '2026-09', '2026-08-31T18:30:00+00:00',
                                 '2026-09-30T18:30:00+00:00')
                         ON CONFLICT ON CONSTRAINT ux_period_key DO NOTHING"""),
-                {"ws": env["workspace"]},
+                {"ws": env["workspace"], "st": store},
             )
             c.execute(
                 text("""UPDATE ws.period SET is_closed = :c,
                           closed_at = CASE WHEN :c THEN now() END,
                           close_hash = CASE WHEN :c THEN 'synthetic-hash' END
-                        WHERE workspace_id = :ws AND period_key = '2026-09'"""),
-                {"ws": env["workspace"], "c": closed},
+                        WHERE workspace_id = :ws AND store_id = :st AND period_key = '2026-09'"""),
+                {"ws": env["workspace"], "st": store, "c": closed},
             )
 
-    approved = approve(env, "invoices", draft(env, doc_date="2026-09-15"))
     set_closed(True)
     try:
         r = post(env, "invoices", approved)
@@ -542,6 +550,8 @@ def test_posting_into_a_closed_month_is_refused(env):
         assert r.json()["error"]["details"] == {
             "closed_period": "2026-09",
             "suggested_period": "2026-10",
+            "store_id": str(store),
+            "store_name": name,
         }
         assert detail(env, approved["id"])["status"] == "approved"  # nothing consumed
     finally:

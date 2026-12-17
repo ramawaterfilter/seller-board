@@ -14,9 +14,10 @@ from sqlalchemy import text
 
 LOCAL_DAY = "(({ts}) AT TIME ZONE s.timezone)::date"
 # REQ-174 / CALC-024 (GV-025): the day a fact posts on - its store-local day, unless that month
-# was closed before the fact was recorded; then the first day of the earliest later month still
-# open at that time (ws.posted_day, migration 0029). Effective dates (COGS) use the local day.
-POSTED = "ws.posted_day(s.workspace_id, {day}, {rec})"
+# of its store was closed before the fact was recorded; then the first day of the store's
+# earliest later month still open at that time (ws.posted_day, migration 0031). Effective dates
+# (COGS) use the local day.
+POSTED = "ws.posted_day(s.workspace_id, s.id, {day}, {rec})"
 ORDER_LOCAL = LOCAL_DAY.format(ts="h.order_ts")
 ORDER_DAY = POSTED.format(day=ORDER_LOCAL, rec="h.created_at")
 REFUND_LOCAL = (  # CALC-082 booking day: refund date or, by store setting, the order date
@@ -26,6 +27,9 @@ REFUND_LOCAL = (  # CALC-082 booking day: refund date or, by store setting, the 
 REFUND_DAY = POSTED.format(day=REFUND_LOCAL, rec="r.recorded_at")
 RETURN_DAY = POSTED.format(day=LOCAL_DAY.format(ts="r.posted_ts"), rec="r.recorded_at")
 FEE_DAY = POSTED.format(day=LOCAL_DAY.format(ts="f.posted_ts"), rec="f.recorded_at")
+# A restated order's posted difference (ledger.order_restatement d): the order's own day, moved
+# to the store's first open month when that month was closed before the restatement.
+RESTATED_DAY = POSTED.format(day=ORDER_LOCAL, rec="d.recorded_at")
 
 
 def _rule(h: str, extra: str = "") -> str:
@@ -179,7 +183,24 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
             LIMIT 1) cb ON true
           WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
-            AND NOT {EXCLUDED})
+            AND NOT {EXCLUDED}
+          UNION ALL  -- REQ-174: restatements of closed-month orders, as signed differences;
+                     -- they add no order (order_id NULL) and cost at the order's own day
+          SELECT h.store_id, {RESTATED_DAY}, d.variant_id, d.channel_sku, NULL::uuid,
+            {DETAIL[grain]}, d.currency, d.qty, d.item_price, d.promo_discount,
+            d.shipping_price, d.item_tax + d.shipping_tax, cb.unit_cost, cb.currency
+          FROM ledger.order_restatement d
+          JOIN ledger.order_header h ON h.id = d.order_id
+          JOIN ws.store s ON s.id = h.store_id
+          LEFT JOIN LATERAL (
+            SELECT b.unit_cost, b.currency FROM cost.cost_batch b
+            WHERE b.workspace_id = h.workspace_id AND b.variant_id = d.variant_id
+              AND (b.store_id IS NULL OR b.store_id = h.store_id) AND b.deleted_at IS NULL
+              AND b.receipt_date <= {local}
+            ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
+            LIMIT 1) cb ON true
+          WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores)
+            AND {RESTATED_DAY} BETWEEN :from AND :to AND NOT {EXCLUDED})
         SELECT store_id, day, variant_id, detail, currency, min(channel_sku) AS channel_sku,
                cogs_currency,
                count(DISTINCT order_id) AS orders, sum(qty) AS units, sum(item_price) AS gross,
