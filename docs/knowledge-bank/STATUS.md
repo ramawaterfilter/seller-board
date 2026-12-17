@@ -238,8 +238,13 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   finance.period.reopen; late orders / refunds / fees post to the earliest open month with
   ORIGINAL:<month> lineage (ws.posted_day, live); closed-month order restatements are held;
   cost batches (trigger) and expenses that would change a closed month answer 422 PERIOD_CLOSED;
-  drift via GET /periods/{id}/drift and alert CLOSED_PERIOD_DRIFT. Open: B2B posting, ad spend,
-  profiles / rules / taxonomy / FX edits are only drift-detected, not blocked.
+  drift via GET /periods/{id}/drift and alert CLOSED_PERIOD_DRIFT. B2B posting into a closed month
+  answers 422 PERIOD_CLOSED (added at merge). Open: ad spend, profiles / rules / taxonomy / FX
+  edits are only drift-detected, not blocked; owner decisions listed in DECISIONS.md 2026-12-17.
+- WP-31 (2026-12-17): B2B price lists (b2b.price_list / price_list_item, customer price_list_id,
+  invoice list price filled from the customer's tier; 0030_b2b_price_lists), TDS certificate per
+  receipt (EXPECTED until recorded; receivables tds expected / received), B2B map regions by
+  place of supply (tax.gst_region_key, v_posted_sales_fact.region_key).
 - WP-15 warehouses, location mapping and stock feeds (branch claude/relaxed-wozniak-a7f11a, on top
   of wp-03/architecture-phase-1; not pushed): migration 0025_stock_feeds (location_map revision +
   nullable warehouse = "not stock"; warehouse revision + stock_source shopify|feed|auto;
@@ -341,8 +346,8 @@ documented exceptions: demo seeders, ledger raw store -> ing, ledger -> ads.ad_s
 per-route lazy loading done (largest chunk 643 kB -> 293 kB); cost import uses match_master,
 EAN/UPC columns, feed row errors persisted (migration 0027_cogs_feed_errors); Today / MTD tiles
 pinned via report.today_in. Still open: owner decisions on sign-in copy, eyebrows, period tile
-colours; period close built (WP-07 REQ-174, 0029: ws.period, posted-day lineage, cost/expense
-guards, CLOSED_PERIOD_DRIFT; branch wp-03/next-period, not pushed); CON-05 now
+colours; period close built (WP-07 REQ-174, 0029: ws.period, posted-day lineage, cost/expense/B2B
+guards, CLOSED_PERIOD_DRIFT); B2B price lists, TDS certificates, regions by state (0030); CON-05 now
 fetches Order.name (ledger.order_header.order_name, migration 0028; refunds, Order items, courier
 matching) and ProductVariant.barcode (-> cost.sku_map ean / upc); the next Shopify API bump must
 switch barcode -> barcodes { type value } (deprecated in newer versions; see the contract).

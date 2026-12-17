@@ -1507,3 +1507,14 @@ directly.
   Cost batches and expenses that would change a closed month answer 422 `PERIOD_CLOSED`.
 - Web: Periods tab on SCR-101 Account settings. GV-025 replayed in `test_vectors.py`.
 - Fixed on the way: PATCH /expenses without `amount` nulled the amount (500).
+
+## 2026-12-17 — merge: period close + WP-31 leftovers
+
+- Two parallel agents in their own worktrees and databases; their work was cherry-picked here.
+- The B2B migration was renumbered `0029_b2b_price_lists` -> `0030_b2b_price_lists`
+  (down_revision `0029_period_close`), so the chain is 0028 -> 0029 -> 0030.
+- Added at merge: B2B invoice and credit-note posting checks that the document month is open
+  (422 `PERIOD_CLOSED` with the suggested month; spec §7.4 step 1), with a test in
+  `test_b2b_post_gaps.py`.
+- Conservative build choices that need owner confirmation are recorded in DECISIONS.md
+  2026-12-17.
