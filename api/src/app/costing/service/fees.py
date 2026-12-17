@@ -3,6 +3,7 @@ unknown codes stay `unclassified` (and in totals) until a person classifies them
 
 from app.costing.repo import fees, stores
 from app.errors import AppError
+from app.ledger.service import records as ledger_records
 from app.platform.audit import append_audit
 
 PNL_LINES = (
@@ -35,7 +36,9 @@ async def classify(db, workspace, actor, trace_id, taxonomy_id, revision: int, p
             raise AppError(
                 409, "REVISION_CONFLICT", "Fee code changed. Refresh before trying again."
             )
-        updated = await fees.classify(session, workspace, taxonomy_id, pnl_line, actor)
+        updated = await ledger_records.classify_fee(
+            session, workspace, taxonomy_id, pnl_line, actor
+        )
         await append_audit(
             session,
             workspace_id=workspace,

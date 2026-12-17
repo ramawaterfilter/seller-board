@@ -16,7 +16,8 @@ Schema `ledger`. Every business table carries `workspace_id`.
 |---|---|---|---|
 | `ledger.order_header`, `ledger.order_line` | orders and their lines | `repo/orders.py` | restated under a new revision |
 | `ledger.refund_event`, `ledger.fee_event` | refunds and fees | `repo/events.py` | append-only |
-| `ledger.fee_taxonomy` | fee code -> P&L line; unknown codes 'unclassified' | `repo/events.py` (classified in `costing`) | revisioned |
+| `ledger.fee_taxonomy` | fee code -> P&L line; unknown codes 'unclassified' | `repo/events.py` (classified by `costing` via `service/records.py`) | revisioned |
+| `ledger.fulfilment_tracking` | AWB -> order links learnt from courier files | `repo/orders.py` (called by `ingestion` via `service/records.py`) | insert-only |
 | `ledger.revision` | lineage of every ledger write | `repo/revisions.py` | append-only |
 
 Also written here: `ing.raw_receipt` / `ing.raw_payload` (`repo/raw.py`), `ads.ad_spend_day`
@@ -29,7 +30,7 @@ Migrations: `api/alembic/versions/0007_ledger_core.py`, `0009_fee_taxonomy_revis
 |---|---|---|
 | `domain/` | `facts.py` | fact types, canonical body, validation; pure |
 | `repo/` | `raw.py`, `revisions.py`, `orders.py`, `events.py`, `demo.py` | all SQL for this context |
-| `service/` | `writer.py` (`ingest`, `write_order`, `write_refund`), `demo_seed.py` (`seed_demo`) | sync functions; callers own the transaction |
+| `service/` | `writer.py` (`ingest`, `write_order`, `write_refund`), `demo_seed.py` (`seed_demo`), `records.py` (`classify_fee`, `remember_awb`) | callers own the transaction |
 
 No HTTP endpoints.
 

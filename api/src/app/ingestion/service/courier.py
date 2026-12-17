@@ -15,6 +15,7 @@ from decimal import Decimal
 from app.errors import AppError
 from app.ingestion.connectors.courier import parse as courier
 from app.ingestion.repo import courier as repo
+from app.ledger.service import records as ledger_records
 from app.platform.audit import append_audit
 
 
@@ -126,7 +127,7 @@ async def candidates(session, workspace, store_id, awb, ref) -> tuple[set, set]:
 
 async def remember_awb(session, workspace, store_id, order_id, awb, provider) -> None:
     if awb:
-        await repo.remember_awb(session, workspace, store_id, order_id, awb, provider)
+        await ledger_records.remember_awb(session, workspace, store_id, order_id, awb, provider)
 
 
 async def match_store(session, workspace, store_id) -> None:

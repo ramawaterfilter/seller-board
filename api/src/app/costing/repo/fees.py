@@ -36,20 +36,3 @@ async def lock(session, workspace, taxonomy_id):
         .mappings()
         .one_or_none()
     )
-
-
-async def classify(session, workspace, taxonomy_id, pnl_line: str, actor):
-    return (
-        (
-            await session.execute(
-                text("""
-            UPDATE ledger.fee_taxonomy SET pnl_line = :line, classified_at = now(),
-              classified_by = :user, revision = revision + 1
-            WHERE id = :id AND workspace_id = :ws
-            RETURNING id, channel, fee_code, pnl_line, revision, classified_at"""),
-                {"line": pnl_line, "user": actor, "id": taxonomy_id, "ws": workspace},
-            )
-        )
-        .mappings()
-        .one()
-    )

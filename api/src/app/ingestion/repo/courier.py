@@ -156,23 +156,6 @@ async def orders_by_ref(session, workspace, store_id, ref) -> set:
     )
 
 
-async def remember_awb(session, workspace, store_id, order_id, awb, provider) -> None:
-    await session.execute(
-        text("""
-            INSERT INTO ledger.fulfilment_tracking (workspace_id, store_id, order_id, awb,
-              provider_code, source)
-            VALUES (:ws, :store, :order, :awb, :provider, 'courier_file')
-            ON CONFLICT (store_id, awb, order_id) DO NOTHING"""),
-        {
-            "ws": workspace,
-            "store": store_id,
-            "order": order_id,
-            "awb": awb,
-            "provider": provider,
-        },
-    )
-
-
 async def open_charges(session, workspace, store_id):
     return (
         (

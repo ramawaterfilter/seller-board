@@ -1,4 +1,5 @@
-"""cost.product / cost.product_variant reads (SCR-020 COGS coverage)."""
+"""cost.product / cost.product_variant reads (SCR-020 COGS coverage) and the catalogue rows the
+Shopify normaliser creates (cost.product, cost.product_variant, cost.sku_map)."""
 
 from sqlalchemy import text
 
@@ -70,3 +71,38 @@ def hidden_variant_ids(conn, workspace) -> set:
             {"ws": workspace},
         ).scalars()
     )
+
+
+# ---- catalogue rows the Shopify normaliser creates (sync, over its run_sync connection) -----
+def upsert_product(conn, workspace, key, title):
+    return conn.execute(
+        text("""INSERT INTO cost.product (workspace_id, internal_sku, title)
+                VALUES (:ws, :k, :t)
+                ON CONFLICT (workspace_id, internal_sku)
+                DO UPDATE SET updated_at = cost.product.updated_at
+                RETURNING id"""),
+        {"ws": workspace, "k": key, "t": title},
+    ).scalar_one()
+
+
+def upsert_variant(conn, workspace, product_id, key):
+    return conn.execute(
+        text("""INSERT INTO cost.product_variant (workspace_id, product_id, variant_sku)
+                VALUES (:ws, :p, :k)
+                ON CONFLICT (product_id, variant_sku)
+                DO UPDATE SET updated_at = cost.product_variant.updated_at
+                RETURNING id"""),
+        {"ws": workspace, "p": product_id, "k": key},
+    ).scalar_one()
+
+
+def add_sku_map(conn, params: dict):
+    """-> id when added, None when the store already maps that SKU from that date."""
+    return conn.execute(
+        text("""INSERT INTO cost.sku_map (workspace_id, store_id, variant_id, channel_sku,
+                  shopify_variant_gid, matched_by)
+                VALUES (:ws, :s, :v, :k, :gid, :by)
+                ON CONFLICT (store_id, channel_sku, valid_from) DO NOTHING
+                RETURNING id"""),
+        params,
+    ).scalar_one_or_none()

@@ -1,5 +1,5 @@
-"""ledger.order_header / ledger.order_line writes and the cost.sku_map lookup they use
-(SKU_UNMAPPED is never guessed, spec §4.2)."""
+"""ledger.order_header / ledger.order_line writes, ledger.fulfilment_tracking AWB links and
+the cost.sku_map lookup they use (SKU_UNMAPPED is never guessed, spec §4.2)."""
 
 from sqlalchemy import text
 
@@ -83,3 +83,21 @@ def order_refs(conn, params: dict):
         WHERE h.workspace_id=:ws AND h.store_id=:store AND h.external_order_id=:ext"""),
         params,
     ).one_or_none()
+
+
+async def remember_awb(session, workspace, store_id, order_id, awb, provider) -> None:
+    """ledger.fulfilment_tracking link learnt from a courier file (called by ingestion)."""
+    await session.execute(
+        text("""
+            INSERT INTO ledger.fulfilment_tracking (workspace_id, store_id, order_id, awb,
+              provider_code, source)
+            VALUES (:ws, :store, :order, :awb, :provider, 'courier_file')
+            ON CONFLICT (store_id, awb, order_id) DO NOTHING"""),
+        {
+            "ws": workspace,
+            "store": store_id,
+            "order": order_id,
+            "awb": awb,
+            "provider": provider,
+        },
+    )

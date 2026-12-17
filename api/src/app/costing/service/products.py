@@ -190,3 +190,17 @@ async def set_hidden(
 def hidden_variant_ids(conn, workspace) -> set:
     """For other contexts (reporting data quality): variants of hidden products."""
     return products.hidden_variant_ids(conn, workspace)
+
+
+# For the ingestion Shopify normaliser (sync, inside its run_sync connection and transaction).
+def upsert_product(conn, workspace, key, title):
+    return products.upsert_product(conn, workspace, key, title)
+
+
+def upsert_variant(conn, workspace, product_id, key):
+    return products.upsert_variant(conn, workspace, product_id, key)
+
+
+def add_sku_map(conn, params: dict):
+    """-> id when added, None when the store already maps that SKU from that date."""
+    return products.add_sku_map(conn, params)
