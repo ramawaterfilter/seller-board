@@ -4,8 +4,8 @@ from pathlib import Path
 
 from alembic import op
 
-revision = "0031_period_close_store"
-down_revision = "0030_b2b_price_lists"
+revision = "0032_period_close_store"
+down_revision = "0031_b2b_discount_tds"
 branch_labels = None
 depends_on = None
 

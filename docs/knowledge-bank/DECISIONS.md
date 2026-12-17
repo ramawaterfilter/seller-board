@@ -210,7 +210,7 @@ The owner chose the following, so the code now matches spec §7.4, §6.3, §5.3 
 ## 2026-12-17 — period close: owner decisions; WP-31 build choices
 
 The owner decided period close (REQ-174, CALC-024, GV-025) as follows; the code follows it
-(migration `0031_period_close_store`):
+(migration `0032_period_close_store`):
 - **Per-store periods.** Each store's months close separately (`ws.period.store_id` set; the
   store's timezone sets the month bounds and the "has ended" check). The Periods tab lists months
   per store with a store filter; close, reopen and the drift check work per store, and only a

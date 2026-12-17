@@ -39,6 +39,8 @@ from app.workspace.service.auth_secrets import AuthSecrets
 from app.workspace.service.totp import totp_code
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from hypothesis import given
+from hypothesis import strategies as st
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
@@ -876,13 +878,30 @@ def _scenario(seed: int):
     return closed, original, recorded
 
 
+_KEYS = [f"2026-{m:02d}" for m in range(1, 13)]
+_BASE = datetime(2026, 2, 1, tzinfo=UTC)
+
+
+@st.composite
+def _scenarios(draw):
+    closed = draw(
+        st.dictionaries(
+            st.sampled_from(_KEYS),
+            st.integers(0, 400).map(lambda d: _BASE + timedelta(days=d)),
+            max_size=9,
+        )
+    )
+    original = draw(st.sampled_from(_KEYS))
+    recorded = _BASE + timedelta(days=draw(st.integers(0, 420)), hours=draw(st.integers(0, 23)))
+    return closed, original, recorded
+
+
 @pytest.mark.req("REQ-174")
-@pytest.mark.parametrize("seed", range(40))
-def test_invariant_period_close_immutability(seed):
+@given(_scenarios())
+def test_invariant_period_close_immutability(scenario):
     """A fact never posts into a month that was closed when it was recorded, so a closed month's
-    totals cannot change; it posts to its own month or the earliest later open one (GV-025).
-    Hypothesis is not installed: seeded random scenarios instead."""
-    closed, original, recorded = _scenario(seed)
+    totals cannot change; it posts to its own month or the earliest later open one (GV-025)."""
+    closed, original, recorded = scenario
     posted, lineage = rules.posting(original, closed, recorded)
     assert not (posted in closed and closed[posted] < recorded)
     if lineage is None:
