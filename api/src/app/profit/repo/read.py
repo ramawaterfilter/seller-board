@@ -526,7 +526,8 @@ def order_headers(conn, workspace, order_ids: list) -> dict:
     rows = (
         conn.execute(
             text("""
-        SELECT h.id, h.external_order_id, h.order_ts, s.timezone, h.status, h.payment_method,
+        SELECT h.id, h.external_order_id, h.order_name, h.order_ts, s.timezone, h.status,
+               h.payment_method,
                h.sales_channel_detail, h.channel, h.store_id, h.ship_country, h.ship_region,
                h.tags, array_agg(DISTINCT l.variant_id) FILTER (WHERE l.variant_id IS NOT NULL)
                  AS variants,

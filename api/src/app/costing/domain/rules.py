@@ -84,3 +84,16 @@ def return_cost(
 def refund_period(order_day: date, refund_day: date, policy: str = "refund_date") -> str:
     """CALC-082 (GV-122): the month a refund is booked in."""
     return (order_day if policy == "order_date" else refund_day).strftime("%Y-%m")
+
+
+def barcode_keys(barcode: str | None) -> tuple[str | None, str | None]:
+    """A provider barcode (Shopify ProductVariant.barcode) -> (ean, upc) by GTIN length: 12 digits
+    is a UPC-A, 8 / 13 / 14 digits an EAN / GTIN; anything else (blank, letters) is not stored."""
+    value = (barcode or "").strip()
+    if not value.isdigit():
+        return None, None
+    if len(value) == 12:
+        return None, value
+    if len(value) in (8, 13, 14):
+        return value, None
+    return None, None

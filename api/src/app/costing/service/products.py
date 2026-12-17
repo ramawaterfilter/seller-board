@@ -5,6 +5,7 @@ ponytail: no closed-period guard yet (ws.period arrives with period close, CALC-
 
 from decimal import Decimal
 
+from app.costing.domain import rules
 from app.costing.repo import batches, products
 from app.costing.service import records
 from app.costing.service.costs import refresh_bundles_for
@@ -199,6 +200,13 @@ def upsert_product(conn, workspace, key, title):
 
 def upsert_variant(conn, workspace, product_id, key):
     return products.upsert_variant(conn, workspace, product_id, key)
+
+
+def fill_barcodes(conn, store_id, channel_sku: str, barcode: str | None) -> None:
+    """Shopify barcode -> sku_map EAN / UPC (CALC-087 identifiers); never overwrites a value."""
+    ean, upc = rules.barcode_keys(barcode)
+    if ean or upc:
+        products.fill_barcodes(conn, store_id, channel_sku, ean, upc)
 
 
 def add_sku_map(conn, params: dict):

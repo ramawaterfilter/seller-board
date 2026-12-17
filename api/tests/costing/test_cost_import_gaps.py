@@ -431,3 +431,22 @@ def test_feed_run_persists_and_returns_its_row_errors(env, monkeypatch):
     assert call(env, "POST", f"/cogs-feeds/{feed['id']}/run").json()["batches"] == 1
     cleared = listed()
     assert cleared["last_status"] == "ok" and cleared["last_errors"] == []
+
+
+@pytest.mark.req("REQ-026")
+@pytest.mark.parametrize(
+    ("barcode", "keys"),
+    [
+        ("0000000000017", ("0000000000017", None)),  # EAN-13
+        ("000000000024", (None, "000000000024")),  # UPC-A
+        ("12345670", ("12345670", None)),  # EAN-8
+        ("00012345600012", ("00012345600012", None)),  # GTIN-14
+        ("ABC-123", (None, None)),  # not a GTIN: not stored
+        ("", (None, None)),
+        (None, (None, None)),
+    ],
+)
+def test_shopify_barcode_maps_to_ean_or_upc_by_length(barcode, keys):
+    from app.costing.domain.rules import barcode_keys
+
+    assert barcode_keys(barcode) == keys

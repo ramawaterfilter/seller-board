@@ -334,11 +334,14 @@ documented exceptions: demo seeders, ledger raw store -> ing, ledger -> ads.ad_s
 per-route lazy loading done (largest chunk 643 kB -> 293 kB); cost import uses match_master,
 EAN/UPC columns, feed row errors persisted (migration 0027_cogs_feed_errors); Today / MTD tiles
 pinned via report.today_in. Still open: owner decisions on sign-in copy, eyebrows, period tile
-colours; cost import closed-period guard waits for period close (ws.period not built); Shopify
-order name (#1001) and variant barcode not fetched yet (need CON-05 contract entries).
+colours; cost import closed-period guard waits for period close (ws.period not built); CON-05 now
+fetches Order.name (ledger.order_header.order_name, migration 0028; refunds, Order items, courier
+matching) and ProductVariant.barcode (-> cost.sku_map ean / upc); the next Shopify API bump must
+switch barcode -> barcodes { type value } (deprecated in newer versions; see the contract).
 Products: Hide / Show hidden shipped (display filter; test orders leave totals via Order rules).
 Follow-ups: cost forms now default to the store / reporting currency (never a silent INR);
-refunds show '#<number>' from the order gid until the order name is fetched; '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save
+refunds and Order items show the Shopify order name (#1001; '#<number>' from the gid for
+orders synced before names were fetched); '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save
 (audited, not by the agent; owner to confirm).
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is

@@ -331,3 +331,31 @@ def test_actuals_without_profiles_are_partial_not_unknown(env):
     assert amount(line(body, "return_costs")) == Decimal("-70")
     assert "COURIER_PARTIAL" in body["metrics"]["flags"]
     assert not {"SHIPPING_COST_MISSING", "RETURN_COST_MISSING"} & set(body["metrics"]["flags"])
+
+
+@pytest.mark.req("REQ-183")
+def test_courier_reference_matches_the_shopify_order_name(env):
+    """Couriers print the order name (#1001), not the Shopify gid: a charge matches either
+    (CON-05 Order.name stored as ledger.order_header.order_name)."""
+    india = store(env, "IN")
+    order_id = orders(env, n=6)[-1][0]
+    with env["engine"].begin() as conn:
+        conn.execute(
+            text("""UPDATE ledger.order_header SET external_order_id = 'gid://shopify/Order/7001',
+                      order_name = '#7001' WHERE id = :id"""),
+            {"id": order_id},
+        )
+    r = upload(
+        env,
+        india["id"],
+        ["AWB-NAME-1,#7001,SYNTH-INV-NAME,2026-10-12,40,0,0,0,delivered,40,,\n"],
+        "by-name.csv",
+    )
+    assert r.status_code == 201, r.text
+    with env["engine"].connect() as conn:
+        matched = conn.execute(
+            text("""SELECT matched_order_id FROM ing.courier_charge
+                    WHERE workspace_id = :ws AND awb = 'AWBNAME1'"""),
+            {"ws": env["workspace"]},
+        ).scalar_one()
+    assert matched == order_id

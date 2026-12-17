@@ -211,7 +211,7 @@ def test_con05_cassette_replays_into_raw_and_ledger(env, replay, linked):
             {"c": s["cid"]},
         ).one()
         header = c.execute(
-            text("""SELECT external_order_id, order_total, currency, payment_method
+            text("""SELECT external_order_id, order_name, order_total, currency, payment_method
                     FROM ledger.order_header WHERE store_id=:s"""),
             {"s": s["store"]},
         ).all()
@@ -221,6 +221,20 @@ def test_con05_cassette_replays_into_raw_and_ledger(env, replay, linked):
                     WHERE h.store_id=:s ORDER BY l.channel_sku"""),
             {"s": s["store"]},
         ).all()
+        barcodes = c.execute(
+            text("""SELECT channel_sku, ean, upc FROM cost.sku_map
+                    WHERE store_id=:s ORDER BY channel_sku"""),
+            {"s": s["store"]},
+        ).all()
+        variant_raw = (
+            c.execute(
+                text("""SELECT body->>'barcode' FROM ing.raw_payload
+                    WHERE connector_id=:c AND object_type='variant' ORDER BY external_id"""),
+                {"c": s["cid"]},
+            )
+            .scalars()
+            .all()
+        )
         stock = c.execute(
             text("SELECT available, reserved FROM inv.stock_snapshot WHERE warehouse_id=:w"),
             {"w": s["wh"]},
@@ -237,6 +251,10 @@ def test_con05_cassette_replays_into_raw_and_ledger(env, replay, linked):
     # Raw-write allow-list: money as 4-dp strings, customer only as a salted hash.
     assert order["totalPriceSet"] == {"shopMoney": {"amount": "1300.0000", "currencyCode": "INR"}}
     assert "customer" not in order and len(order["customerHash"]) == 64
+    assert order["name"] == "#1001"  # Order.name is kept at raw-write (an order number, not PII)
+    assert variant_raw == ["0000000000017", "000000000024"]  # ProductVariant.barcode kept too
+    assert any(" name " in q and "RciOrders" in q for q in replay["queries"])
+    assert any("barcode" in q and "RciVariants" in q for q in replay["queries"])
     assert conn.config["shop_name"] == "SYNTH Contract Shop"
     assert conn.config["scopes"] == [
         "read_inventory",
@@ -249,7 +267,12 @@ def test_con05_cassette_replays_into_raw_and_ledger(env, replay, linked):
         assert conn.normalized_at is None and header == [] and stock == []
         return
     assert conn.normalized_at is not None
-    assert header == [("gid://shopify/Order/5501", Decimal("1300.0000"), "INR", "prepaid")]
+    assert header == [("gid://shopify/Order/5501", "#1001", Decimal("1300.0000"), "INR", "prepaid")]
+    # 13 digits -> EAN, 12 digits -> UPC (CALC-087 identifiers on the store's SKU map)
+    assert barcodes == [
+        ("SYNTH-CON05-A", "0000000000017", None),
+        ("SYNTH-CON05-B", None, "000000000024"),
+    ]
     assert lines == [
         ("SYNTH-CON05-A", 2, Decimal("1000.0000"), True),
         ("SYNTH-CON05-B", 1, Decimal("300.0000"), True),

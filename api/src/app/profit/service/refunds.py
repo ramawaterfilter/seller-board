@@ -18,12 +18,12 @@ ZERO = Decimal(0)
 GID = re.compile(r"gid://shopify/Order/(\d+)")
 
 
-def order_label(external_reference: str | None, external_order_id: str | None) -> str | None:
-    """Human order reference for display; the id stays in `order` for lineage. The stored order
-    name wins; else a Shopify gid shows as '#' + its numeric tail (the connector does not fetch the
-    `#1001` name yet); other ids (Amazon, B2B) are readable already."""
-    if external_reference:
-        return external_reference
+def order_label(order_name: str | None, external_order_id: str | None) -> str | None:
+    """Human order reference for display; the id stays in `order` for lineage. The order name
+    (Shopify Order.name, e.g. #1001, CON-05) wins; an order synced before names were fetched shows
+    '#' + its gid's numeric tail; other ids (Amazon, B2B) are readable already."""
+    if order_name:
+        return order_name
     match = GID.fullmatch(external_order_id or "")
     return f"#{match.group(1)}" if match else external_order_id
 
@@ -69,7 +69,7 @@ def refunds_report(conn, workspace, user, f: Filters) -> dict:
                 "day": r["day"],
                 "store": r["store"],
                 "order": r["external_order_id"],
-                "order_ref": order_label(r["external_reference"], r["external_order_id"]),
+                "order_ref": order_label(r["order_name"], r["external_order_id"]),
                 "order_day": r["order_day"],
                 "sku": r["sku"],
                 "qty": r["qty"],

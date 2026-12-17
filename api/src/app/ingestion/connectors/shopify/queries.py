@@ -15,7 +15,7 @@ status updatedAt } pageInfo { hasNextPage endCursor } } }
 
 VARIANTS = """
 query RciVariants($after: String) { productVariants(first: 100, after: $after) { nodes {
-id sku title updatedAt product { id } inventoryItem { id } } pageInfo { hasNextPage
+id sku barcode title updatedAt product { id } inventoryItem { id } } pageInfo { hasNextPage
 endCursor } } }
 """
 
@@ -33,7 +33,7 @@ hasNextPage endCursor } } } }
 
 ORDERS = """
 query RciOrders($after: String, $query: String!) { orders(first: 10, after: $after, query: $query,
-sortKey: UPDATED_AT) { nodes { id createdAt updatedAt processedAt cancelledAt displayFinancialStatus
+sortKey: UPDATED_AT) { nodes { id name createdAt updatedAt processedAt cancelledAt displayFinancialStatus
 displayFulfillmentStatus currencyCode presentmentCurrencyCode tags customer { id }
 totalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney { amount currencyCode } }
 totalTaxSet { shopMoney { amount currencyCode } } currentTotalDiscountsSet { shopMoney { amount currencyCode } }

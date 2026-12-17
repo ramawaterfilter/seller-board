@@ -69,6 +69,7 @@ def catalogue(conn, workspace, connector_id, store: StoreRef) -> dict:
             },
         )
         mapped += done is not None
+        catalogue_rows.fill_barcodes(conn, store.id, key, body.get("barcode"))
     return {"variants_created": created, "sku_maps_added": mapped}
 
 

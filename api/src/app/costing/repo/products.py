@@ -96,6 +96,19 @@ def upsert_variant(conn, workspace, product_id, key):
     ).scalar_one()
 
 
+def fill_barcodes(conn, store_id, channel_sku: str, ean: str | None, upc: str | None) -> None:
+    """Fill EAN / UPC on the store's live map of that SKU; a value already set (manual or earlier)
+    is never overwritten."""
+    conn.execute(
+        text("""UPDATE cost.sku_map
+                SET ean = coalesce(ean, CAST(:ean AS text)), upc = coalesce(upc, CAST(:upc AS text))
+                WHERE store_id = :s AND channel_sku = :k AND valid_to IS NULL
+                  AND ((ean IS NULL AND CAST(:ean AS text) IS NOT NULL)
+                       OR (upc IS NULL AND CAST(:upc AS text) IS NOT NULL))"""),
+        {"s": store_id, "k": channel_sku, "ean": ean, "upc": upc},
+    )
+
+
 def add_sku_map(conn, params: dict):
     """-> id when added, None when the store already maps that SKU from that date."""
     return conn.execute(

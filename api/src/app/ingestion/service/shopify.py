@@ -16,11 +16,12 @@ from app.workspace.service.rbac import permitted
 
 FIELDS = {
     "product": ("id", "title", "status", "updatedAt"),
-    "variant": ("id", "sku", "title", "updatedAt"),
+    "variant": ("id", "sku", "barcode", "title", "updatedAt"),
     "inventory_item": ("id", "sku", "tracked", "updatedAt"),
     "inventory_level": ("id",),
     "order": (
         "id",
+        "name",  # Shopify order name (#1001): an order number, not customer data
         "createdAt",
         "updatedAt",
         "processedAt",

@@ -139,6 +139,7 @@ def write_order(
         "discount_total": order.discount_total,
         "payment_method": order.payment_method,
         "sales_channel_detail": order.sales_channel_detail,
+        "order_name": order.order_name,
         "customer_id": order.customer_id,
         "ship_country": order.ship_country,
         "ship_region": order.ship_region,

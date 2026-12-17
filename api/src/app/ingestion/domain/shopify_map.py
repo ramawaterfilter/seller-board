@@ -118,6 +118,7 @@ def map_order(
         order_total=money(order.get("totalPriceSet") or order.get("currentTotalPriceSet")),
         payment_method=payment_method(order.get("transactions") or []),
         sales_channel_detail=None,
+        order_name=(order.get("name") or "")[:60] or None,
         customer_id=str(uuid5(CUSTOMER_NS, customer)) if customer else None,
         tags=tuple(t for t in order.get("tags") or [] if t),
     )

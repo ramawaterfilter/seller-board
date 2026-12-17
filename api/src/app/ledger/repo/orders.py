@@ -30,11 +30,13 @@ def insert_header(conn, params: dict) -> None:
     conn.execute(
         text("""
             INSERT INTO ledger.order_header(id,workspace_id,store_id,external_order_id,channel,
-              legal_entity_id,sales_channel_detail,payment_method,fulfillment_channel,status,
+              legal_entity_id,sales_channel_detail,order_name,payment_method,fulfillment_channel,
+              status,
               order_ts,currency,order_total,subtotal,tax_total,shipping_total,discount_total,
               customer_id,ship_country,ship_region,ship_region_source,raw_payload_id,revision_id,
               tags)
-            VALUES (:id,:ws,:store,:ext,:channel,:entity,:sales_channel_detail,:payment_method,
+            VALUES (:id,:ws,:store,:ext,:channel,:entity,:sales_channel_detail,:order_name,
+              :payment_method,
               'SHOPIFY',:status,:order_ts,:currency,:order_total,:subtotal,:tax_total,
               :shipping_total,:discount_total,:customer_id,:ship_country,:ship_region,
               :region_source,:raw,:rev,:tags)"""),
@@ -49,6 +51,7 @@ def update_header(conn, params: dict) -> None:
               order_total=:order_total, subtotal=:subtotal, tax_total=:tax_total,
               shipping_total=:shipping_total, discount_total=:discount_total,
               payment_method=:payment_method, sales_channel_detail=:sales_channel_detail,
+              order_name=:order_name,
               customer_id=:customer_id, ship_country=:ship_country, ship_region=:ship_region,
               ship_region_source=:region_source, raw_payload_id=:raw, revision_id=:rev,
               tags=:tags, updated_at=now()

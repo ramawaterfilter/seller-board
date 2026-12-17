@@ -1470,3 +1470,25 @@ directly.
 - Deferred, each with its reason:
   - closed-period guard: period close is not built;
   - Shopify order name and variant barcode: need CON-05 contract entries and a new cassette.
+
+## 2026-12-17 — CON-05 order name and variant barcode
+
+- Contract: `integration/connector_contracts.md` CON-05 now lists Order `name` and ProductVariant
+  `barcode`. Both were checked on Shopify's 2026-07 reference: `name` is `String!`; `barcode` is
+  `String` and not deprecated in 2026-07. A newer schema deprecates `barcode` for
+  `barcodes { type value }`; that switch is recorded as an upgrade note.
+- Sync:
+  - The queries request both fields, and raw-write keeps them (neither is customer data).
+  - `Order.order_name` goes through the ledger writer into `ledger.order_header.order_name`
+    (migration `0028_order_name`, additive).
+  - `external_reference` stays reserved for CALC-100.
+  - Barcode -> `cost.sku_map.ean` / `upc` by GTIN length, filled only where empty
+    (`costing.domain.rules.barcode_keys`, `costing.service.products.fill_barcodes`).
+- Use:
+  - The refunds report and Order items show the name, and Order items search matches it.
+  - Courier charges match `#1001` against the order name. Before this, a Shopify order could
+    never match by reference, because the stored id was a gid.
+- Tests:
+  - The CON-05 cassette carries `name` and `barcode`, and the contract test asserts raw, ledger
+    and SKU-map values and the query text.
+  - Also: barcode-length mapping; a courier match by name; refund labels prefer the name.
