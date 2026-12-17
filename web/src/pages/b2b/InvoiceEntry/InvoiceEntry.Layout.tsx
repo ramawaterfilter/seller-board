@@ -4,7 +4,7 @@ import { Plus, Save } from 'lucide-react';
 import { Button, Checkbox, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { EmptyState, ErrorState } from '../../../components/templates';
-import { send } from '../../../services/http';
+import { ApiError, send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';
 import type { CustomerOption, InvoiceEntryProps, LineDraft, Lookups, Quote } from './InvoiceEntry.Types';
@@ -43,8 +43,11 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
   const customers = useApiGet<{ items: CustomerOption[] }>(off ? null : '/b2b/customers', p.workspace, p.onSessionExpired);
   const { busy, error, run } = useRunner(p.onSessionExpired);
   const [h, setH] = useState({ customer_id: '', doc_date: '', place_of_supply: '', export_mode: '', invoice_discount: '0',
-    freight_charged: '0', freight_borne: '0', external_ref_type: '', external_ref: '', notes: '', currency: 'USD', fx_rate: '' });
+    freight_charged: '0', freight_borne: '0', external_ref_type: '', external_ref: '', notes: '', currency: 'USD', fx_rate: '',
+    discount_reason: '' });
   const [lines, setLines] = useState<LineDraft[]>([line()]);
+  // Asked for once the server says a line discount is above the price list's maximum.
+  const [needReason, setNeedReason] = useState(false);
   if (p.preview) return <Panel title="B2B"><EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to work with B2B documents" /></Panel>;
   if (!p.canWrite) return <div className="flex flex-col gap-4">
     <Notice tone="warning">Read only here: changes on this screen need the B2B maker role (b2b.write), outside demo workspaces</Notice>
@@ -60,12 +63,16 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
     e.preventDefault();
     void run(async () => {
       const made = await send<{ id: string }>('POST', '/b2b/invoices', p.workspace, p.csrf, {
+        discount_reason: h.discount_reason.trim() || null,
         customer_id: h.customer_id, doc_date: h.doc_date, place_of_supply: h.place_of_supply || null,
         export_mode: h.export_mode || null, ...(exporting ? { currency: h.currency, fx_rate: h.fx_rate } : {}),
         invoice_discount: h.invoice_discount || '0', freight_charged: h.freight_charged || '0',
         freight_borne: h.freight_borne || '0', external_ref_type: h.external_ref ? h.external_ref_type || 'customer_po' : null,
         external_ref: h.external_ref || null, notes: h.notes || null,
         lines: lines.map(l => ({ ...l, list_price: l.list_price || null, disc_pct: new Decimal(l.disc_pct || '0').div(100).toString() })),
+      }).catch((err: unknown) => {
+        if (err instanceof ApiError && err.code === 'DISCOUNT_REASON_REQUIRED') setNeedReason(true);
+        throw err;
       });
       p.onSaved(made.id);
     });
@@ -127,6 +134,9 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
           <Field label="Freight charged">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={h.freight_charged} onChange={amount('freight_charged')} />}</Field>
           <Field label="Freight borne (cost)">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={h.freight_borne} onChange={amount('freight_borne')} />}</Field>
           <Field label="Notes" className="sm:col-span-2">{c => <Input {...c} maxLength={500} value={h.notes} onChange={e => setH({ ...h, notes: e.target.value })} />}</Field>
+          {needReason && <Field label="Reason for discount above the list maximum" className="sm:col-span-2 lg:col-span-4"
+            hint="The checker sees this reason when approving the invoice">{c => <Input {...c} required minLength={3} maxLength={300}
+              value={h.discount_reason} onChange={e => setH({ ...h, discount_reason: e.target.value })} />}</Field>}
         </div>
         <div><Button type="submit" disabled={busy} icon={<Save size={16} aria-hidden="true" />}>Save draft</Button></div>
         <RecordOnly />

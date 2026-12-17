@@ -225,11 +225,11 @@ Period close (REQ-174, CALC-024, GV-025) was built with these choices:
   taxonomy, FX, ad spend restatements and courier matching. A sync that commits just after a
   close lands in the closed month, and the drift check catches it.
 
-WP-31 choices:
-- One TDS certificate reference per receipt. Per customer x quarter needs CA input.
-- `max_disc_pct` on price lists is stored but not enforced (no approval note).
-- Inclusive price lists are not used for filling prices.
-- There is no price-list CSV import.
+WP-31 choices (the first four were superseded the same day by the owner decisions below):
+- ~~One TDS certificate reference per receipt. Per customer x quarter needs CA input.~~
+- ~~`max_disc_pct` on price lists is stored but not enforced (no approval note).~~
+- ~~Inclusive price lists are not used for filling prices.~~
+- ~~There is no price-list CSV import.~~
 - Exports use region key `EXPORT`.
 - Map regions use ISO state codes (IN-TG / IN-OD / IN-CG). If Shopify ship-to regions are ever
   requested, their codes (possibly TS / OR / CT) need mapping to these keys, or one state shows
@@ -248,3 +248,36 @@ WP-31 choices:
   tile is named by its period text and forecast is also dashed.
 - Login and the workspace picker were already in `pages/auth/<Screen>/` with the atomic
   layers; the structure guard's allow-list was already empty, so it did not change.
+
+WP-31 owner decisions (2026-12-17), built in migration 0031 `b2b_discount_tds` (additive):
+- Discount above the list maximum needs a reason. When a line discount is above its price-list
+  tier's `max_disc_pct` (filled or typed list price alike), the draft is accepted only with one
+  typed reason per document (`discount_reason`, 3-300 characters); otherwise 422
+  `DISCOUNT_REASON_REQUIRED` with `details.lines`. The reason is stored on `b2b.invoice`, written
+  to the draft's audit row and shown to the checker on SCR-124 (list flag + detail notice). No
+  excess -> no reason kept; editing a draft re-checks. Maker != checker is unchanged. The invoice
+  CSV import has no reason column, so an imported line above the maximum fails at commit with
+  that code.
+- Price-list import (REQ-106): `POST /b2b/price-lists/import` for one selling entity, CSV only
+  (the B2B import is CSV only). Columns `list_code, list_name, sku, min_qty, price, currency,
+  valid_from`, optional `valid_to, max_disc_pct` (a fraction, like the API) and `tax_inclusive`
+  (true is refused). The owner's "list name" is split into a code (identifies the list) and a
+  name (needed only to create a new list; an existing list keeps its name). New lists start at
+  their earliest row and stay open-ended; rows for existing lists must start inside the list's
+  dates and use its currency. Commit replaces the live tier with the same list + SKU + min qty +
+  valid_from (soft-deleted, never removed), bumps the list revision, writes one audit row and is
+  idempotent per entity x file SHA-256 (`b2b.price_list_import`). Limits as the cost import: 1 MB,
+  5,000 rows, 200 errors returned. The entry is on SCR-126 ("What to import: Price lists").
+- TDS certificates per customer x quarter (F-M05): one certificate (number, date, amount in INR)
+  per customer x Indian FY quarter (Apr-Jun = Q1) in `b2b.tds_quarter_certificate`, recorded once
+  (409 `TDS_CERTIFICATE_SET_ONCE`; no correction path yet). It clears EXPECTED TDS on that
+  customer's live receipts dated in the quarter. Per quarter: TDS withheld (INR at the receipt
+  rate), certificate amount, difference (certificate - withheld) and status EXPECTED / RECEIVED /
+  MISMATCH; receipts in a MISMATCH quarter read MISMATCH. `POST /b2b/tds-certificates` replaces
+  the per-receipt endpoint. The 0030 per-receipt `b2b.tds_certificate` rows stay readable: such a
+  receipt still reads RECEIVED, and a quarter whose receipts all have one reads RECEIVED (their
+  meaning was not migrated: they carry no amount). Rates and thresholds stay settings
+  (UNVERIFIED until CA sign-off).
+- Prices stay ex-GST: `tax_inclusive=true` is refused with 400 `VALIDATION_ERROR`
+  (`details.fields.tax_inclusive`) on create / update and as row error `TAX_INCLUSIVE_REJECTED`
+  on import.

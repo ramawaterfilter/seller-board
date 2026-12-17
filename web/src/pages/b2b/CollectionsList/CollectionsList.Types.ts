@@ -18,12 +18,22 @@ export interface Receipt {
   id: string; receipt_date: string; mode: string; bank_ref: string | null; amount_received: string; currency: string;
   fx_rate: string; tds_withheld: string; bank_charges: string; reversal_of: string | null; reason: string | null; customer: string;
   reversed: boolean; allocated: string;
-  /** F-M05: EXPECTED until a Form 16A / 26AS reference is recorded; null without TDS or when reversed. */
-  tds_status: 'EXPECTED' | 'RECEIVED' | null; tds_form: string | null; certificate_ref: string | null; certificate_date: string | null;
+  /** F-M05: EXPECTED until the customer's certificate for the receipt's FY quarter is recorded (or, before
+      2026-12-17, a per-receipt Form 16A / 26AS reference); MISMATCH when that certificate's amount differs;
+      null without TDS or when reversed. */
+  tds_status: TdsStatus | null; tds_form: string | null; certificate_ref: string | null; certificate_date: string | null;
+  tds_fy: string; tds_quarter: number; quarter_certificate_no: string | null;
+}
+export type TdsStatus = 'EXPECTED' | 'RECEIVED' | 'MISMATCH';
+/** Customer x Indian FY quarter (Apr-Jun = Q1): TDS withheld in INR vs the certificate (4-dp strings). */
+export interface TdsQuarter {
+  customer_id: string; customer: string; customer_code: string; fy: string; quarter: number; tds_withheld: string;
+  receipts: number; certificate_no: string | null; certificate_date: string | null; certificate_amount: string | null;
+  difference: string | null; status: TdsStatus;
 }
 export interface Aging {
   as_of: string; invoices: Inv[]; customers: Cust[]; buckets: Record<Bucket, string>; outstanding: string; ecl: string;
-  udyam_unknown: boolean; receipts: Receipt[];
+  udyam_unknown: boolean; receipts: Receipt[]; tds_quarters: TdsQuarter[];
   /** TDS withheld on live receipts in INR, by certificate status. */
   tds: { expected: string; received: string };
 }

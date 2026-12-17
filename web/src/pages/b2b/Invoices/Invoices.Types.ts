@@ -10,6 +10,8 @@ export interface Row {
   taxable_total: string; cgst_total: string; sgst_total: string; igst_total: string; grand_total: string;
   dedup_status: string; external_ref: string | null; revision: number; source: string; customer: string;
   customer_code: string; maker: string | null; checker: string | null; maker_id: string | null; entity: string;
+  /** Typed by the maker when a line discount is above the price list's max_disc_pct (owner decision 2026-12-17). */
+  discount_reason?: string | null;
 }
 export interface Note {
   id: string; doc_no: string | null; doc_date: string; status: string; reason: string; grand_total: string; taxable_total: string;

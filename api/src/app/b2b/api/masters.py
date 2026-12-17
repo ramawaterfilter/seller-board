@@ -1,6 +1,7 @@
 """B2B masters API (WP-31 slice 31a; SCR-122, F-M01): form lookups, customers (GSTIN / PAN masked
 unless the caller holds tax.identifier.read), territories, salespeople and price lists (REQ-106:
-ex-GST list prices per product and minimum quantity; invoice entry fills an empty list price)."""
+ex-GST list prices per product and minimum quantity; invoice entry fills an empty list price;
+CSV import validate_only -> commit)."""
 
 from datetime import date
 from decimal import Decimal
@@ -16,9 +17,10 @@ from app.b2b.api.schemas import (
     CustomerPatch,
     NamedBody,
     PriceListBody,
+    PriceListImportBody,
     PriceListUpdate,
 )
-from app.b2b.service import masters
+from app.b2b.service import masters, price_imports
 from app.platform.http.deps import database, selected_workspace
 from app.platform.http.records import run_read, run_write
 from app.workspace.service.rbac import permitted
@@ -146,6 +148,54 @@ async def quote_price(
         lambda c: masters.quote_for(
             c, workspace, customer_id, variant_id, Decimal(qty), doc_date, currency
         ),
+    )
+
+
+@router.post("/price-lists/import")
+async def import_price_lists(
+    body: PriceListImportBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    """validate_only writes nothing (not even audit); commit puts lists / tiers, one audit row."""
+    data = body.model_dump()
+
+    def go(c):
+        return price_imports.run(
+            c,
+            workspace,
+            user["id"],
+            data["legal_entity_id"],
+            data["file_name"],
+            data["content"],
+            data["mode"],
+        )
+
+    if body.mode == "validate_only":
+        return await run_read(request, workspace, go)
+    return await run_write(
+        request,
+        workspace,
+        user,
+        go,
+        "b2b.price_list_imported",
+        "price_list_import",
+        after={"file_name": data["file_name"], "legal_entity_id": data["legal_entity_id"]},
+    )
+
+
+@router.get("/price-lists/import")
+async def price_import_history(
+    request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
+):
+    return await run_read(
+        request,
+        workspace,
+        lambda c: {
+            "items": price_imports.history(c, workspace),
+            "template": price_imports.TEMPLATE,
+        },
     )
 
 

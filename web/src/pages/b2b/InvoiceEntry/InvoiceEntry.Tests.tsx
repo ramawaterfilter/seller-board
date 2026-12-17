@@ -17,13 +17,18 @@ const EXPORT = {
   customers: { unmasked: true, items: [{ id: 'c1', legal_name: 'Institution 0003', customer_code: 'C-003', status: 'active', state_code: '27', place_of_supply_default: '27' }] },
 };
 let data = DOMESTIC;
+let needReason = false;  // the API answers 422 DISCOUNT_REASON_REQUIRED until a reason is sent
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const u = String(url);
-  if ((init?.method ?? 'GET') !== 'GET') return new Response(JSON.stringify({ id: 'new', revision: 1 }), { status: 201 });
+  if ((init?.method ?? 'GET') !== 'GET') {
+    if (needReason && !JSON.parse(String(init?.body)).discount_reason) return new Response(JSON.stringify({ error: { code: 'DISCOUNT_REASON_REQUIRED',
+      message: "A line discount is above the price list's maximum; enter the reason for it.", details: { lines: [1] }, trace_id: 't' } }), { status: 422 });
+    return new Response(JSON.stringify({ id: 'new', revision: 1 }), { status: 201 });
+  }
   const body = u.includes('/b2b/price-lists/quote') ? QUOTE : u.includes('/b2b/lookups') ? data.lookups : u.includes('/b2b/customers') ? data.customers : {};
   return new Response(JSON.stringify(body), { status: 200 });
 });
-beforeEach(() => { fetchMock.mockClear(); vi.stubGlobal('fetch', fetchMock); });
+beforeEach(() => { fetchMock.mockClear(); needReason = false; vi.stubGlobal('fetch', fetchMock); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const props = { workspace: 'ws-1', preview: false, onSessionExpired: () => undefined, csrf: 'c', canWrite: true, canApprove: true };
 const writes = () => fetchMock.mock.calls.filter(([, i]) => i?.method === 'POST').map(([u, i]) => [String(u), JSON.parse(String(i?.body ?? '{}'))]);
@@ -71,6 +76,31 @@ describe('REQ-107 invoice entry (SCR-123)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     await waitFor(() => expect(saved).toHaveBeenCalledWith('new'));
     expect(writes()[0][1].lines[0]).toMatchObject({ variant_id: 'v1', qty: '12', list_price: null });
+    await noViolations(container);
+  });
+
+  it('REQ-106 asks for a reason when a discount is above the list maximum, then saves with it', async () => {
+    needReason = true;
+    const saved = vi.fn();
+    const { container } = render(<InvoiceEntry {...props} onSaved={saved} />);
+    await screen.findByRole('option', { name: /Dealer 0002/ });
+    await screen.findByRole('option', { name: /SKU-GF-17L/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Customer' }), { target: { value: 'c2' } });
+    fireEvent.change(screen.getByLabelText('Invoice date'), { target: { value: '2026-10-05' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Product' }), { target: { value: 'v1' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'HSN' }), { target: { value: '842121' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Qty' }), { target: { value: '12' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Discount %' }), { target: { value: '20' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Warehouse' }), { target: { value: 'w1' } });
+    expect(screen.queryByRole('textbox', { name: /Reason for discount/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    const reason = await screen.findByRole('textbox', { name: /Reason for discount above the list maximum/ });
+    expect(screen.getByText(/enter the reason for it/)).toBeDefined();
+    expect(saved).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: 'SYNTH launch scheme' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('new'));
+    expect(writes().map(([, b]) => b.discount_reason)).toEqual([null, 'SYNTH launch scheme']);
     await noViolations(container);
   });
 

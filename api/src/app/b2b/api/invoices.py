@@ -22,6 +22,13 @@ def _invoice(body: InvoiceBody) -> dict:
     return data
 
 
+def _reason(data: dict) -> dict | None:
+    """The discount reason the maker typed goes into the audit row (the service stores it only
+    when a line discount is above the list maximum)."""
+    reason = (data.get("discount_reason") or "").strip()
+    return {"discount_reason": reason} if reason else None
+
+
 @router.get("/invoices")
 async def list_invoices(
     request: Request,
@@ -59,6 +66,7 @@ async def create_invoice(
         lambda c: invoices.create_draft(c, workspace, user["id"], data),
         "b2b.invoice_drafted",
         "b2b_invoice",
+        after=_reason(data),
     )
 
 
@@ -79,6 +87,7 @@ async def update_invoice(
         "b2b.invoice_draft_updated",
         "b2b_invoice",
         entity_id=invoice_id,
+        after=_reason(data),
     )
 
 

@@ -7,9 +7,14 @@ from sqlalchemy import text
 LIVE_RECEIPT = (
     "r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM b2b.receipt x WHERE x.reversal_of = r.id)"
 )
-# F-M05 / CALC-098: TDS withheld on a live receipt stays EXPECTED until its certificate is recorded.
+# F-M05 / CALC-098: TDS withheld on a live receipt stays EXPECTED until the customer's certificate
+# for the receipt's FY quarter is recorded (b2b.tds_quarter_certificate, owner decision
+# 2026-12-17) or, before that change, a per-receipt reference (b2b.tds_certificate, kept readable).
+# The service turns RECEIVED into MISMATCH when the quarter certificate differs from the TDS.
+QUARTER_CERT = """LEFT JOIN b2b.tds_quarter_certificate q ON q.customer_id = r.customer_id
+  AND q.fy = tax.india_fy(r.receipt_date) AND q.quarter = tax.india_fy_quarter(r.receipt_date)"""
 TDS_STATUS = f"""CASE WHEN r.tds_withheld = 0 OR NOT ({LIVE_RECEIPT}) THEN NULL
-  WHEN t.id IS NULL THEN 'EXPECTED' ELSE 'RECEIVED' END"""
+  WHEN t.id IS NULL AND q.id IS NULL THEN 'EXPECTED' ELSE 'RECEIVED' END"""
 SETTLED = f"""
   SELECT a.invoice_id, sum(a.allocated_amount) AS paid, sum(a.tds_allocated) AS tds,
          sum(a.bank_charges_allocated) AS charges, sum(a.fx_gain_loss) AS fx_gain
@@ -108,9 +113,12 @@ def list_receipts(conn, workspace) -> list[dict]:
                EXISTS (SELECT 1 FROM b2b.receipt x WHERE x.reversal_of = r.id) AS reversed,
                COALESCE((SELECT sum(a.allocated_amount + a.tds_allocated + a.bank_charges_allocated)
                          FROM b2b.receipt_allocation a WHERE a.receipt_id = r.id), 0) AS allocated,
-               {TDS_STATUS} AS tds_status, t.form AS tds_form, t.certificate_ref, t.certificate_date
+               {TDS_STATUS} AS tds_status, t.form AS tds_form, t.certificate_ref, t.certificate_date,
+               r.customer_id, tax.india_fy(r.receipt_date) AS tds_fy,
+               tax.india_fy_quarter(r.receipt_date) AS tds_quarter, q.certificate_no AS quarter_certificate_no
         FROM b2b.receipt r JOIN b2b.customer c ON c.id = r.customer_id
         LEFT JOIN b2b.tds_certificate t ON t.receipt_id = r.id
+        {QUARTER_CERT}
         WHERE r.workspace_id = :ws ORDER BY r.receipt_date DESC, r.created_at DESC LIMIT 300"""),
             {"ws": workspace},
         ).mappings()
@@ -158,9 +166,10 @@ def tds_totals(conn, workspace) -> dict:
     """TDS withheld on live receipts in INR at the receipt rate, by certificate status."""
     row = (
         conn.execute(
-            text(f"""SELECT COALESCE(sum(r.tds_withheld * r.fx_rate) FILTER (WHERE t.id IS NULL), 0) AS expected,
-                        COALESCE(sum(r.tds_withheld * r.fx_rate) FILTER (WHERE t.id IS NOT NULL), 0) AS received
+            text(f"""SELECT COALESCE(sum(r.tds_withheld * r.fx_rate) FILTER (WHERE t.id IS NULL AND q.id IS NULL), 0) AS expected,
+                        COALESCE(sum(r.tds_withheld * r.fx_rate) FILTER (WHERE t.id IS NOT NULL OR q.id IS NOT NULL), 0) AS received
                  FROM b2b.receipt r LEFT JOIN b2b.tds_certificate t ON t.receipt_id = r.id
+                 {QUARTER_CERT}
                  WHERE r.workspace_id = :ws AND r.tds_withheld > 0 AND {LIVE_RECEIPT}"""),
             {"ws": workspace},
         )
@@ -170,25 +179,48 @@ def tds_totals(conn, workspace) -> dict:
     return dict(row)
 
 
-def is_reversed(conn, receipt_id) -> bool:
-    return conn.execute(
-        text("SELECT EXISTS (SELECT 1 FROM b2b.receipt WHERE reversal_of = :id)"),
-        {"id": receipt_id},
-    ).scalar_one()
+def tds_quarters(conn, workspace) -> list[dict]:
+    """Per customer x FY quarter: TDS withheld on live receipts (INR at the receipt rate), whether
+    every such receipt has a per-receipt reference (pre-2026-12-17 rows), and the certificate."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            text(f"""
+            WITH w AS (
+              SELECT r.customer_id, tax.india_fy(r.receipt_date) AS fy, tax.india_fy_quarter(r.receipt_date) AS quarter,
+                     sum(r.tds_withheld * r.fx_rate) AS withheld, count(*) AS receipts, bool_and(t.id IS NOT NULL) AS legacy
+                FROM b2b.receipt r LEFT JOIN b2b.tds_certificate t ON t.receipt_id = r.id
+               WHERE r.workspace_id = :ws AND r.tds_withheld > 0 AND {LIVE_RECEIPT}
+               GROUP BY 1, 2, 3),
+            q AS (SELECT * FROM b2b.tds_quarter_certificate WHERE workspace_id = :ws)
+            SELECT c.id AS customer_id, c.legal_name AS customer, c.customer_code,
+                   COALESCE(w.fy, q.fy) AS fy, COALESCE(w.quarter, q.quarter) AS quarter,
+                   COALESCE(w.withheld, 0) AS tds_withheld, COALESCE(w.receipts, 0) AS receipts,
+                   COALESCE(w.legacy, false) AS legacy_cleared, q.id AS certificate_id, q.certificate_no,
+                   q.certificate_date, q.amount AS certificate_amount, q.currency AS certificate_currency
+              FROM w FULL JOIN q ON q.customer_id = w.customer_id AND q.fy = w.fy AND q.quarter = w.quarter
+              JOIN b2b.customer c ON c.id = COALESCE(w.customer_id, q.customer_id)
+             ORDER BY 4 DESC, 5 DESC, c.legal_name"""),
+            {"ws": workspace},
+        ).mappings()
+    ]
 
 
-def insert_certificate(conn, workspace, receipt_id, user_id, body: dict):
-    """The certificate row's id, or None when the receipt already has one (set once)."""
+def insert_quarter_certificate(conn, workspace, user_id, body: dict):
+    """The certificate row's id, or None when the customer's quarter already has one (set once)."""
     return conn.execute(
-        text("""INSERT INTO b2b.tds_certificate (workspace_id, receipt_id, form, certificate_ref, certificate_date,
-                recorded_by) VALUES (:ws, :r, :f, :ref, :d, :u)
-                ON CONFLICT (receipt_id) DO NOTHING RETURNING id"""),
+        text("""INSERT INTO b2b.tds_quarter_certificate (workspace_id, customer_id, fy, quarter, certificate_no,
+                certificate_date, amount, currency, recorded_by)
+                VALUES (:ws, :c, :fy, :q, :no, :d, :amt, 'INR', :u)
+                ON CONFLICT (customer_id, fy, quarter) DO NOTHING RETURNING id"""),
         {
             "ws": workspace,
-            "r": receipt_id,
-            "f": body["form"],
-            "ref": body["certificate_ref"],
+            "c": body["customer_id"],
+            "fy": body["fy"],
+            "q": body["quarter"],
+            "no": body["certificate_no"],
             "d": body["certificate_date"],
+            "amt": body["amount"],
             "u": user_id,
         },
     ).scalar_one_or_none()

@@ -172,3 +172,28 @@ def test_flags_unknown_aato_and_numbers():
     assert internal_doc_no("B2B/26-27/", 4, 7) == "B2B/26-27/0007"
     with pytest.raises(ValueError):
         internal_doc_no("B2B/2026-2027/", 5, 1)  # > 16 characters (Rule 46)
+
+
+@pytest.mark.req("REQ-110")
+def test_tds_quarter_and_certificate_status():
+    """F-M05 (owner decision 2026-12-17): Indian FY quarters (Apr-Jun = Q1) and the certificate
+    status per customer x quarter: EXPECTED without one, RECEIVED when it equals the TDS withheld,
+    MISMATCH (with the difference) otherwise; pre-change per-receipt references still clear."""
+    from app.b2b.domain.receivables import india_fy_quarter, tds_quarter_status
+
+    assert [india_fy_quarter(date(2026, m, 15)) for m in (4, 6, 7, 9, 10, 12)] == [
+        ("2026-27", 1),
+        ("2026-27", 1),
+        ("2026-27", 2),
+        ("2026-27", 2),
+        ("2026-27", 3),
+        ("2026-27", 3),
+    ]
+    assert india_fy_quarter(date(2027, 1, 1)) == ("2026-27", 4)
+    assert india_fy_quarter(date(2100, 3, 31)) == ("2099-00", 4)
+    d = Decimal
+    assert tds_quarter_status(d("20"), None, False) == ("EXPECTED", None)
+    assert tds_quarter_status(d("20"), None, True) == ("RECEIVED", None)
+    assert tds_quarter_status(d("20.0000"), d("20"), False) == ("RECEIVED", d(0))
+    assert tds_quarter_status(d("20"), d("19.5"), True) == ("MISMATCH", d("-0.5"))
+    assert tds_quarter_status(d(0), d("3"), False) == ("MISMATCH", d("3"))

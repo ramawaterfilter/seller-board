@@ -11,7 +11,8 @@ const row = (id: string, status: string, maker: string) => ({ id, doc_no: status
   supply_type: 'intra_state', place_of_supply: '33', taxable_total: '18000.0000', cgst_total: '1620.0000', sgst_total: '1620.0000',
   igst_total: '0.0000', grand_total: '21240.0000', dedup_status: 'clear', external_ref: null, revision: 2, source: 'manual',
   customer: 'Distributor 0001', customer_code: 'C-001', maker: 'SYNTH maker', checker: null, maker_id: maker, entity: 'India' });
-const INVOICES = { user_id: ME, items: [row('i1', 'draft', ME), row('i2', 'approved', 'u-other'), row('i3', 'posted', 'u-other'), row('i4', 'approved', ME)], credit_notes: [] };
+const INVOICES = { user_id: ME, items: [row('i1', 'draft', ME), row('i2', 'approved', 'u-other'), row('i3', 'posted', 'u-other'), row('i4', 'approved', ME),
+  { ...row('i5', 'draft', 'u-other'), customer_code: 'C-005', discount_reason: 'SYNTH festival scheme' }], credit_notes: [] };
 const detail = (id: string) => ({ ...INVOICES.items.find(i => i.id === id), legal_entity_id: 'e-in', fy: '2026-27', irn: null, ewb_no: null,
   rate_missing: false, freight_taxable: '0.0000', credit_notes: [], dedup_checks: [], lines: [{ id: `${id}-l1`, line_no: 1, sku: 'SKU-GF-17L', hsn: '842121',
     qty: '10.0000', list_price: '1000.0000', disc_pct: '0.100000', taxable: '8526.3200', gst_rate: '0.180000', cgst: '767.3700', sgst: '767.3700',
@@ -48,6 +49,16 @@ describe('REQ-107 / REQ-108 / REQ-180 invoices (SCR-124)', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: 'Draft · C-001' }))[2]);
     fireEvent.click(await screen.findByRole('button', { name: 'Post invoice' }));
     await waitFor(() => expect(writes().some(([u]) => u.includes('/b2b/invoices/i4/post'))).toBe(true));
+  });
+
+  it('REQ-106 shows the checker the maker\'s reason for a discount above the list maximum, next to Approve', async () => {
+    const { container } = render(<Invoices {...props} />);
+    expect(await screen.findByText('Discount above list maximum')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Draft · C-005' }));
+    expect(await screen.findByText(/Maker's reason: SYNTH festival scheme/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(writes().some(([u]) => u.includes('/b2b/invoices/i5/approve'))).toBe(true));
+    await noViolations(container);
   });
 
   it('drafts a credit note from a posted invoice', async () => {

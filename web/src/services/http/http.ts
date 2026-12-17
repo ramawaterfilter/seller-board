@@ -2,7 +2,8 @@
    timeout, the error envelope (ApiError with trace id), and writes with workspace + CSRF headers. */
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public traceId?: string) {
+  /** `code` is the stable error-envelope code (e.g. DISCOUNT_REASON_REQUIRED) when the API sent one. */
+  constructor(public status: number, message: string, public traceId?: string, public code?: string) {
     super(message);
   }
 }
@@ -26,7 +27,7 @@ export async function api<T>(path: string, options: RequestInit & { timeoutMs?: 
     const body = await response.json().catch(() => null);
     throw new ApiError(response.status,
       body?.error?.message ?? 'The request could not be completed. Please try again.',
-      body?.error?.trace_id);
+      body?.error?.trace_id, body?.error?.code);
   }
   return response.status === 204 ? undefined as T : response.json() as Promise<T>;
 }

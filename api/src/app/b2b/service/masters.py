@@ -158,8 +158,13 @@ def list_price_lists(conn, workspace) -> list[dict]:
     return repo.price_lists(conn, workspace)
 
 
+EX_GST = "B2B list prices are ex-GST; a tax-inclusive price list is not accepted."
+
+
 def _price_items(conn, workspace, body: dict) -> list[dict]:
     """Validated items with Decimal amounts; an item without dates takes the list's dates."""
+    if body.get("tax_inclusive"):  # owner decision 2026-12-17: prices stay ex-GST
+        raise AppError(400, "VALIDATION_ERROR", EX_GST, {"fields": {"tax_inclusive": EX_GST}})
     if body.get("valid_to") and body["valid_to"] < body["valid_from"]:
         raise AppError(400, "VALIDATION_ERROR", "The list ends before it starts.")
     variants = set(known_variants_and_warehouses(conn, workspace)[0] or [])

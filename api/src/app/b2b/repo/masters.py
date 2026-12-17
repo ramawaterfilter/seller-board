@@ -164,22 +164,7 @@ def replace_items(conn, workspace, price_list_id, currency: str, items: list[dic
         {"id": price_list_id, "ws": workspace},
     )
     for it in items:
-        conn.execute(
-            text("""INSERT INTO b2b.price_list_item (workspace_id, price_list_id, variant_id, min_qty, list_price,
-                    currency, max_disc_pct, valid_from, valid_to)
-               VALUES (:ws, :pl, :v, :q, :p, :cur, :md, :vf, :vt)"""),
-            {
-                "ws": workspace,
-                "pl": price_list_id,
-                "v": it["variant_id"],
-                "q": it["min_qty"],
-                "p": it["list_price"],
-                "cur": currency,
-                "md": it["max_disc_pct"],
-                "vf": it["valid_from"],
-                "vt": it["valid_to"],
-            },
-        )
+        insert_item(conn, workspace, price_list_id, currency, it)
 
 
 def quote(conn, workspace, price_list_id, variant_id, qty, day, currency: str):
@@ -207,3 +192,118 @@ def quote(conn, workspace, price_list_id, variant_id, qty, day, currency: str):
         .mappings()
         .first()
     )
+
+
+# ---- price-list import (REQ-106) --------------------------------------------------------------
+def entity_exists(conn, workspace, entity_id) -> bool:
+    return conn.execute(
+        text("SELECT EXISTS (SELECT 1 FROM ws.legal_entity WHERE id = :e AND workspace_id = :ws)"),
+        {"e": entity_id, "ws": workspace},
+    ).scalar_one()
+
+
+def lists_by_code(conn, workspace, entity_id) -> dict:
+    """code -> list row (deleted ones included: their codes cannot be reused)."""
+    return {
+        r["code"]: dict(r)
+        for r in conn.execute(
+            text("""SELECT id, code, currency, valid_from, valid_to, deleted_at FROM b2b.price_list
+                    WHERE workspace_id = :ws AND legal_entity_id = :e"""),
+            {"ws": workspace, "e": entity_id},
+        ).mappings()
+    }
+
+
+def live_tier_keys(conn, workspace, entity_id) -> set:
+    """(price_list_id, variant_id, min_qty, valid_from) of the entity's live tiers."""
+    return {
+        tuple(r)
+        for r in conn.execute(
+            text("""SELECT i.price_list_id, i.variant_id, i.min_qty, i.valid_from
+                    FROM b2b.price_list_item i JOIN b2b.price_list l ON l.id = i.price_list_id
+                    WHERE i.workspace_id = :ws AND l.legal_entity_id = :e AND i.deleted_at IS NULL"""),
+            {"ws": workspace, "e": entity_id},
+        ).all()
+    }
+
+
+def put_tier(conn, workspace, price_list_id, currency: str, item: dict) -> bool:
+    """Retire the live tier with the same product, minimum quantity and start date (soft delete),
+    insert the new one; True when one was replaced."""
+    replaced = conn.execute(
+        text("""UPDATE b2b.price_list_item SET deleted_at = now()
+                WHERE workspace_id = :ws AND price_list_id = :pl AND variant_id = :v AND min_qty = :q
+                  AND valid_from = :vf AND deleted_at IS NULL"""),
+        {
+            "ws": workspace,
+            "pl": price_list_id,
+            "v": item["variant_id"],
+            "q": item["min_qty"],
+            "vf": item["valid_from"],
+        },
+    ).rowcount
+    insert_item(conn, workspace, price_list_id, currency, item)
+    return bool(replaced)
+
+
+def insert_item(conn, workspace, price_list_id, currency: str, it: dict) -> None:
+    conn.execute(
+        text("""INSERT INTO b2b.price_list_item (workspace_id, price_list_id, variant_id, min_qty, list_price,
+                currency, max_disc_pct, valid_from, valid_to)
+           VALUES (:ws, :pl, :v, :q, :p, :cur, :md, :vf, :vt)"""),
+        {
+            "ws": workspace,
+            "pl": price_list_id,
+            "v": it["variant_id"],
+            "q": it["min_qty"],
+            "p": it["list_price"],
+            "cur": currency,
+            "md": it["max_disc_pct"],
+            "vf": it["valid_from"],
+            "vt": it["valid_to"],
+        },
+    )
+
+
+def touch_price_list(conn, workspace, price_list_id) -> None:
+    """An imported tier changes the list: bump its revision so a stale editor gets 409."""
+    conn.execute(
+        text("""UPDATE b2b.price_list SET updated_at = now(), revision = revision + 1
+                WHERE id = :id AND workspace_id = :ws"""),
+        {"id": price_list_id, "ws": workspace},
+    )
+
+
+def committed_price_import(conn, workspace, entity_id, sha: str):
+    return (
+        conn.execute(
+            text("""SELECT id, row_count, lists_created, tiers, replaced FROM b2b.price_list_import
+                    WHERE workspace_id = :ws AND legal_entity_id = :e AND file_sha256 = :sha"""),
+            {"ws": workspace, "e": entity_id, "sha": sha},
+        )
+        .mappings()
+        .first()
+    )
+
+
+def insert_price_import(conn, params: dict):
+    """params: ws, e, f, sha, rows, lists, tiers, replaced, u."""
+    return conn.execute(
+        text("""INSERT INTO b2b.price_list_import (workspace_id, legal_entity_id, file_name, file_sha256,
+                row_count, lists_created, tiers, replaced, created_by)
+                VALUES (:ws, :e, :f, :sha, :rows, :lists, :tiers, :replaced, :u) RETURNING id"""),
+        params,
+    ).scalar_one()
+
+
+def price_import_history(conn, workspace) -> list[dict]:
+    return [
+        dict(r)
+        for r in conn.execute(
+            text("""SELECT i.id, i.file_name, e.name AS entity, i.row_count, i.tiers AS documents,
+                       i.lists_created, i.replaced, i.created_at
+                FROM b2b.price_list_import i JOIN ws.legal_entity e ON e.id = i.legal_entity_id
+                WHERE i.workspace_id = :ws ORDER BY i.created_at DESC LIMIT 50"""),
+            {"ws": workspace},
+        ).mappings()
+    ]

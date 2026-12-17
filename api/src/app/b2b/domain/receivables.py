@@ -31,6 +31,25 @@ def tds_incremental(
     return rate * (max(ZERO, after - threshold) - max(ZERO, cum_before - threshold))
 
 
+def india_fy_quarter(day: date) -> tuple[str, int]:
+    """Indian financial year and quarter of a date: ("2026-27", 1) for April-June 2026."""
+    start = day.year if day.month >= 4 else day.year - 1
+    return f"{start}-{(start + 1) % 100:02d}", (day.month - 4) % 12 // 3 + 1
+
+
+def tds_quarter_status(
+    withheld: Decimal, certificate: Decimal | None, legacy_cleared: bool
+) -> tuple[str, Decimal | None]:
+    """F-M05 (owner decision 2026-12-17): one certificate per customer x quarter clears the TDS
+    withheld on that customer's receipts dated in the quarter. Returns (status, certificate minus
+    withheld). Without a quarter certificate the TDS stays EXPECTED unless every receipt carries
+    a per-receipt reference recorded before the change (legacy_cleared)."""
+    if certificate is None:
+        return ("RECEIVED" if legacy_cleared else "EXPECTED"), None
+    difference = certificate - withheld
+    return ("RECEIVED" if difference == 0 else "MISMATCH"), difference
+
+
 def dso(outstanding: Decimal, credit_sales: Decimal, window_days: int) -> Decimal | None:
     """Days sales outstanding over the measurement window; no credit sales -> None (1 dp)."""
     if credit_sales == 0:

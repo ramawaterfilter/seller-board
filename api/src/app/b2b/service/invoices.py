@@ -95,22 +95,45 @@ def _lines(conn, workspace, raw: list[dict]) -> list[dict]:
 
 def _fill_prices(conn, workspace, customer: dict, ctx: dict, doc_date, lines: list[dict]):
     """F-M01: a line without a list price takes the customer's price-list tier for its product
-    and quantity on the document date (explicit prices win). Returns the price list used."""
-    used = None
-    for ln in lines:
-        if ln.get("list_price") not in (None, ""):
-            continue
+    and quantity on the document date (explicit prices win). Returns the price list used and the
+    numbers (1-based) of lines whose discount is above that tier's max_disc_pct."""
+    used, over = None, []
+    for n, ln in enumerate(lines, start=1):
+        empty = ln.get("list_price") in (None, "")
         hit = masters.quote(
             conn, workspace, customer, ln["variant_id"], dec(ln["qty"]), doc_date, ctx["currency"]
         )
-        if hit is None:
+        if empty and hit is None:
             raise AppError(
                 422,
                 "LIST_PRICE_REQUIRED",
                 "No price-list price applies to a line on this date; enter the list price.",
             )
-        ln["list_price"], used = hit["list_price"], hit["price_list_id"]
-    return used
+        if empty:
+            ln["list_price"], used = hit["list_price"], hit["price_list_id"]
+        if (
+            hit is not None
+            and hit["max_disc_pct"] is not None
+            and dec(ln.get("disc_pct") or 0) > hit["max_disc_pct"]
+        ):
+            over.append(n)
+    return used, over
+
+
+def _discount_reason(body: dict, over: list[int]) -> str | None:
+    """Owner decision 2026-12-17: a discount above the list maximum is accepted only with a typed
+    reason (one per document); the checker sees it at approval. No excess -> no reason stored."""
+    if not over:
+        return None
+    reason = (body.get("discount_reason") or "").strip()
+    if len(reason) < 3:
+        raise AppError(
+            422,
+            "DISCOUNT_REASON_REQUIRED",
+            "A line discount is above the price list's maximum; enter the reason for it.",
+            {"lines": over},
+        )
+    return reason
 
 
 def _totals(conn, workspace, doc_date, lines: list[dict], body: dict, supply: str, required: bool):
@@ -142,7 +165,8 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
     customer = _customer(conn, workspace, body["customer_id"])
     ctx = _context(conn, workspace, customer, body)
     lines = _lines(conn, workspace, body["lines"])
-    price_list = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
+    price_list, over = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
+    reason = _discount_reason(body, over)
     rates, ins, totals = _totals(
         conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False
     )
@@ -167,6 +191,7 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
         "ter": customer["territory_id"],
         "notes": body.get("notes"),
         "pl": price_list,
+        "dr": reason,
         **ctx,
         **totals_params(totals),
     }
@@ -181,7 +206,7 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
                 409, "B2B_DUPLICATE_REF", f"Another live invoice already uses reference {ref}."
             ) from exc
         raise
-    return {"id": invoice_id, "revision": 1}
+    return {"id": invoice_id, "revision": 1, "discount_reason": reason}
 
 
 def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
@@ -191,7 +216,8 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
     customer = _customer(conn, workspace, body["customer_id"])
     ctx = _context(conn, workspace, customer, body)
     lines = _lines(conn, workspace, body["lines"])
-    price_list = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
+    price_list, over = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
+    reason = _discount_reason(body, over)
     rates, ins, totals = _totals(
         conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False
     )
@@ -219,6 +245,7 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
                     "ter": customer["territory_id"],
                     "notes": body.get("notes"),
                     "pl": price_list,
+                    "dr": reason,
                     **ctx,
                     **totals_params(totals),
                 },
@@ -229,7 +256,7 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
                 409, "B2B_DUPLICATE_REF", f"Another live invoice uses reference {ref}."
             ) from exc
         raise
-    return {"id": invoice_id, "revision": inv["revision"] + 1}
+    return {"id": invoice_id, "revision": inv["revision"] + 1, "discount_reason": reason}
 
 
 def delete_draft(conn, workspace, invoice_id, revision: int) -> None:
