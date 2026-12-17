@@ -58,6 +58,7 @@ it becomes a hook or util. Never import across page folders.
 | GET with abort / 401 handling | `hooks/useApiGet` |
 | writes with busy / error / 409 reload | `hooks/useRunner` |
 | report filter context | `hooks/useReportFilter`; pure filter parsing in `utils/reportFilter` |
+| stores / reporting currency; a money form's default currency (store, else reporting; never a fixed INR) | `hooks/useWorkspaceDirectory` (`DirectoryContext`, `useFormCurrency`) |
 | navigation, screen titles, route matching | `config/nav` |
 | ratios, P&L labels, regions, CSV / XLSX | `utils/format`, `utils/pnl`, `utils/geo`, `utils/xlsx` |
 

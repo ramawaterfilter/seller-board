@@ -18,7 +18,7 @@ const STATUS: Record<string, [string, BadgeTone]> = {
   closed: ['Closed', 'success'], cancelled: ['Cancelled', 'neutral'],
 };
 const status = (s: string): [string, BadgeTone] => STATUS[s] ?? [s, 'neutral'];
-const EMPTY = { supplier_id: '', warehouse_id: '', currency: 'INR', freight: '', expected_on: '', variant_id: '', qty: '', unit_price: '' };
+const EMPTY = { supplier_id: '', warehouse_id: '', currency: '', freight: '', expected_on: '', variant_id: '', qty: '', unit_price: '' };
 
 export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionExpired }: PurchaseOrdersProps) {
   const list = useApiGet<{ items: Po[] }>(preview || !workspace ? null : '/inventory/purchase-orders', workspace, onSessionExpired);
@@ -89,7 +89,7 @@ export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionEx
           <option value="">Choose…</option>{(products.data?.items ?? []).map(p => <option key={p.variant_id} value={p.variant_id}>{p.sku}</option>)}</Select>}</Field>
         <Field label="Quantity">{c => <Input {...c} required inputMode="numeric" pattern="^\d{1,7}$" value={draft.qty}
           onChange={e => set({ qty: e.target.value.trim() })} />}</Field>
-        <Field label={`Unit price (${draft.currency})`}>{c => <Input {...c} required inputMode="decimal" pattern={AMOUNT_PATTERN}
+        <Field label={draft.currency ? `Unit price (${draft.currency})` : 'Unit price'}>{c => <Input {...c} required inputMode="decimal" pattern={AMOUNT_PATTERN}
           value={draft.unit_price} onChange={e => set({ unit_price: e.target.value.trim() })} />}</Field>
         <Field label="Freight">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT_PATTERN} value={draft.freight}
           onChange={e => set({ freight: e.target.value.trim() })} />}</Field>

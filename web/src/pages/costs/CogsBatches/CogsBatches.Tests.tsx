@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CogsBatches } from '.';
+import { withDirectory } from '../../../test/withDirectory';
 
 const inr = (amount: string) => ({ amount, currency: 'INR' });
 const BATCHES = {
@@ -27,7 +28,8 @@ const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method && i
 
 describe('COGS batches (SCR-021)', () => {
   it('adds a batch with the amount as typed (string), CSRF and workspace headers', async () => {
-    render(<CogsBatches {...base} readOnly={false} variantId="v1" onOpenBatches={() => undefined} />);
+    render(<CogsBatches {...base} readOnly={false} variantId="v1" onOpenBatches={() => undefined} />,
+      { wrapper: withDirectory('INR') });
     await screen.findByText('2026-09-21');
     const form = screen.getByRole('form', { name: 'Add cost batch' });
     fireEvent.change(form.querySelector('input[type=date]')!, { target: { value: '2026-06-01' } });
@@ -55,6 +57,28 @@ describe('COGS batches (SCR-021)', () => {
     await waitFor(() => expect(writes()).toHaveLength(2));
     expect(writes()[1][0]).toBe('/api/v1/cost-batches/b1?revision=3');
     expect(writes()[1][1]?.method).toBe('DELETE');
+  });
+
+  it.each(['GBP', 'INR'])('defaults a new batch to the workspace reporting currency (%s), never a fixed INR', async cur => {
+    render(<CogsBatches {...base} readOnly={false} variantId="v1" onOpenBatches={() => undefined} />,
+      { wrapper: withDirectory(cur) });
+    await screen.findByText('2026-09-21');
+    expect(screen.getByLabelText<HTMLSelectElement>('Currency').value).toBe(cur);
+    const form = screen.getByRole('form', { name: 'Add cost batch' });
+    fireEvent.change(form.querySelector('input[type=date]')!, { target: { value: '2026-06-01' } });
+    fireEvent.change(screen.getByLabelText('Unit cost'), { target: { value: '5' } });
+    fireEvent.submit(form);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ currency: cur });
+  });
+
+  it('asks for a currency when none is known instead of assuming INR', async () => {
+    render(<CogsBatches {...base} readOnly={false} variantId="v1" onOpenBatches={() => undefined} />);
+    await screen.findByText('2026-09-21');
+    const select = screen.getByLabelText<HTMLSelectElement>('Currency');
+    expect(select.value).toBe('');
+    expect(select.required).toBe(true);
+    expect(select.options[0].textContent).toBe('Choose currency');
   });
 
   it('read-only hides every write control', async () => {

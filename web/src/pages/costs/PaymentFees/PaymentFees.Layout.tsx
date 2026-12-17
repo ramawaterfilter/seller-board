@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 import { AMOUNT_PATTERN } from '../../../services/costs';
 import { send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
+import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import { Button, Input, MoneyText, Select } from '../../../components/atoms';
 import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
@@ -14,7 +15,6 @@ import type { Fields, PaymentFeesProps, Rule, StoreOption } from './PaymentFees.
 
 /* SCR-135 payment-fee rules per gateway (CALC-022). Rules are effective-dated estimates; the actual
    gateway fee always replaces the estimate (CALC-105). Percentages go out as fractions. */
-const CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
 const METHOD_LABELS = { any: 'Any payment', prepaid: 'Prepaid', cod: 'Cash on delivery' };
 const PCT_PATTERN = '^(100(\\.0{1,4})?|\\d{1,2}(\\.\\d{1,4})?)$';
 const fraction = (pct: string) => new Decimal(pct || '0').dividedBy(100).toString();
@@ -26,9 +26,10 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
   const runner = useRunner(onSessionExpired, list.retry);
   const { run } = runner;
   const { busy, error } = runner;
-  const empty: Fields = { currency: 'INR', payment_method: 'any', mode: 'rule' };
+  const empty: Fields = { payment_method: 'any', mode: 'rule' };
   const [f, setF] = useState<Fields>(empty);
   const set = (p: Fields) => setF({ ...f, ...p });
+  const currency = useFormCurrency(f.currency ?? '', f.store_id);
   const storeName = (id: string | null) => (id ? stores.data?.stores.find(s => s.id === id)?.name ?? 'One store' : 'All stores');
 
   if (preview) return <Panel title="Payment-fee rules"><EmptyState title="Preview shows the layout only"
@@ -38,7 +39,7 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
     event.preventDefault();
     const body = { name: f.name, store_id: f.store_id || null, payment_method: f.payment_method, mode: f.mode,
       platform_pct: fraction(f.platform_pct), gateway_pct: fraction(f.gateway_pct), fixed_fee: f.fixed_fee || '0',
-      currency: f.currency, starts_on: f.starts_on, ends_on: f.ends_on || null };
+      currency: currency.value, starts_on: f.starts_on, ends_on: f.ends_on || null };
     void run(() => send('POST', '/payment-fee-rules', workspace, csrf, body)).then(ok => { if (ok) setF(empty); });
   }
   const pctField = (key: string, label: string) => <Field label={label}>{p => <Input {...p} inputMode="decimal"
@@ -81,8 +82,8 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
         {pctField('gateway_pct', 'Gateway fee (%)')}
         <Field label="Fixed fee per order">{p => <Input {...p} inputMode="decimal" pattern={AMOUNT_PATTERN}
           disabled={f.mode === 'auto'} value={f.fixed_fee ?? ''} onChange={e => set({ fixed_fee: e.target.value.trim() })} />}</Field>
-        <Field label="Currency">{p => <Select {...p} value={f.currency} onChange={e => set({ currency: e.target.value })}>
-          {CURRENCIES.map(c => <option key={c}>{c}</option>)}</Select>}</Field>
+        <Field label="Currency">{p => <Select {...p} required value={currency.value} onChange={e => set({ currency: e.target.value })}>
+          {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field>
         <Field label="Starts on">{p => <Input {...p} type="date" required value={f.starts_on ?? ''}
           onChange={e => set({ starts_on: e.target.value })} />}</Field>
         <Field label="Ends on (optional)">{p => <Input {...p} type="date" value={f.ends_on ?? ''}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
 import { readPreference, writePreference } from './services/storage';
 import { api, ApiError } from './services/http';
 import { type Grant, type Identity } from './services/auth';
@@ -10,68 +10,74 @@ import { Notice, Tabs } from './components/molecules';
 import { CommandPalette, ReportFilters, ScreenContractDrawer, Sidebar, TopBar } from './components/organisms';
 import { AppShell, AuthLayout, ErrorState } from './components/templates';
 import { FilterContext } from './hooks/useReportFilter';
-import { useWorkspaceDirectory } from './hooks/useWorkspaceDirectory';
+import { DirectoryContext, useWorkspaceDirectory } from './hooks/useWorkspaceDirectory';
 import { ROUTES, type ScreenId } from './routes';
 import { SCREEN_CONTRACTS } from './screenContracts.generated';
 import { Login } from './pages/auth/Login';
 import { WorkspacePicker } from './pages/auth/WorkspacePicker';
-import { Overview } from './pages/profit/Overview';
-import { PnL } from './pages/profit/PnL';
-import { Chart } from './pages/profit/Chart';
-import { AlertRouting } from './pages/exceptions/AlertRouting';
-import { Alerts } from './pages/exceptions/Alerts';
-import { Claims } from './pages/exceptions/Claims';
-import { MoneyBack } from './pages/exceptions/MoneyBack';
-import { AccountingExport } from './pages/reports/AccountingExport';
-import { Cashflow } from './pages/reports/Cashflow';
-import { ReportsCatalogue } from './pages/reports/ReportsCatalogue';
-import { Schedules } from './pages/reports/Schedules';
-import { Bundles } from './pages/costs/Bundles';
-import { CostImport } from './pages/costs/CostImport';
-import { CourierActuals } from './pages/costs/Courier';
-import { LandedCost } from './pages/costs/LandedCost';
-import { RefundsReport } from './pages/costs/RefundsReport';
-import { Customers as B2BCustomers } from './pages/b2b/B2BCustomers';
-import { InvoiceEntry } from './pages/b2b/InvoiceEntry';
-import { Invoices } from './pages/b2b/Invoices';
-import { B2BImport } from './pages/b2b/B2BImport';
-import { TaxMasters } from './pages/b2b/TaxMasters';
-import { Collections } from './pages/b2b/CollectionsList';
-import { Performance } from './pages/b2b/Performance';
-import { Inbound } from './pages/inventory/Inbound';
-import { InventoryPlanner } from './pages/inventory/InventoryPlanner';
-import { ProductSettings } from './pages/inventory/ProductSettings';
-import { PurchaseOrders } from './pages/inventory/PurchaseOrders';
-import { StockHistory } from './pages/inventory/StockHistory';
-import { StockFeeds } from './pages/inventory/StockFeeds';
-import { Warehouses } from './pages/inventory/Warehouses';
-import { Suppliers } from './pages/inventory/Suppliers';
-import { Cohorts } from './pages/customers/Cohorts';
-import { LtvOverview } from './pages/customers/LtvOverview';
-import { RepeatCustomers } from './pages/customers/RepeatCustomers';
-import { ReplenishmentDue } from './pages/customers/ReplenishmentDue';
-import { OrderItems } from './pages/profit/OrderItems';
-import { Regions } from './pages/profit/Regions';
-import { Trends } from './pages/profit/Trends';
-import { Mix } from './pages/profit/Mix';
-import { Targets } from './pages/profit/Targets';
-import { Products } from './pages/costs/Products';
-import { CogsBatches } from './pages/costs/CogsBatches';
-import { FeeMapping } from './pages/costs/FeeMapping';
-import { Expenses } from './pages/costs/Expenses';
-import { OrderRules } from './pages/costs/OrderRules';
-import { PaymentFees } from './pages/costs/PaymentFees';
-import { ShippingProfiles } from './pages/costs/ShippingProfiles';
-import { Channels } from './pages/channels/Channels';
-import { Users } from './pages/settings/Users';
-import { AccountSettings } from './pages/settings/AccountSettings';
-import { MyAccess } from './pages/settings/MyAccess';
-import { Diagnostics } from './pages/settings/Diagnostics';
-import { Help } from './pages/settings/Help';
-import { SummaryDashboard } from './pages/profit/Summary';
 import { Stub } from './pages/Stub';
 import { filterQuery, parseFilter, type ReportFilter } from './utils/reportFilter';
 import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, tabLabel, tabsFor } from './config/nav';
+
+/* Per-route code splitting: each screen is its own chunk, fetched on first visit (Suspense
+   fallback below). Login, the workspace picker and the tiny route stub stay eager (entry screens). */
+function lazyPage<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
+  return lazy(() => load().then(m => ({ default: m[name] })));
+}
+const Overview = lazyPage(() => import('./pages/profit/Overview'), 'Overview');
+const PnL = lazyPage(() => import('./pages/profit/PnL'), 'PnL');
+const Chart = lazyPage(() => import('./pages/profit/Chart'), 'Chart');
+const AlertRouting = lazyPage(() => import('./pages/exceptions/AlertRouting'), 'AlertRouting');
+const Alerts = lazyPage(() => import('./pages/exceptions/Alerts'), 'Alerts');
+const Claims = lazyPage(() => import('./pages/exceptions/Claims'), 'Claims');
+const MoneyBack = lazyPage(() => import('./pages/exceptions/MoneyBack'), 'MoneyBack');
+const AccountingExport = lazyPage(() => import('./pages/reports/AccountingExport'), 'AccountingExport');
+const Cashflow = lazyPage(() => import('./pages/reports/Cashflow'), 'Cashflow');
+const ReportsCatalogue = lazyPage(() => import('./pages/reports/ReportsCatalogue'), 'ReportsCatalogue');
+const Schedules = lazyPage(() => import('./pages/reports/Schedules'), 'Schedules');
+const Bundles = lazyPage(() => import('./pages/costs/Bundles'), 'Bundles');
+const CostImport = lazyPage(() => import('./pages/costs/CostImport'), 'CostImport');
+const CourierActuals = lazyPage(() => import('./pages/costs/Courier'), 'CourierActuals');
+const LandedCost = lazyPage(() => import('./pages/costs/LandedCost'), 'LandedCost');
+const RefundsReport = lazyPage(() => import('./pages/costs/RefundsReport'), 'RefundsReport');
+const B2BCustomers = lazyPage(() => import('./pages/b2b/B2BCustomers'), 'Customers');
+const InvoiceEntry = lazyPage(() => import('./pages/b2b/InvoiceEntry'), 'InvoiceEntry');
+const Invoices = lazyPage(() => import('./pages/b2b/Invoices'), 'Invoices');
+const B2BImport = lazyPage(() => import('./pages/b2b/B2BImport'), 'B2BImport');
+const TaxMasters = lazyPage(() => import('./pages/b2b/TaxMasters'), 'TaxMasters');
+const Collections = lazyPage(() => import('./pages/b2b/CollectionsList'), 'Collections');
+const Performance = lazyPage(() => import('./pages/b2b/Performance'), 'Performance');
+const Inbound = lazyPage(() => import('./pages/inventory/Inbound'), 'Inbound');
+const InventoryPlanner = lazyPage(() => import('./pages/inventory/InventoryPlanner'), 'InventoryPlanner');
+const ProductSettings = lazyPage(() => import('./pages/inventory/ProductSettings'), 'ProductSettings');
+const PurchaseOrders = lazyPage(() => import('./pages/inventory/PurchaseOrders'), 'PurchaseOrders');
+const StockHistory = lazyPage(() => import('./pages/inventory/StockHistory'), 'StockHistory');
+const StockFeeds = lazyPage(() => import('./pages/inventory/StockFeeds'), 'StockFeeds');
+const Warehouses = lazyPage(() => import('./pages/inventory/Warehouses'), 'Warehouses');
+const Suppliers = lazyPage(() => import('./pages/inventory/Suppliers'), 'Suppliers');
+const Cohorts = lazyPage(() => import('./pages/customers/Cohorts'), 'Cohorts');
+const LtvOverview = lazyPage(() => import('./pages/customers/LtvOverview'), 'LtvOverview');
+const RepeatCustomers = lazyPage(() => import('./pages/customers/RepeatCustomers'), 'RepeatCustomers');
+const ReplenishmentDue = lazyPage(() => import('./pages/customers/ReplenishmentDue'), 'ReplenishmentDue');
+const OrderItems = lazyPage(() => import('./pages/profit/OrderItems'), 'OrderItems');
+const Regions = lazyPage(() => import('./pages/profit/Regions'), 'Regions');
+const Trends = lazyPage(() => import('./pages/profit/Trends'), 'Trends');
+const Mix = lazyPage(() => import('./pages/profit/Mix'), 'Mix');
+const Targets = lazyPage(() => import('./pages/profit/Targets'), 'Targets');
+const Products = lazyPage(() => import('./pages/costs/Products'), 'Products');
+const CogsBatches = lazyPage(() => import('./pages/costs/CogsBatches'), 'CogsBatches');
+const FeeMapping = lazyPage(() => import('./pages/costs/FeeMapping'), 'FeeMapping');
+const Expenses = lazyPage(() => import('./pages/costs/Expenses'), 'Expenses');
+const OrderRules = lazyPage(() => import('./pages/costs/OrderRules'), 'OrderRules');
+const PaymentFees = lazyPage(() => import('./pages/costs/PaymentFees'), 'PaymentFees');
+const ShippingProfiles = lazyPage(() => import('./pages/costs/ShippingProfiles'), 'ShippingProfiles');
+const Channels = lazyPage(() => import('./pages/channels/Channels'), 'Channels');
+const Users = lazyPage(() => import('./pages/settings/Users'), 'Users');
+const AccountSettings = lazyPage(() => import('./pages/settings/AccountSettings'), 'AccountSettings');
+const MyAccess = lazyPage(() => import('./pages/settings/MyAccess'), 'MyAccess');
+const Diagnostics = lazyPage(() => import('./pages/settings/Diagnostics'), 'Diagnostics');
+const Help = lazyPage(() => import('./pages/settings/Help'), 'Help');
+const SummaryDashboard = lazyPage(() => import('./pages/profit/Summary'), 'SummaryDashboard');
 
 const HOME = pathFor('SCR-120');
 const currentLocation = () => ({ path: window.location.pathname, search: window.location.search });
@@ -357,6 +363,7 @@ export function App() {
   const tabs = screen ? tabsFor(screen) : undefined;
   const meta = screen ? SCREEN_CONTRACTS[screen] : undefined;
   return <FilterContext.Provider value={filterValue}><LineageContext.Provider value={lineage}>
+    <DirectoryContext.Provider value={directory}>
     <AppShell
       sidebar={<Sidebar screen={screen} workspaceName={workspaceName} preview={preview} go={go} onSearch={openSearch} />}
       topBar={<TopBar directory={directory} workspaceName={workspaceName} preview={preview} theme={themeButton}
@@ -377,7 +384,7 @@ export function App() {
       {error && <ErrorState message={error} />}
       {!preview && grantError ? <ErrorState message={grantError} retry={() => setGrantAttempt(grantAttempt + 1)} />
         : !preview && !grants ? <Notice>Loading workspace permissions…</Notice>
-          : page()}
+          : <Suspense fallback={<Notice>Loading screen…</Notice>}>{page()}</Suspense>}
     </AppShell>
-  </LineageContext.Provider></FilterContext.Provider>;
+  </DirectoryContext.Provider></LineageContext.Provider></FilterContext.Provider>;
 }

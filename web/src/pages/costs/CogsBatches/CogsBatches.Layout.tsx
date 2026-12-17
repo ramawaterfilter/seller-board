@@ -8,24 +8,26 @@ import { EmptyState, ErrorState } from '../../../components/templates';
 import { AMOUNT_PATTERN, type Batch, type BatchList, type ProductItem } from '../../../services/costs';
 import { send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
+import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import type { BatchDraft, CogsBatchesProps } from './CogsBatches.Types';
 
 /* COGS batch editor (SCR-021, CALC-005 period method). A batch's unit cost applies to sales
    on or after its start date until the next batch. Writes send the row revision; a stale
    revision returns 409 and the list reloads. Deletion is soft (history kept, audited). */
-const CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
-const EMPTY: BatchDraft = { receipt_date: '', unit_cost: '', currency: 'INR', comment: '' };
+const EMPTY: BatchDraft = { receipt_date: '', unit_cost: '', currency: '', comment: '' };
 
+// Batches apply to all channels, so the default is the workspace reporting currency.
 function BatchFields({ value, onChange }: { value: BatchDraft; onChange: (d: BatchDraft) => void }) {
+  const currency = useFormCurrency(value.currency);
   return <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     <Field label="Starts on">{c => <Input {...c} type="date" required value={value.receipt_date}
       onChange={e => onChange({ ...value, receipt_date: e.target.value })} />}</Field>
     <Field label="Unit cost" hint="Up to 4 decimal places, no sign">{c => <Input {...c} inputMode="decimal" required
       pattern={AMOUNT_PATTERN} title="Up to 4 decimal places, no sign" value={value.unit_cost}
       onChange={e => onChange({ ...value, unit_cost: e.target.value.trim() })} />}</Field>
-    <Field label="Currency">{c => <Select {...c} value={value.currency}
+    <Field label="Currency">{c => <Select {...c} required value={currency.value}
       onChange={e => onChange({ ...value, currency: e.target.value })}>
-      {CURRENCIES.map(cur => <option key={cur}>{cur}</option>)}</Select>}</Field>
+      {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field>
     <Field label="Comment">{c => <Input {...c} maxLength={500} value={value.comment}
       onChange={e => onChange({ ...value, comment: e.target.value })} />}</Field>
   </div>;
@@ -43,6 +45,7 @@ export function CogsBatches({ variantId, workspace, csrf, preview, readOnly, onS
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const reporting = useFormCurrency('').value;
 
   // ponytail: not useRunner, because a 409 must also reload the list and success resets three states
   async function run(action: () => Promise<unknown>) {
@@ -57,7 +60,7 @@ export function CogsBatches({ variantId, workspace, csrf, preview, readOnly, onS
   function create(event: FormEvent) {
     event.preventDefault();
     void run(() => send('POST', `/variants/${variantId}/cost-batches`, workspace, csrf,
-      { ...draft, comment: draft.comment || null }));
+      { ...draft, currency: draft.currency || reporting, comment: draft.comment || null }));
   }
   function save(batch: Batch) {
     void run(() => send('PATCH', `/cost-batches/${batch.id}`, workspace, csrf, {

@@ -147,3 +147,40 @@ def test_lineage_sources_do_not_count_the_free_removal(db):
         counted = lineage.sources(c, db["ws"], [{"id": db["store"]}], *period)["refunds"]
     # the drawer counts the same refund rows the report lists: the exchange, not the free gift
     assert counted == len({r["id"] for r in listed})
+
+
+@pytest.mark.req("REQ-031")
+@pytest.mark.parametrize(
+    ("reference", "external_id", "label"),
+    [
+        ("#1001", "gid://shopify/Order/5501", "#1001"),  # stored order name wins
+        (None, "gid://shopify/Order/5501", "#5501"),  # no name stored: the gid's numeric tail
+        (None, "SYNTH-IN-20261001-01", "SYNTH-IN-20261001-01"),  # readable ids stay as they are
+        (None, None, None),  # refund without an order
+    ],
+)
+def test_refunds_show_an_order_reference_not_a_gid(reference, external_id, label):
+    from app.profit.service.refunds import order_label
+
+    assert order_label(reference, external_id) == label
+
+
+@pytest.mark.req("REQ-031")
+def test_refund_rows_carry_the_order_reference_next_to_the_id(db):
+    from app.profit.service.refunds import order_label
+
+    period = (date(2026, 10, 1), date(2026, 11, 30))
+    with db["engine"].connect() as c, c.begin() as tx:
+        c.execute(
+            text("""UPDATE ledger.order_header SET external_order_id = 'gid://shopify/Order/5501'
+                    WHERE id = :id"""),
+            {"id": db["order"]},
+        )
+        row = next(
+            r
+            for r in refunds.refund_rows(c, db["ws"], [db["store"]], *period)
+            if r["id"] == db["ids"]["exchange"]
+        )
+        assert row["external_order_id"] == "gid://shopify/Order/5501"  # kept for lineage
+        assert order_label(row["external_reference"], row["external_order_id"]) == "#5501"
+        tx.rollback()

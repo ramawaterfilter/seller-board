@@ -5,6 +5,7 @@ import { ApiError } from '../../../services/http';
 import { AMOUNT_PATTERN } from '../../../services/costs';
 import { send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
+import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import { percent } from '../../../utils/format';
 import { Badge, Button, Checkbox, Input, MoneyText, Select } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
@@ -24,17 +25,16 @@ const FREQUENCY_LABELS: Record<string, string> = {
 const BASIS_LABELS: Record<string, string> = {
   pct_of_sales: '% of sales', per_order: 'Per order', per_unit: 'Per unit', pct_ad_spend: '% of ad spend',
 };
-const CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
 const ALL_STORES = 'All stores (allocated by sales)';
-const EMPTY: Draft = { name: '', category: '', store_id: '', amount: '', currency: 'INR', frequency: 'monthly',
+const EMPTY: Draft = { name: '', category: '', store_id: '', amount: '', currency: '', frequency: 'monthly',
   calc_basis: 'pct_of_sales', rate_pct: '', show_under_advertising: false, starts_on: '', ends_on: '' };
 
-function toBody(kind: Expense['kind'], d: Draft) {
+function toBody(kind: Expense['kind'], d: Draft, currency: string) {
   const pct = kind === 'variable' && d.calc_basis.startsWith('pct');
   return {
     name: d.name, category: d.category || null, store_id: d.store_id || null,
     starts_on: d.starts_on, ends_on: d.ends_on || null,
-    amount: pct ? null : d.amount, currency: pct ? null : d.currency,
+    amount: pct ? null : d.amount, currency: pct ? null : currency,
     ...(kind === 'indirect' ? { frequency: d.frequency }
       : { calc_basis: d.calc_basis, show_under_advertising: d.show_under_advertising,
           rate: pct ? new Decimal(d.rate_pct || '0').dividedBy(100).toString() : null }),
@@ -43,7 +43,7 @@ function toBody(kind: Expense['kind'], d: Draft) {
 
 function fromExpense(e: Expense): Draft {
   return { name: e.name, category: e.category ?? '', store_id: e.store_id ?? '', amount: e.amount?.amount ?? '',
-    currency: e.amount?.currency ?? 'INR', frequency: e.frequency ?? 'monthly', calc_basis: e.calc_basis ?? 'pct_of_sales',
+    currency: e.amount?.currency ?? '', frequency: e.frequency ?? 'monthly', calc_basis: e.calc_basis ?? 'pct_of_sales',
     rate_pct: e.rate ? new Decimal(e.rate).times(100).toString() : '', show_under_advertising: e.show_under_advertising,
     starts_on: e.starts_on, ends_on: e.ends_on ?? '' };
 }
@@ -58,6 +58,7 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
   const [error, setError] = useState('');
   const storeName = (id: string | null) => (id ? stores.data?.stores.find(s => s.id === id)?.name ?? 'One store' : ALL_STORES);
   const pct = kind === 'variable' && draft.calc_basis.startsWith('pct');
+  const currency = useFormCurrency(draft.currency, draft.store_id);
   const listTitle = kind === 'indirect' ? 'Indirect expenses' : 'Variable expense rules';
 
   // ponytail: not useRunner, which neither reloads on 409 nor resets the form.
@@ -72,7 +73,7 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
   }
   function submit(event: FormEvent) {
     event.preventDefault();
-    const body = toBody(kind, draft);
+    const body = toBody(kind, draft, currency.value);
     void run(() => editing
       ? send('PATCH', `/expenses/${editing.id}`, workspace, csrf, { ...body, revision: editing.revision })
       : send('POST', '/expenses', workspace, csrf, { ...body, kind }));
@@ -130,8 +131,8 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
             : <>
               <Field label="Amount">{p => <Input {...p} required inputMode="decimal" pattern={AMOUNT_PATTERN}
                 value={draft.amount} onChange={e => set({ amount: e.target.value.trim() })} />}</Field>
-              <Field label="Currency">{p => <Select {...p} value={draft.currency} onChange={e => set({ currency: e.target.value })}>
-                {CURRENCIES.map(c => <option key={c}>{c}</option>)}</Select>}</Field></>}
+              <Field label="Currency">{p => <Select {...p} required value={currency.value} onChange={e => set({ currency: e.target.value })}>
+                {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field></>}
           <Field label="Starts on">{p => <Input {...p} type="date" required value={draft.starts_on}
             onChange={e => set({ starts_on: e.target.value })} />}</Field>
           <Field label="Ends on (optional)">{p => <Input {...p} type="date" value={draft.ends_on} min={draft.starts_on || undefined}

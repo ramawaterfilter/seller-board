@@ -15,6 +15,7 @@ def refund_rows(conn, workspace, stores, start, end) -> list[dict]:
         for r in conn.execute(
             text(f"""
         SELECT r.id, {day} AS day, s.name AS store, s.refund_booking, s.refunded_cogs_policy, h.external_order_id,
+               h.external_reference,
                {order_day} AS order_day, l.channel_sku AS sku, r.qty, r.return_condition, r.reason, r.currency,
                r.refunded_amount, r.refunded_shipping, r.refunded_tax, cb.unit_cost, cb.currency AS cost_currency,
                coalesce(p.unsellable_recovery_pct, 0) AS recovery_pct

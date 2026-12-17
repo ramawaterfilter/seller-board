@@ -8,7 +8,7 @@ import { RefundsReport } from './RefundsReport.Layout';
 const inr = (amount: string) => ({ amount, currency: 'INR' });
 const REFUNDS = { units: { returned: 4, sold: 244, sellable: 3, pct_refunds: '0.0164', sellable_pct: '0.7500' },
   totals: [{ currency: 'INR', refunded: inr('9996.0000'), cogs_restored: inr('7800.0000'), unsellable_loss: inr('2600.0000') }],
-  items: [{ id: 'r1', day: '2026-10-11', store: 'Shopify India (SYNTH)', order: 'SYNTH-IN-1', sku: 'SKU-GF-17L', qty: 1, condition: 'UNSELLABLE',
+  items: [{ id: 'r1', day: '2026-10-11', store: 'Shopify India (SYNTH)', order: 'gid://shopify/Order/5501', order_ref: '#5501', sku: 'SKU-GF-17L', qty: 1, condition: 'UNSELLABLE',
     reason: 'Customer return', principal: inr('2499.0000'), shipping: inr('0.0000'), tax: inr('0.0000'), unit_cost: inr('2600.0000'),
     cogs_restored: inr('0.0000'), unsellable_loss: inr('2600.0000') }] };
 const STORES = { stores: [{ id: 's1', name: 'Shopify India (SYNTH)', channel: 'shopify', refund_booking: 'refund_date', refunded_cogs_policy: 'only_restocked', revision: 4 }] };
@@ -27,7 +27,8 @@ const clean = async (el: Element) => expect((await axe.run(el)).violations.map(v
 describe('REQ-031 / REQ-167 refunds report (SCR-034)', () => {
   it('shows unit-based rates, COGS treatment and changes a store refund setting', async () => {
     const { container } = render(<FilterContext.Provider value={{ filter: DEFAULT_FILTER, setFilter: () => undefined }}><RefundsReport {...props} /></FilterContext.Provider>);
-    await screen.findByRole('rowheader', { name: /SYNTH-IN-1/ });
+    const order = await screen.findByRole('rowheader', { name: /#5501/ });
+    expect(order.textContent).not.toContain('gid://');  // the channel id stays in the data, not on screen
     expect(screen.getByText('1.6%')).toBeDefined();
     expect(screen.getByText('Unsellable')).toBeDefined();
     fireEvent.change(await screen.findByRole('combobox', { name: 'Booking for Shopify India (SYNTH)' }), { target: { value: 'order_date' } });

@@ -3,6 +3,7 @@ CALC-009 (restored for sellable returns, otherwise only the recovery share; unse
 shown), booking day per CALC-082, % refunds and sellable returns on units (CALC-053 / 054).
 Amounts stay in each refund's currency; units-based rates need no conversion."""
 
+import re
 from collections import defaultdict
 from decimal import Decimal
 
@@ -14,6 +15,17 @@ from app.profit.service.projections import refund_rows, units_sold
 from app.profit.service.views import context_of, period_range
 
 ZERO = Decimal(0)
+GID = re.compile(r"gid://shopify/Order/(\d+)")
+
+
+def order_label(external_reference: str | None, external_order_id: str | None) -> str | None:
+    """Human order reference for display; the id stays in `order` for lineage. The stored order
+    name wins; else a Shopify gid shows as '#' + its numeric tail (the connector does not fetch the
+    `#1001` name yet); other ids (Amazon, B2B) are readable already."""
+    if external_reference:
+        return external_reference
+    match = GID.fullmatch(external_order_id or "")
+    return f"#{match.group(1)}" if match else external_order_id
 
 
 def refunds_report(conn, workspace, user, f: Filters) -> dict:
@@ -57,6 +69,7 @@ def refunds_report(conn, workspace, user, f: Filters) -> dict:
                 "day": r["day"],
                 "store": r["store"],
                 "order": r["external_order_id"],
+                "order_ref": order_label(r["external_reference"], r["external_order_id"]),
                 "order_day": r["order_day"],
                 "sku": r["sku"],
                 "qty": r["qty"],

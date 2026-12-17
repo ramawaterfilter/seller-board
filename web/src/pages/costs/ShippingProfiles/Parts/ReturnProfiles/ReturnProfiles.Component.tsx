@@ -8,12 +8,12 @@ import { ConfirmDelete, Field, Panel } from '../../../../../components/molecules
 import { DataTable, type DataColumn } from '../../../../../components/organisms';
 import { ErrorState } from '../../../../../components/templates';
 import { useRunner } from '../../../../../hooks/useRunner';
+import { useFormCurrency } from '../../../../../hooks/useWorkspaceDirectory';
 import { parseSurcharges } from './parseSurcharges';
 import type { ReturnProfile, ReturnProfilesProps } from './ReturnProfiles.Types';
 
 /* SCR-033 return costs with country surcharges (CALC-077), shown under the shipping profiles. */
 type Fields = Record<string, string>;
-const CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
 const SURCHARGE_PATTERN = '^\\s*([A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)(\\s*,\\s*[A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)*\\s*$';
 
 // ponytail: copy of the screen's confirm-before-delete; becomes a shared molecule when one exists.
@@ -23,14 +23,15 @@ export function ReturnProfiles({ workspace, csrf, preview, readOnly, onSessionEx
   const runner = useRunner(onSessionExpired, list.retry);
   const { run } = runner;
   const { busy, error } = runner;
-  const empty: Fields = { currency: 'INR' };
+  const empty: Fields = {};
   const [f, setF] = useState<Fields>(empty);
   const set = (p: Fields) => setF({ ...f, ...p });
+  const currency = useFormCurrency(f.currency ?? '', f.store_id);
   const storeName = (id: string | null) => (id ? stores.find(s => s.id === id)?.name ?? 'One store' : 'All stores');
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const body = { name: f.name, store_id: f.store_id || null, currency: f.currency, starts_on: f.starts_on,
+    const body = { name: f.name, store_id: f.store_id || null, currency: currency.value, starts_on: f.starts_on,
       ends_on: f.ends_on || null, return_ship_per_item: f.return_ship_per_item || '0',
       proc_per_package: f.proc_per_package || '0', proc_per_item: f.proc_per_item || '0',
       surcharges: parseSurcharges(f.surcharges ?? '') };
@@ -67,8 +68,8 @@ export function ReturnProfiles({ workspace, csrf, preview, readOnly, onSessionEx
         {amountField('return_ship_per_item', 'Return shipping per item')}
         {amountField('proc_per_package', 'Processing per package')}
         {amountField('proc_per_item', 'Processing per item')}
-        <Field label="Currency">{p => <Select {...p} value={f.currency} onChange={e => set({ currency: e.target.value })}>
-          {CURRENCIES.map(c => <option key={c}>{c}</option>)}</Select>}</Field>
+        <Field label="Currency">{p => <Select {...p} required value={currency.value} onChange={e => set({ currency: e.target.value })}>
+          {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field>
         <Field label="Country surcharges (optional)" className="sm:col-span-2">{p => <Input {...p} placeholder="DE 150, FR 90"
           pattern={SURCHARGE_PATTERN} value={f.surcharges ?? ''}
           onChange={e => set({ surcharges: e.target.value.toUpperCase() })} />}</Field>

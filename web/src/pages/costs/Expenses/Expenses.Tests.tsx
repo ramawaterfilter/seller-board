@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Expenses } from '.';
+import { withDirectory } from '../../../test/withDirectory';
 
 const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }));
 beforeEach(() => { fetchMock.mockClear(); vi.stubGlobal('fetch', fetchMock); });
@@ -25,7 +26,7 @@ describe('Expenses (SCR-030 / SCR-031)', () => {
   });
 
   it('posts an indirect expense with string amount and frequency', async () => {
-    render(<Expenses {...base} readOnly={false} kind="indirect" />);
+    render(<Expenses {...base} readOnly={false} kind="indirect" />, { wrapper: withDirectory('INR') });
     await screen.findByRole('rowheader', { name: /SYNTH agency fee/ });
     const form = screen.getByRole('form', { name: 'Add indirect expense' });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'SYNTH rent' } });
@@ -37,6 +38,30 @@ describe('Expenses (SCR-030 / SCR-031)', () => {
     expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({
       kind: 'indirect', name: 'SYNTH rent', category: null, store_id: null, starts_on: '2026-10-01',
       ends_on: null, amount: '3100', currency: 'INR', frequency: 'monthly_amortized' });
+  });
+
+  it('defaults the currency to the chosen store (GBP store -> GBP, INR store -> INR), else the reporting currency', async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method && init.method !== 'GET') return new Response(JSON.stringify({}), { status: 200 });
+      return new Response(JSON.stringify(String(url).includes('/stores') ? { stores: [
+        { id: 'uk', name: 'Shopify UK (SYNTH)', market: 'UK', active: true },
+        { id: 'in', name: 'Shopify India (SYNTH)', market: 'IN', active: true }] } : EXPENSES), { status: 200 });
+    });
+    render(<Expenses {...base} readOnly={false} kind="indirect" />, { wrapper: withDirectory('USD', [{ id: 'uk', name: 'Shopify UK (SYNTH)', currency: 'GBP' }, { id: 'in', name: 'Shopify India (SYNTH)', currency: 'INR' }]) });
+    await screen.findByRole('option', { name: 'Shopify UK (SYNTH)' });
+    const currency = () => screen.getByLabelText<HTMLSelectElement>('Currency').value;
+    expect(currency()).toBe('USD');
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'uk' } });
+    expect(currency()).toBe('GBP');
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'in' } });
+    expect(currency()).toBe('INR');
+    fireEvent.change(screen.getByLabelText('Applies to'), { target: { value: 'uk' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'SYNTH UK rent' } });
+    fireEvent.change(screen.getByLabelText('Amount'), { target: { value: '900' } });
+    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2026-10-01' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Add indirect expense' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ store_id: 'uk', amount: '900', currency: 'GBP' });
   });
 
   it('converts a percentage rate to a fraction for variable rules and edits with the revision', async () => {

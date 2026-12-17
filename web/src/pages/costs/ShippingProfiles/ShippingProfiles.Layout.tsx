@@ -8,6 +8,7 @@ import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecul
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { useRunner } from '../../../hooks/useRunner';
+import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import { ReturnProfiles } from './Parts/ReturnProfiles';
 import type { Fields, ProductOption, Profile, ShippingProfilesProps, StorePolicy } from './ShippingProfiles.Types';
 
@@ -15,7 +16,6 @@ import type { Fields, ProductOption, Profile, ShippingProfilesProps, StorePolicy
    CALC-021) and return costs (CALC-077). Profiles are effective-dated: a change is a new profile
    from a later date. Every figure is an estimate until an actual (courier invoice) replaces it
    (CALC-105). Amounts go out as decimal strings. */
-const CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
 
 // ponytail: confirm-before-delete is copied per screen (no cross-screen imports); a shared molecule replaces it.
 export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSessionExpired, renderCourier }: ShippingProfilesProps) {
@@ -26,8 +26,9 @@ export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSession
   const { run } = runner;
   const { busy, error } = runner;
   const [kind, setKind] = useState<Profile['kind']>('shipping');
-  const [f, setF] = useState<Fields>({ currency: 'INR' });
+  const [f, setF] = useState<Fields>({});
   const set = (p: Fields) => setF({ ...f, ...p });
+  const currency = useFormCurrency(f.currency ?? '', f.store_id);
   const stores = list.data?.stores ?? [];
   const storeName = (id: string | null) => (id ? stores.find(s => s.id === id)?.name ?? 'One store' : 'All stores');
   const sku = (id: string | null) => (id ? products.data?.items.find(p => p.variant_id === id)?.sku ?? 'One product' : 'All products');
@@ -38,7 +39,7 @@ export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSession
   function submit(event: FormEvent) {
     event.preventDefault();
     const firstX = f.first_x ? { first_x: Number(f.first_x), first_x_rate: f.first_x_rate } : {};
-    const body = { kind, name: f.name, currency: f.currency, store_id: f.store_id || null,
+    const body = { kind, name: f.name, currency: currency.value, store_id: f.store_id || null,
       starts_on: f.starts_on, ends_on: f.ends_on || null,
       ...(kind === 'shipping' ? { cost_per_unit: f.cost_per_unit, variant_id: f.variant_id || null }
         : { per_order: f.per_order, per_item: f.per_item, ...firstX }) };
@@ -108,8 +109,8 @@ export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSession
             <Field label="Rate for first items">{p => <Input {...p} required={!!f.first_x} disabled={!f.first_x}
               inputMode="decimal" pattern={AMOUNT_PATTERN} value={f.first_x_rate ?? ''}
               onChange={e => set({ first_x_rate: e.target.value.trim() })} />}</Field></>}
-        <Field label="Currency">{p => <Select {...p} value={f.currency} onChange={e => set({ currency: e.target.value })}>
-          {CURRENCIES.map(c => <option key={c}>{c}</option>)}</Select>}</Field>
+        <Field label="Currency">{p => <Select {...p} required value={currency.value} onChange={e => set({ currency: e.target.value })}>
+          {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field>
         <Field label="Starts on">{p => <Input {...p} type="date" required value={f.starts_on ?? ''}
           onChange={e => set({ starts_on: e.target.value })} />}</Field>
         <Field label="Ends on (optional)">{p => <Input {...p} type="date" value={f.ends_on ?? ''}
