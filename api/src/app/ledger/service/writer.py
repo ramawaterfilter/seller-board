@@ -44,8 +44,12 @@ def _canonical(body: dict) -> str:
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def append_raw(conn, store: StoreRef, kind: str, fact, source_ts: datetime | None) -> UUID | None:
+def append_raw(
+    conn, store: StoreRef, kind: str, fact, source_ts: datetime | None, nonce: str = ""
+) -> UUID | None:
     """Append the canonical body to ing.raw_payload; None when this exact content exists.
+    `nonce` makes a deliberate re-entry of earlier content a new receipt (manual ad spend
+    A -> B -> A); callers that pass one skip unchanged facts themselves.
 
     ponytail: same key scheme as ingestion.service.shopify.record_page; merge the two when
     Shopify ingestion moves to the worker (M9).
@@ -53,7 +57,8 @@ def append_raw(conn, store: StoreRef, kind: str, fact, source_ts: datetime | Non
     body = to_body(fact)
     digest = hashlib.sha256(_canonical(body).encode()).hexdigest()
     ext = external_id(kind, fact)
-    idem = hashlib.sha256(f"{store.connector_id}:{kind}:{ext}:{digest}".encode()).hexdigest()
+    key = f"{store.connector_id}:{kind}:{ext}:{digest}" + (f":{nonce}" if nonce else "")
+    idem = hashlib.sha256(key.encode()).hexdigest()
     raw_id, now = uuid4(), datetime.now(UTC)
     claimed = raw.claim_receipt(
         conn,
@@ -435,14 +440,19 @@ WRITERS = {
 
 
 def ingest(
-    conn, store: StoreRef, facts, cause: str = "ingest", result: WriteResult | None = None
+    conn,
+    store: StoreRef,
+    facts,
+    cause: str = "ingest",
+    result: WriteResult | None = None,
+    nonce: str = "",
 ) -> WriteResult:
     """Raw-first write of each fact; identical content is skipped (ingest idempotent)."""
     result = result or WriteResult()
     for fact in facts:
         kind, writer = WRITERS[type(fact)]
         source_ts = getattr(fact, "order_ts", None) or getattr(fact, "posted_ts", None)
-        raw_id = append_raw(conn, store, kind, fact, source_ts)
+        raw_id = append_raw(conn, store, kind, fact, source_ts, nonce)
         if raw_id is None:
             result.duplicates += 1
             continue

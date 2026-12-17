@@ -303,7 +303,7 @@ def spend_aggregates(conn, workspace, stores, start, end) -> list[dict]:
         conn,
         """
         SELECT store_id, day, currency, sum(spend) AS spend,
-          bool_or(source = 'csv_upload') AS estimate
+          bool_or(source = 'csv_upload' AND spend > 0) AS estimate  -- cleared day: no estimate
         FROM ads.ad_spend_day
         WHERE workspace_id = :ws AND store_id = ANY(:stores) AND day BETWEEN :from AND :to
         GROUP BY store_id, day, currency""",

@@ -13,6 +13,8 @@ from starlette.exceptions import HTTPException
 # scans the source and fails on a raised code that is missing here.
 ERROR_CODES = frozenset(
     {
+        "AD_ACCOUNT_EXISTS",
+        "AD_ACCOUNT_PAUSED",
         "ALLOCATION_EXCEEDS_OUTSTANDING",
         "ALLOCATION_EXCEEDS_RECEIPT",
         "ALLOCATION_INVOICE_NOT_POSTED",

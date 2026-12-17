@@ -1551,3 +1551,11 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   - the period-close invariant was converted to Hypothesis;
   - Hypothesis found an allocation remainder bug, which was fixed (`calcs.allocate`: largest
     weight).
+
+## 2026-12-17 — WP-37 manual ad spend (ESTIMATE)
+
+- Owner request: ad spend typed as an indirect expense did not reach Advertising / ROAS / POAS /
+  MER / TACOS. Added manual ad accounts, monthly totals spread over the month's days and a daily
+  CSV import (validate then commit), writing `csv_upload` spend through the ledger writer
+  (`app/advertising`, `/api/v1/ad-spend/*`, migration `0033_manual_ad_spend`), and a "Manual ad
+  spend" tab on SCR-030. Design in DECISIONS.md.

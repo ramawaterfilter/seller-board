@@ -11,7 +11,8 @@ async def list_permitted(session, workspace, user_id):
         (
             await session.execute(
                 text("""
-            SELECT c.* FROM ing.connector c WHERE c.workspace_id=:ws AND EXISTS (
+            SELECT c.* FROM ing.connector c WHERE c.workspace_id=:ws
+              AND c.config->>'manual_ad_spend' IS NULL AND EXISTS (
               SELECT 1 FROM ws.permission_scope p WHERE p.workspace_id=c.workspace_id
                 AND p.user_id=:user AND p.function_code IN ('*','connectors.manage')
                 AND p.product_scope='*'
@@ -178,4 +179,18 @@ async def mark_sync_due(session, workspace, connector_id) -> None:
     await session.execute(
         text("UPDATE ing.connector SET sync_due = true WHERE id = :c AND workspace_id = :ws"),
         {"c": connector_id, "ws": workspace},
+    )
+
+
+def insert_manual_ads(conn, params: dict) -> None:
+    """The workspace's manual ad-spend source (WP-37): no store, no credential, never synced.
+    connector_code / mode are the only values the 0003 CHECKs allow (as the demo seeder)."""
+    conn.execute(
+        text("""
+            INSERT INTO ing.connector(id,workspace_id,connector_code,mode,status,api_version,
+              config,credential_ref)
+            VALUES (:id,:ws,'CON-05','read','disconnected','manual',
+              '{"manual_ad_spend": true}'::jsonb,:ref)
+            ON CONFLICT DO NOTHING"""),
+        params,
     )

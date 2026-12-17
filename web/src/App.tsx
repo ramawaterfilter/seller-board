@@ -68,6 +68,7 @@ const Products = lazyPage(() => import('./pages/costs/Products'), 'Products');
 const CogsBatches = lazyPage(() => import('./pages/costs/CogsBatches'), 'CogsBatches');
 const FeeMapping = lazyPage(() => import('./pages/costs/FeeMapping'), 'FeeMapping');
 const Expenses = lazyPage(() => import('./pages/costs/Expenses'), 'Expenses');
+const AdSpend = lazyPage(() => import('./pages/costs/AdSpend'), 'AdSpend');
 const OrderRules = lazyPage(() => import('./pages/costs/OrderRules'), 'OrderRules');
 const PaymentFees = lazyPage(() => import('./pages/costs/PaymentFees'), 'PaymentFees');
 const ShippingProfiles = lazyPage(() => import('./pages/costs/ShippingProfiles'), 'ShippingProfiles');
@@ -84,6 +85,7 @@ const currentLocation = () => ({ path: window.location.pathname, search: window.
 
 const STOCK_TABS = [{ id: 'history', label: 'Stock history' }, { id: 'locations', label: 'Warehouses & locations' },
   { id: 'feeds', label: 'Stock feeds' }] as const;
+const EXPENSE_TABS = [{ id: 'expenses', label: 'Indirect expenses' }, { id: 'ad-spend', label: 'Manual ad spend' }] as const;
 
 export function App() {
   const [identity, setIdentity] = useState<Identity | null>(null);
@@ -253,8 +255,16 @@ export function App() {
         if (screen === 'SCR-020') return <Products key={workspace} {...costs} onOpenBatches={openBatches} />;
         if (screen === 'SCR-021') return <CogsBatches key={`${workspace}:${match?.params.id}`} {...costs}
           variantId={match?.params.id ?? 'all'} onOpenBatches={openBatches} />;
-        if (screen === 'SCR-030' || screen === 'SCR-031') return <Expenses key={`${workspace}:${screen}`} {...costs}
-          kind={screen === 'SCR-030' ? 'indirect' : 'variable'} />;
+        if (screen === 'SCR-030') {
+          // WP-37 manual ad spend: no register screen id fits it (routes.ts is generated), so it is a tab of SCR-030.
+          const tab = EXPENSE_TABS.find(t => t.id === new URLSearchParams(location.search).get('tab'))?.id ?? 'expenses';
+          return <div className="flex flex-col gap-4">
+            <Tabs label="Expense views" tabs={EXPENSE_TABS} active={tab}
+              onSelect={id => navigate(pathFor('SCR-030') + (id === 'expenses' ? '' : `?tab=${id}`))} />
+            {tab === 'expenses' && <Expenses key={`${workspace}:${screen}`} {...costs} kind="indirect" />}
+            {tab === 'ad-spend' && <AdSpend key={workspace} {...costs} />}</div>;
+        }
+        if (screen === 'SCR-031') return <Expenses key={`${workspace}:${screen}`} {...costs} kind="variable" />;
         if (screen === 'SCR-033') return <ShippingProfiles key={workspace} {...costs}
           renderCourier={stores => <CourierActuals {...costs} stores={stores} />} />; // CON-32 actuals block
         if (screen === 'SCR-135') return <PaymentFees key={workspace} {...costs} />;

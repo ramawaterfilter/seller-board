@@ -5,7 +5,7 @@ the split), so tests that patch `service.shopify.probe` keep their old reach."""
 
 from datetime import timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
 
 from app.errors import AppError
 from app.ingestion.connectors.shopify.client import API_VERSION
@@ -291,3 +291,16 @@ async def gdpr_handled(db, workspace, actor, trace_id, connector_id, request_id,
             entity_id=str(request_id),
         )
     return {"id": request_id, "handled": True}
+
+
+MANUAL_ADS_NS = UUID("7d0c3f6a-2b8e-4f1d-9a5c-6e4b3a2f1d0e")
+
+
+def manual_ads_connector(conn, workspace) -> UUID:
+    """The one ing.connector row per workspace behind manual ad accounts (WP-37; raw-first
+    ledger writes need a connector). Hidden from the connections list; sync (run_sync) only."""
+    connector = uuid5(MANUAL_ADS_NS, str(workspace))
+    connectors.insert_manual_ads(
+        conn, {"id": connector, "ws": workspace, "ref": f"manual:ads/{connector}"}
+    )
+    return connector

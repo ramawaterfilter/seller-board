@@ -298,3 +298,47 @@ WP-31 owner decisions (2026-12-17), built in migration 0031 `b2b_discount_tds` (
 - Prices stay ex-GST: `tax_inclusive=true` is refused with 400 `VALIDATION_ERROR`
   (`details.fields.tax_inclusive`) on create / update and as row error `TAX_INCLUSIVE_REJECTED`
   on import.
+
+## 2026-12-17 — WP-37 manual ad spend (owner request)
+
+The owner typed monthly ad spend as an indirect expense, so it counted in net profit but not
+as Advertising, and ROAS / POAS / MER / TACOS showed "—". Manual ad spend now feeds the
+Advertising line (REQ-117, F-D19; CALC-079 / 030 / 031 / 059). Spend only (marketing omitted
+v0.3): no campaigns, no platform calls, no write scopes.
+- New `app/advertising` context (schema `ads`). Manual accounts are `ads.ad_account` rows with
+  `manual = true`, a `name` (unique per workspace, case-insensitive; CSV rows name it) and the
+  one `store_id` they feed (migration `0033_manual_ad_spend`, additive). Legal entity and
+  timezone come from the store, currency defaults to the store's; `external_account_id` is a
+  generated `MANUAL-…` key; `spend_source = 'connector'`. Accounts can be paused / resumed
+  (paused: no new spend, existing spend stays).
+- Behind them is one `ing.connector` per workspace (deterministic id; `CON-05` / `read` /
+  `disconnected` are the only values the 0003 CHECKs allow, as in the demo seeder; config
+  `{"manual_ad_spend": true}`, no store, no credential). It is hidden from the connections list
+  and, having no store, never counts towards store freshness.
+- Every manual day is written as `ads.ad_spend_day` `source = 'csv_upload'` (ESTIMATE, flag
+  `AD_SPEND_ESTIMATE`, "est.") through the raw-first ledger writer (raw payload + revision,
+  cause `manual_edit`, later writes `restatement`). An `api` row of the same account x day is
+  never overwritten (rule 15); such days are reported as `superseded_days`.
+- Monthly total: spread evenly over the calendar days of the month with `calcs.allocate`
+  (equal weights, quantum 0.0001), so the days sum back exactly. Days whose manual value is
+  unchanged are skipped, so re-entering the same figure writes nothing and a new figure
+  replaces the month. Because a re-entry can repeat earlier content (A -> B -> A), these writes
+  pass a per-request nonce into the raw idempotency key (`writer.ingest(nonce=...)`; empty
+  nonce = old behaviour).
+- Delete month: the month's `csv_upload` days are restated to 0 through the writer (no DELETE
+  grant on `ads.*`; replay from raw reproduces the deletion). A day restated to 0 no longer
+  raises `AD_SPEND_ESTIMATE` (profit `spend_aggregates`), and the month disappears from the list.
+- Daily CSV (`date, account, amount, currency`): validate_only -> commit with the cost-import
+  limits (1 MB, 5,000 rows, first 200 errors, formula cells refused). Row errors:
+  `UNKNOWN_ACCOUNT`, `AD_ACCOUNT_PAUSED`, `CURRENCY_MISMATCH` (must equal the account's),
+  `INVALID_AMOUNT`, `INVALID_DATE`, `PERIOD_CLOSED`, `DUPLICATE_ROW`. Idempotency is per day
+  (unchanged days are skipped) rather than per file hash, so an identical file writes nothing.
+- A month in a closed period of the account's store: 422 `PERIOD_CLOSED` with the suggested
+  month. New envelope codes `AD_ACCOUNT_EXISTS` (409) and `AD_ACCOUNT_PAUSED` (422). Grants:
+  `costing.read` / `costing.write`, like Expenses. Every write is audited.
+- Web: no register screen id fits, and `routes.ts` is generated, so "Manual ad spend" is a
+  `?tab=ad-spend` tab of SCR-030 (Indirect expenses), the pattern SCR-064 uses; `nav.ts` holds
+  register screens only, so it has no entry of its own.
+- Open: linking a manual account to a later real API account (CON-02/08/09) is not built; until
+  it is, an API connector for the same platform account creates a different `ad_account`, and
+  the owner must delete the manual months to avoid counting both.
