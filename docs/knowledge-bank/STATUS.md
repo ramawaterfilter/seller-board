@@ -329,13 +329,16 @@ ratios null). All five Medium findings FIXED 2026-12-16 too; both Low findings F
 decisions in DECISIONS.md). All LLD test gaps covered 2026-12-17 (two bugs found and fixed:
 B2B FOC unknown cost now null; mid-sync revoke no longer reset to connected). CON-05 contract
 cassette + api/tests/contract/scan_cassettes.py exist (scanner clean; pre-commit hook scan-cassettes, so CI too).
-Cross-context table
-writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
-ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading
-(App.tsx -> Router); owner decisions on sign-in copy, eyebrows, period tile colours.
+2026-12-17: cross-context writes moved behind owning services (guard rule foreign-write;
+documented exceptions: demo seeders, ledger raw store -> ing, ledger -> ads.ad_spend_day);
+per-route lazy loading done (largest chunk 643 kB -> 293 kB); cost import uses match_master,
+EAN/UPC columns, feed row errors persisted (migration 0027_cogs_feed_errors); Today / MTD tiles
+pinned via report.today_in. Still open: owner decisions on sign-in copy, eyebrows, period tile
+colours; cost import closed-period guard waits for period close (ws.period not built); Shopify
+order name (#1001) and variant barcode not fetched yet (need CON-05 contract entries).
 Products: Hide / Show hidden shipped (display filter; test orders leave totals via Order rules).
-Follow-ups: forms default currency to INR (pre-existing); refunds report shows Shopify order GIDs
-(pre-existing); '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save
+Follow-ups: cost forms now default to the store / reporting currency (never a silent INR);
+refunds show '#<number>' from the order gid until the order name is fetched; '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save
 (audited, not by the agent; owner to confirm).
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is

@@ -1439,3 +1439,34 @@ Docs:
   `api/tests/`, `web/tests/`, `docs/` and `prompts/`, and CI runs it through
   `pre-commit run --all-files`. A probe file with a real-looking e-mail was blocked, with only
   `file:line: kind` printed.
+
+## 2026-12-17 — remaining engineering follow-ups
+
+Three parallel agents in their own worktrees and databases, cherry-picked here, plus one part done
+directly.
+
+- WP-03, cross-context writes: moved behind owning services.
+  - `ledger.fee_taxonomy` and `ledger.fulfilment_tracking` -> `ledger.service.records`.
+  - `ws.store` -> `workspace.service.settings`.
+  - Shopify catalogue -> `costing.service.products`.
+  - Shopify stock -> `inventory.service.stock_feeds`.
+  - New guard rule `foreign-write` in `api/tests/architecture/test_layers.py`.
+  - Documented exceptions (`FOREIGN_WRITES`): demo seeders, `ledger/repo/raw.py` -> `ing`, and
+    `ledger/repo/events.py` -> `ads.ad_spend_day` (no advertising package yet).
+- WP-09, cost import:
+  - Matching now goes through `domain/rules.py::match_master` (CALC-087).
+  - Optional `ean` / `upc` columns, using the existing `cost.sku_map` columns.
+  - Feed runs persist their first 200 row errors (migration `0027_cogs_feed_errors`, additive);
+    the Feeds screen shows them under "Problems".
+  - `AppError` takes optional `details`.
+- WP-32, web:
+  - Cost, shipping, return, supplier, cashflow and PO forms default to the store currency, else
+    the reporting currency, via `useFormCurrency`; when neither is known, the user must choose.
+  - The refunds report shows `order_ref` (`#<number>` from the gid until Shopify order names
+    are fetched).
+  - Every screen is lazy-loaded with `React.lazy`: largest chunk 643 kB -> 293 kB, no size warning.
+- WP-08: Today / Yesterday / MTD / Last month tiles pinned through the `report.today_in` seam,
+  including the store timezone and FX_MISSING tile changes over the API.
+- Deferred, each with its reason:
+  - closed-period guard: period close is not built;
+  - Shopify order name and variant barcode: need CON-05 contract entries and a new cassette.
