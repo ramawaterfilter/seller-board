@@ -287,7 +287,7 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
             disabled={settings.demo_mode || !canManage || !!busy} />}
           {tab === 'calc' && <CalcTab stores={stores} write={write}
             disabled={settings.demo_mode || !canCost || !!busy} />}
-          {tab === 'periods' && <PeriodsTab workspace={workspace} tz={settings.timezone} write={write} fail={failure}
+          {tab === 'periods' && <PeriodsTab workspace={workspace} tz={settings.timezone} stores={stores} write={write} fail={failure}
             canClose={canClose} canReopen={canReopen} disabled={settings.demo_mode || !!busy} />}
           {tab === 'retention' && <RetentionTab revision={settings.revision} months={settings.retention_months}
             write={write} disabled={settings.demo_mode || !canManage || !!busy} />}

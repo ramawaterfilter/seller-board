@@ -24,9 +24,9 @@ const signIn = () => {
 };
 
 describe('REQ-001 sign in with MFA (SCR-001)', () => {
-  it('keeps the mockup copy and passes axe', async () => {
+  it('keeps the mockup copy with the "Sign in" headline and passes axe', async () => {
     const { container } = renderLogin();
-    for (const text of ['ONE CLEAR VIEW OF YOUR BUSINESS', 'YOUR WORKSPACE AWAITS', 'Welcome back',
+    for (const text of ['ONE CLEAR VIEW OF YOUR BUSINESS', 'YOUR WORKSPACE AWAITS', 'Sign in',
       'Sign in to Rama Commerce Intelligence.', 'Preview has no account access or business data.']) {
       expect(screen.getByText(text)).toBeDefined();
     }
@@ -55,7 +55,7 @@ describe('REQ-001 sign in with MFA (SCR-001)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Verify and sign in/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('The code is not valid.');
     fireEvent.click(screen.getByRole('button', { name: /Back to sign in/ }));
-    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeDefined();
   });
 
   it('opens the interface preview', () => {

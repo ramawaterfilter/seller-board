@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Collections } from '.';
@@ -17,11 +17,21 @@ const AGING = { as_of: '2026-11-25', outstanding: '2740.0000', ecl: '137.0000', 
     expected_tds: '0.0000', fx_gain: '0.0000', realisation_due_date: '2026-10-10', realisation_overdue: true }],
   receipts: [{ id: 'r1', receipt_date: '2026-10-20', mode: 'bank_transfer', bank_ref: 'SYNTH-UTR', amount_received: '9000.0000', currency: 'INR',
     fx_rate: '1.0000', tds_withheld: '10.0000', bank_charges: '50.0000', reversal_of: null, reason: null, customer: 'Institution 0003',
-    reversed: false, allocated: '9060.0000', tds_status: 'EXPECTED', tds_form: null, certificate_ref: null, certificate_date: null },
+    reversed: false, allocated: '9060.0000', tds_status: 'EXPECTED', tds_form: null, certificate_ref: null, certificate_date: null,
+    customer_id: 'c1', tds_fy: '2026-27', tds_quarter: 3, quarter_certificate_no: null },
   { id: 'r2', receipt_date: '2026-10-02', mode: 'cheque', bank_ref: null, amount_received: '500.0000', currency: 'INR',
     fx_rate: '1.0000', tds_withheld: '5.0000', bank_charges: '0.0000', reversal_of: null, reason: null, customer: 'Institution 0003',
-    reversed: false, allocated: '505.0000', tds_status: 'RECEIVED', tds_form: '16A', certificate_ref: 'SYNTHCERT01', certificate_date: '2027-01-15' }],
-  tds: { expected: '10.0000', received: '5.0000' } };
+    reversed: false, allocated: '505.0000', tds_status: 'RECEIVED', tds_form: '16A', certificate_ref: 'SYNTHCERT01', certificate_date: '2027-01-15',
+    customer_id: 'c1', tds_fy: '2026-27', tds_quarter: 3, quarter_certificate_no: null },
+  { id: 'r3', receipt_date: '2026-07-02', mode: 'cheque', bank_ref: null, amount_received: '500.0000', currency: 'INR',
+    fx_rate: '1.0000', tds_withheld: '4.0000', bank_charges: '0.0000', reversal_of: null, reason: null, customer: 'Institution 0003',
+    reversed: false, allocated: '504.0000', tds_status: 'MISMATCH', tds_form: null, certificate_ref: null, certificate_date: null,
+    customer_id: 'c1', tds_fy: '2026-27', tds_quarter: 2, quarter_certificate_no: 'SYNTH16A-Q2' }],
+  tds_quarters: [{ customer_id: 'c1', customer: 'Institution 0003', customer_code: 'C-003', fy: '2026-27', quarter: 3, tds_withheld: '15.0000',
+    receipts: 2, certificate_no: null, certificate_date: null, certificate_amount: null, difference: null, status: 'EXPECTED' },
+  { customer_id: 'c1', customer: 'Institution 0003', customer_code: 'C-003', fy: '2026-27', quarter: 2, tds_withheld: '4.0000',
+    receipts: 1, certificate_no: 'SYNTH16A-Q2', certificate_date: '2026-11-15', certificate_amount: '5.0000', difference: '1.0000', status: 'MISMATCH' }],
+  tds: { expected: '10.0000', received: '9.0000' } };
 const POLICY = { items: [{ legal_entity_id: 'e-in', name: 'India', dso_window_days: 90, stock_deduction: false, revision: null,
   ecl_matrix: { '0-30': '0.005', '31-45': '0.01', '46-60': '0.05', '61-90': '0.10', '>90': '0.25' } }] };
 const CUSTOMERS = { unmasked: true, items: [{ id: 'c1', legal_name: 'Institution 0003', customer_code: 'C-003', status: 'active', state_code: '27', place_of_supply_default: '27' }] };
@@ -64,22 +74,26 @@ describe('REQ-110 / REQ-111 collections (SCR-125)', () => {
       ecl_matrix: POLICY.items[0].ecl_matrix }]);
   });
 
-  it('shows TDS expected until a certificate is recorded, and records one (F-M05)', async () => {
+  it('REQ-110 shows TDS by customer quarter with the difference, and records one certificate per quarter (F-M05)', async () => {
     const { container } = render(<Collections {...props} />);
     await screen.findByRole('rowheader', { name: /B2B\/26-27\/0007/ });
     expect(screen.getByText('Expected TDS outstanding')).toBeDefined();
-    expect(screen.getByText('TDS expected')).toBeDefined();
-    expect(screen.getByText('Form 16A · SYNTHCERT01 · 2027-01-15')).toBeDefined();
-    const receipt = screen.getByRole('combobox', { name: 'Receipt with TDS' });
-    expect(Array.from((receipt as HTMLSelectElement).options).map(o => o.value)).toEqual(['', 'r1']);  // only expected TDS
-    fireEvent.change(receipt, { target: { value: 'r1' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Certificate' }), { target: { value: '26AS' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Certificate reference' }), { target: { value: 'SYNTH26AS-Q3' } });
+    const quarters = screen.getByRole('table', { name: 'TDS certificates by customer and quarter' });
+    expect(within(quarters).getByText('FY 2026-27 Q3')).toBeDefined();
+    expect(within(quarters).getByText('TDS expected')).toBeDefined();
+    expect(within(quarters).getByText('Certificate differs')).toBeDefined();
+    expect(screen.getByText('Form 16A · SYNTHCERT01 · 2027-01-15')).toBeDefined();  // per-receipt reference recorded before the change
+    expect(screen.getByText('2026-27 Q2 · SYNTH16A-Q2')).toBeDefined();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Deductor (customer)' }), { target: { value: 'c1' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Financial year' }), { target: { value: '2026-27' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Quarter' }), { target: { value: '3' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Certificate number' }), { target: { value: 'SYNTH16A-Q3' } });
     fireEvent.change(screen.getByLabelText('Certificate date'), { target: { value: '2027-02-01' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'TDS amount on certificate (INR)' }), { target: { value: '15' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record certificate' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toEqual(['/api/v1/b2b/receipts/r1/tds-certificate',
-      { form: '26AS', certificate_ref: 'SYNTH26AS-Q3', certificate_date: '2027-02-01' }]);
+    expect(writes()[0]).toEqual(['/api/v1/b2b/tds-certificates', { customer_id: 'c1', fy: '2026-27', quarter: 3,
+      certificate_no: 'SYNTH16A-Q3', certificate_date: '2027-02-01', amount: '15' }]);
     await noViolations(container);
   });
 

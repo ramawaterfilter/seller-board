@@ -144,10 +144,10 @@ def orders(conn, workspace, connector_id, store: StoreRef, tax_inclusive: bool) 
             write_refund(conn, store, refund, r["id"], "ingest", result)
             refunds += 1
         written += 1
-    held = len(result.held_closed_period)  # REQ-174: applied after the month is reopened
     return {
-        "orders_written": written - held,
-        "orders_held_closed_period": held,
+        "orders_written": written,
+        # REQ-174: orders of a closed month whose difference posted to the first open month
+        "orders_restated_as_delta": len(result.restated_as_delta),
         "orders_unchanged": skipped,
         "orders_invalid": invalid,
         "refund_rows": refunds,

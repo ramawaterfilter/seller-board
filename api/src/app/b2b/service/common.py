@@ -13,8 +13,7 @@ from app.b2b.repo import documents
 from app.errors import AppError
 from app.tax.domain.gst import resolve_rate
 from app.tax.service import masters as tax
-from app.workspace.domain.periods import next_key
-from app.workspace.service.periods import closed_months
+from app.workspace.service.periods import require_open
 
 GUARD_CODES = {  # trigger message -> (status, code, message)
     "MAKER_CHECKER_VIOLATION": (403, "Approval must be done by someone other than the maker."),
@@ -46,19 +45,11 @@ def guarded(conn):
         raise
 
 
-def require_open_period(conn, workspace, doc_date: date) -> None:
-    """REQ-174 / spec §7.4 posting step 1: a document dated in a closed month is not posted
-    (422 PERIOD_CLOSED); re-date it into an open month or reopen the period first."""
-    closed = closed_months(conn, workspace)
-    month = doc_date.strftime("%Y-%m")
-    if month in closed:
-        suggested = next_key(closed[-1])
-        raise AppError(
-            422,
-            "PERIOD_CLOSED",
-            f"Period {month} is closed; date the document in {suggested} or later.",
-            {"closed_period": month, "suggested_period": suggested},
-        )
+def require_open_period(conn, workspace, store_id, doc_date: date) -> None:
+    """REQ-174 / spec §7.4 posting step 1: a document dated in a closed month of its store (the
+    entity's B2B channel account, b2b.invoice.store_id) is not posted (422 PERIOD_CLOSED); re-date
+    it into an open month or reopen the period first."""
+    require_open(conn, workspace, store_id, doc_date, doc_date, "Posting this document")
 
 
 def load(conn, workspace, table: str, doc_id, revision: int | None = None) -> dict:

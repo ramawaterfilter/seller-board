@@ -26,22 +26,58 @@ def find_header(conn, params: dict):
     ).one_or_none()
 
 
-def in_closed_period(conn, params: dict) -> bool:
-    """REQ-174: the existing order posts in a closed month (by its stored date, or by the restated
-    date :ts) - a restatement would change that month (ws.posted_day, migration 0029)."""
+def posts_as_delta(conn, params: dict) -> bool:
+    """REQ-174: a restatement of this order is posted as a difference - its posted month (by the
+    stored date, or by the restated date :ts) is closed for its store, or it already carries
+    posted differences (its lines stay frozen from then on). ws.posted_day, migration 0031."""
     month = (
-        "to_char(ws.posted_day(h.workspace_id, ({ts} AT TIME ZONE s.timezone)::date,"
+        "to_char(ws.posted_day(h.workspace_id, h.store_id, ({ts} AT TIME ZONE s.timezone)::date,"
         " h.created_at), 'YYYY-MM')"
     )
-    closed = "ws.closed_before(h.workspace_id, {m}, 'infinity')"
+    closed = "ws.closed_before(h.workspace_id, h.store_id, {m}, 'infinity')"
     return conn.execute(
         text(f"""
         SELECT {closed.format(m=month.format(ts="h.order_ts"))}
             OR {closed.format(m=month.format(ts="CAST(:ts AS timestamptz)"))}
+            OR EXISTS (SELECT 1 FROM ledger.order_restatement d WHERE d.order_id = h.id)
         FROM ledger.order_header h JOIN ws.store s ON s.id = h.store_id
         WHERE h.id = :id AND h.workspace_id = :ws"""),
         params,
     ).scalar_one()
+
+
+def counted_lines(conn, params: dict) -> list[dict]:
+    """What the book counts per order line: the frozen line plus its posted differences."""
+    rows = conn.execute(
+        text("""
+        SELECT external_line_id, channel_sku, variant_id, currency, sum(qty) AS qty,
+               sum(item_price) AS item_price, sum(item_tax) AS item_tax,
+               sum(promo_discount) AS promo_discount, sum(shipping_price) AS shipping_price,
+               sum(shipping_tax) AS shipping_tax
+        FROM (
+          SELECT external_line_id, channel_sku, variant_id, currency, qty_ordered AS qty,
+                 item_price, item_tax, promo_discount, shipping_price, shipping_tax
+          FROM ledger.order_line WHERE order_id = :id AND workspace_id = :ws
+          UNION ALL
+          SELECT external_line_id, channel_sku, variant_id, currency, qty, item_price, item_tax,
+                 promo_discount, shipping_price, shipping_tax
+          FROM ledger.order_restatement WHERE order_id = :id AND workspace_id = :ws) x
+        GROUP BY external_line_id, channel_sku, variant_id, currency"""),
+        params,
+    ).mappings()
+    return [dict(r) for r in rows]
+
+
+def insert_restatement(conn, params: dict) -> None:
+    conn.execute(
+        text("""
+        INSERT INTO ledger.order_restatement(workspace_id, store_id, order_id, external_line_id,
+          channel_sku, variant_id, qty, item_price, item_tax, promo_discount, shipping_price,
+          shipping_tax, currency, raw_payload_id, revision_id)
+        VALUES (:ws, :store, :order, :ext, :sku, :variant, :qty, :item_price, :item_tax,
+          :promo_discount, :shipping_price, :shipping_tax, :currency, :raw, :rev)"""),
+        params,
+    )
 
 
 def insert_header(conn, params: dict) -> None:

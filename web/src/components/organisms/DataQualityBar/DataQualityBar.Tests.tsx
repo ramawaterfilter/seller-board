@@ -81,8 +81,9 @@ describe('REQ-081', () => {
       cleanup();
       quality = { status: 500 };
       render(bar());
-      expect(await screen.findByText('Data quality unavailable')).toBeDefined();
-    });
+      // a 500 is retried once (useApiGet RETRY_MS) before the quiet unavailable line shows
+      expect(await screen.findByText('Data quality unavailable', {}, { timeout: 6000 })).toBeDefined();
+    }, 10_000);
 
     it('hands a 401 to the session-expired path', async () => {
       quality = { status: 401 };

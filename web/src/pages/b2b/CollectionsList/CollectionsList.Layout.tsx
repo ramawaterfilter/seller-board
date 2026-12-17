@@ -7,7 +7,7 @@ import { EmptyState, ErrorState } from '../../../components/templates';
 import { send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';
-import { BUCKETS, type Aging, type CollectionsProps, type Cust, type Inv, type Policy, type Receipt } from './CollectionsList.Types';
+import { BUCKETS, type Aging, type CollectionsProps, type Cust, type Inv, type Policy, type Receipt, type TdsQuarter } from './CollectionsList.Types';
 
 /* Collections (SCR-125; REQ-110, REQ-111). Receipts are append-only (a bounced cheque is reversed
    by a new row); TDS withheld is recoverable, never bad debt; amounts come from the API in INR at
@@ -21,6 +21,22 @@ const inr = (amount: string | null) => money(amount, 'INR');
 type AgingRow = Cust & { total?: boolean };
 const strong = (r: AgingRow, v: string | null) => (r.total
   ? <Text weight="medium" tabular><MoneyText value={inr(v)} /></Text> : <MoneyText value={inr(v)} />);
+const TDS_BADGE = {
+  EXPECTED: <Badge tone="warning" label="TDS expected" />,
+  RECEIVED: <Badge tone="success" label="Received" />,
+  MISMATCH: <Badge tone="danger" label="Certificate differs" />,
+};
+const QUARTERS: DataColumn<TdsQuarter>[] = [
+  { key: 'customer', header: 'Customer', rowHeader: true, cell: q => <>{q.customer}<Text block tone="muted" size="xs">{q.customer_code}</Text></> },
+  { key: 'quarter', header: 'Quarter', cell: q => `FY ${q.fy} Q${q.quarter}`, className: 'whitespace-nowrap' },
+  { key: 'withheld', header: 'TDS withheld', align: 'right', cell: q => <><MoneyText value={inr(q.tds_withheld)} />
+    <Text block tone="muted" size="xs">{q.receipts} receipts</Text></> },
+  { key: 'certificate', header: 'Certificate', cell: q => (q.certificate_no
+    ? <>{q.certificate_no}<Text block tone="muted" size="xs">{q.certificate_date}</Text></> : '—') },
+  { key: 'amount', header: 'Certificate amount', align: 'right', cell: q => <MoneyText value={inr(q.certificate_amount)} /> },
+  { key: 'difference', header: 'Difference', align: 'right', cell: q => <MoneyText value={inr(q.difference)} /> },
+  { key: 'status', header: 'Status', cell: q => TDS_BADGE[q.status] },
+];
 const AGING: DataColumn<AgingRow>[] = [
   { key: 'customer', header: 'Customer', rowHeader: true, cell: c => <>{c.customer}{!c.total && <Text block tone="muted" size="xs">{c.customer_code}</Text>}</> },
   ...BUCKETS.map((b): DataColumn<AgingRow> => ({ key: b, header: `${b} days`, align: 'right', cell: c => strong(c, c.buckets[b]) })),
@@ -78,9 +94,9 @@ export function Collections(p: CollectionsProps) {
     { key: 'customer', header: 'Customer', cell: x => x.customer },
     { key: 'amount', header: 'Amount', align: 'right', cell: x => <MoneyText value={money(x.amount_received, x.currency)} /> },
     { key: 'tds', header: 'TDS', align: 'right', cell: x => <MoneyText value={money(x.tds_withheld, x.currency)} /> },
-    { key: 'tds_status', header: 'TDS certificate', cell: x => (x.tds_status === 'EXPECTED' ? <Badge tone="warning" label="TDS expected" />
-      : x.tds_status === 'RECEIVED' ? <><Badge tone="success" label="Received" />
-        <Text block size="xs">Form {x.tds_form} · {x.certificate_ref} · {x.certificate_date}</Text></> : null) },
+    { key: 'tds_status', header: 'TDS certificate', cell: x => (x.tds_status ? <>{TDS_BADGE[x.tds_status]}
+      {x.quarter_certificate_no ? <Text block size="xs">{x.tds_fy} Q{x.tds_quarter} · {x.quarter_certificate_no}</Text>
+        : x.certificate_ref && <Text block size="xs">Form {x.tds_form} · {x.certificate_ref} · {x.certificate_date}</Text>}</> : null) },
     { key: 'charges', header: 'Charges', align: 'right', cell: x => <MoneyText value={money(x.bank_charges, x.currency)} /> },
     { key: 'allocated', header: 'Allocated', align: 'right', cell: x => <MoneyText value={money(x.allocated, x.currency)} /> },
     { key: 'status', header: 'Status', cell: x => (x.reversal_of ? <Badge tone="neutral" label={`Reversal: ${x.reason ?? ''}`} />
@@ -139,38 +155,46 @@ export function Collections(p: CollectionsProps) {
       <DataTable caption="Receipts" columns={receipts} rows={d?.receipts ?? []} rowKey={x => x.id}
         empty={{ title: 'No receipts', detail: 'Record money received against posted invoices.' }} />
     </Panel>
-    {p.canWrite && <TdsCertificate {...p} receipts={(d?.receipts ?? []).filter(x => x.tds_status === 'EXPECTED')} onSaved={data.retry} />}
+    <Panel title="TDS certificates by quarter" flush
+      footer="One certificate per customer and financial-year quarter (April to June is Q1). It clears the TDS withheld on that customer's receipts dated in the quarter; a different amount shows as a difference. TDS rates and thresholds are settings, not yet confirmed by the CA.">
+      <DataTable caption="TDS certificates by customer and quarter" columns={QUARTERS} rows={d?.tds_quarters ?? []}
+        rowKey={q => `${q.customer_id}:${q.fy}:${q.quarter}`} loading={data.loading && !d}
+        empty={{ title: 'No TDS withheld', detail: 'Receipts with TDS withheld appear here by quarter.' }} />
+    </Panel>
+    {p.canWrite && <TdsCertificate {...p} customers={customers.data?.items ?? []} onSaved={data.retry} />}
     {p.canApprove && <CollectionPolicy {...p} onSaved={data.retry} />}
     <Text as="p" size="xs" tone="muted">Records only: the app never generates an e-invoice (IRN) or e-way bill and never files GST returns.
       GST rates come from the approved rate master (Tax masters) and are not CA-confirmed.</Text>
   </div>;
 }
 
-/** F-M05: record the Form 16A / 26AS reference that turns a receipt's TDS from expected to received
-    (once per receipt). TDS rates and thresholds stay settings, UNVERIFIED until the CA confirms them. */
-function TdsCertificate(p: CollectionsProps & { receipts: Receipt[]; onSaved: () => void }) {
+/** F-M05 (owner decision 2026-12-17): one TDS certificate (number, date, amount) per customer and
+    financial-year quarter. Recorded once. TDS rates and thresholds stay settings, UNVERIFIED until the CA confirms them. */
+function TdsCertificate(p: CollectionsProps & { customers: { id: string; legal_name: string; customer_code: string }[]; onSaved: () => void }) {
   const { busy, error, run } = useRunner(p.onSessionExpired, p.onSaved);
-  const blank = { receipt_id: '', form: '16A', certificate_ref: '', certificate_date: '' };
+  const blank = { customer_id: '', fy: '', quarter: '1', certificate_no: '', certificate_date: '', amount: '' };
   const [c, setC] = useState(blank);
-  if (!p.receipts.length) return null;
   function submit(e: FormEvent) {
     e.preventDefault();
-    const { receipt_id, ...body } = c;
-    void run(() => send('POST', `/b2b/receipts/${receipt_id}/tds-certificate`, p.workspace, p.csrf, body)).then(ok => { if (ok) setC(blank); });
+    void run(() => send('POST', '/b2b/tds-certificates', p.workspace, p.csrf, { ...c, quarter: Number(c.quarter) }))
+      .then(ok => { if (ok) setC(blank); });
   }
+  const trimmed = (k: keyof typeof blank) => (e: { target: { value: string } }) => setC({ ...c, [k]: e.target.value.trim() });
   return <form onSubmit={submit} aria-label="Record TDS certificate"><Panel title="Record TDS certificate"
-    footer="TDS stays expected until the customer's certificate is recorded. A certificate reference is recorded once per receipt.">
+    footer="TDS stays expected until the customer's certificate for the quarter is recorded. A certificate is recorded once per customer and quarter.">
     {error && <ErrorState message={error} />}
     <div className={FORM}>
-      <Field label="Receipt with TDS" className="sm:col-span-2">{f => <Select {...f} required value={c.receipt_id}
-        onChange={e => setC({ ...c, receipt_id: e.target.value })}><option value="">Choose…</option>
-        {p.receipts.map(x => <option key={x.id} value={x.id}>{x.receipt_date} · {x.customer} · TDS {x.tds_withheld} {x.currency}</option>)}</Select>}</Field>
-      <Field label="Certificate">{f => <Select {...f} value={c.form} onChange={e => setC({ ...c, form: e.target.value })}>
-        <option value="16A">Form 16A</option><option value="26AS">Form 26AS</option></Select>}</Field>
-      <Field label="Certificate reference">{f => <Input {...f} required pattern="^[A-Za-z0-9/\-]{1,40}$" value={c.certificate_ref}
-        onChange={e => setC({ ...c, certificate_ref: e.target.value.trim() })} />}</Field>
+      <Field label="Deductor (customer)" className="sm:col-span-2">{f => <Select {...f} required value={c.customer_id}
+        onChange={e => setC({ ...c, customer_id: e.target.value })}><option value="">Choose…</option>
+        {p.customers.map(x => <option key={x.id} value={x.id}>{x.legal_name} · {x.customer_code}</option>)}</Select>}</Field>
+      <Field label="Financial year" hint="For example 2026-27">{f => <Input {...f} required pattern="^20\d{2}-\d{2}$" value={c.fy} onChange={trimmed('fy')} />}</Field>
+      <Field label="Quarter">{f => <Select {...f} value={c.quarter} onChange={e => setC({ ...c, quarter: e.target.value })}>
+        <option value="1">Q1 (Apr–Jun)</option><option value="2">Q2 (Jul–Sep)</option><option value="3">Q3 (Oct–Dec)</option>
+        <option value="4">Q4 (Jan–Mar)</option></Select>}</Field>
+      <Field label="Certificate number">{f => <Input {...f} required pattern="^[A-Za-z0-9/\-]{1,40}$" value={c.certificate_no} onChange={trimmed('certificate_no')} />}</Field>
       <Field label="Certificate date">{f => <Input {...f} type="date" required value={c.certificate_date}
         onChange={e => setC({ ...c, certificate_date: e.target.value })} />}</Field>
+      <Field label="TDS amount on certificate (INR)">{f => <Input {...f} required inputMode="decimal" pattern={AMOUNT} value={c.amount} onChange={trimmed('amount')} />}</Field>
       <div><Button type="submit" variant="secondary" disabled={busy}>Record certificate</Button></div>
     </div>
   </Panel></form>;

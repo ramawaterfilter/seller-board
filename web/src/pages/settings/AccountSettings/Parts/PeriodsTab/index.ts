@@ -1,2 +1,2 @@
 export { PeriodsTab } from './PeriodsTab.Component';
-export type { PeriodsTabProps } from './PeriodsTab.Types';
+export type { PeriodStore, PeriodsTabProps } from './PeriodsTab.Types';

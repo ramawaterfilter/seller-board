@@ -70,6 +70,24 @@ describe('REQ-123 Shopify sync in the background worker (SCR-100)', () => {
     await screen.findByText('Latest sync (Scheduled): Stopped after its automatic retries — check the connection, then Sync now');
   });
 
+  it('clears the sync-status error by itself once the API answers again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    jobs = [job({ state: 'succeeded' })];
+    let down = true;  // the API is restarting for the first poll
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      String(url).endsWith('/jobs') && down ? new Response('{}', { status: 502 }) : original(url, init));
+    try {
+      view();
+      await screen.findByText(/Sync status could not be refreshed/);
+      down = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      await vi.waitFor(() => expect(screen.queryByText(/Sync status could not be refreshed/)).toBeNull());
+    } finally {
+      fetchMock.mockImplementation(original);
+    }
+  });
+
   it('keeps inline mode text unchanged', async () => {
     conn = { ...CONN, sync_runner: 'inline' };
     jobs = [job({ queued_at: '2026-01-01T00:00:00+00:00' })];

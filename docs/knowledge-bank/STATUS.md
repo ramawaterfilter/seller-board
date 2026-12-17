@@ -233,14 +233,18 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   RCI_SYNC_TIMEOUT_SECONDS (600; 3600 recommended for a first 60-day sync); store cards show
   queued / running / next sync. First real store (UK) connected read-only with client
   credentials; its first full sync had not yet completed when this was recorded.
-- WP-07 period close (2026-12-17, REQ-174 / CALC-024 / GV-025; branch wp-03/next-period):
-  workspace months in ws.period; close stores close_hash, reopen is latest-month only with
-  finance.period.reopen; late orders / refunds / fees post to the earliest open month with
-  ORIGINAL:<month> lineage (ws.posted_day, live); closed-month order restatements are held;
-  cost batches (trigger) and expenses that would change a closed month answer 422 PERIOD_CLOSED;
-  drift via GET /periods/{id}/drift and alert CLOSED_PERIOD_DRIFT. B2B posting into a closed month
-  answers 422 PERIOD_CLOSED (added at merge). Open: ad spend, profiles / rules / taxonomy / FX
-  edits are only drift-detected, not blocked; owner decisions listed in DECISIONS.md 2026-12-17.
+- WP-07 period close (2026-12-17, REQ-174 / CALC-024 / GV-025; reworked on branch
+  wp-07/period-close-v2 per the owner decisions, migration 0032_period_close_store): months close
+  per store (store timezone; workspace-level rows from 0029 count for every store); close_hash per
+  store; reopen is the store's latest closed month only with finance.period.reopen; late orders /
+  refunds / fees post to the store's earliest open month with ORIGINAL:<month> lineage
+  (ws.posted_day(ws, store, day, recorded_at), live); a restated closed-month order keeps its
+  frozen lines and its difference posts to the first open month (ledger.order_restatement);
+  cost batches, expenses, B2B posting (document's store), profiles, payment-fee rules, inclusion
+  rules, fee taxonomy, FX rates and store P&L settings that would change a closed month answer
+  422 PERIOD_CLOSED (month and store in details); drift via GET /periods/{id}/drift and alert
+  CLOSED_PERIOD_DRIFT. Open: ad spend, courier matching, product recovery %, SKU remapping and
+  header-only changes of frozen orders are only drift-detected (DECISIONS.md 2026-12-17).
 - WP-31 (2026-12-17): B2B price lists (b2b.price_list / price_list_item, customer price_list_id,
   invoice list price filled from the customer's tier; 0030_b2b_price_lists), TDS certificate per
   receipt (EXPECTED until recorded; receivables tds expected / received), B2B map regions by
@@ -354,8 +358,8 @@ switch barcode -> barcodes { type value } (deprecated in newer versions; see the
 Products: Hide / Show hidden shipped (display filter; test orders leave totals via Order rules).
 Follow-ups: cost forms now default to the store / reporting currency (never a silent INR);
 refunds and Order items show the Shopify order name (#1001; '#<number>' from the gid for
-orders synced before names were fetched); '*' grant on user.finance in Phoenix Water UK added at 05:00 UTC by a second save
-(audited, not by the agent; owner to confirm).
+orders synced before names were fetched); '*' grant on user.finance in Phoenix Water UK (05:00 UTC, 2026-12-16) confirmed as intended
+by the owner on 2026-12-17.
 
 Replica plan (REPLICA_PLAN.md) supersedes the order below for UI work: next is
 M10 is change-control gated (CC-001). Real Shopify data needs a human first: install the

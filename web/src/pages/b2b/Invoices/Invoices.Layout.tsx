@@ -59,7 +59,8 @@ export function Invoices(p: InvoicesProps) {
       <Button variant="ghost" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? undefined : r.id)}>
         {r.doc_no ?? `Draft · ${r.customer_code}`}</Button>
       {r.dedup_status in DEDUP && <Text block size="xs">{DEDUP[r.dedup_status]}</Text>}
-      {r.source === 'import' && <Text block size="xs" tone="muted">Imported</Text>}</> },
+      {r.source === 'import' && <Text block size="xs" tone="muted">Imported</Text>}
+      {r.discount_reason && <Text block size="xs">Discount above list maximum</Text>}</> },
     { key: 'customer', header: 'Customer', cell: r => r.customer },
     { key: 'date', header: 'Date', cell: r => r.doc_date, className: 'whitespace-nowrap' },
     { key: 'status', header: 'Status', cell: r => status(r.status) },
@@ -132,6 +133,7 @@ function InvoiceDetail(p: InvoicesProps & { id: string; me?: string; busy: boole
       Freight charged <MoneyText value={inr(inv.freight_taxable)} /> is taxed at the main line's rate. Amounts are in whole paise from approval.</>}>
     <DataTable caption="Lines" columns={columns} rows={inv.lines} rowKey={l => l.id} />
     <div className="flex flex-col gap-4 p-4 sm:p-5">
+      {inv.discount_reason && <Notice tone="warning">Discount above the price list's maximum. Maker's reason: {inv.discount_reason}</Notice>}
       {inv.rate_missing && <Notice tone="warning">A line has no approved GST rate for its HSN on this date; add it in Tax masters before approval.</Notice>}
       {inv.dedup_checks.length > 0 && <Notice>Duplicate check: {inv.dedup_checks.map(c =>
         `${c.outcome} (${c.candidate_source.replace(/_/g, ' ')}, ${c.rule.replace(/_/g, ' ')})`).join('; ')}</Notice>}

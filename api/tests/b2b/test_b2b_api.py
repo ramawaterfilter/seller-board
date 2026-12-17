@@ -1557,80 +1557,313 @@ def test_price_lists_crud_tiers_and_invoice_fill(env):
 
 
 @pytest.mark.req("REQ-110")
-def test_tds_expected_until_certificate_recorded(env):
-    """F-M05 / CALC-098: TDS withheld on a receipt is EXPECTED until its Form 16A / 26AS
-    reference is recorded (once); the expected-TDS total drops by exactly that amount."""
+def test_tds_certificate_per_customer_quarter(env):
+    """F-M05 / CALC-098 (owner decision 2026-12-17): one certificate (number, date, amount) per
+    customer x Indian FY quarter clears the EXPECTED TDS on that customer's receipts dated in the
+    quarter; RECEIVED when the amount equals the TDS withheld, MISMATCH with the difference
+    otherwise. Recorded once and audited; reversed receipts owe nothing; per-receipt references
+    recorded before the change stay readable and still count as RECEIVED."""
     cust = _customer(env, "C-042", tds_194q_deductor=True)
     inv = _posted(env, cust)
 
-    def receipt(tds, amount="1000"):
+    def receipt(tds, day, customer=cust, invoice=inv):
         body = {
-            "customer_id": cust,
-            "receipt_date": "2026-10-20",
+            "customer_id": customer,
+            "receipt_date": day,
             "mode": "bank_transfer",
-            "amount_received": amount,
+            "amount_received": "1000",
             "tds_withheld": tds,
-            "allocations": [{"invoice_id": inv["id"], "amount": amount, "tds": tds}],
+            "allocations": [{"invoice_id": invoice["id"], "amount": "1000", "tds": tds}],
         }
         return call(env, "maker", "POST", "/b2b/receipts", 201, json=body).json()["id"]
 
-    def state(rid):
+    def state():
         out = call(env, "maker", "GET", "/b2b/receivables", 200).json()
-        return out["tds"], next(x for x in out["receipts"] if x["id"] == rid)
+        quarters = {(q["customer_id"], q["fy"], q["quarter"]): q for q in out["tds_quarters"]}
+        return out["tds"], quarters, {r["id"]: r for r in out["receipts"]}
 
-    before, _ = state(receipt("0"))
-    with_tds = receipt("12.5")
-    totals, row = state(with_tds)
-    assert row["tds_status"] == "EXPECTED" and row["certificate_ref"] is None
-    assert Decimal(totals["expected"]) - Decimal(before["expected"]) == Decimal("12.5")
-    cert = {"form": "16A", "certificate_ref": "SYNTHCERT01", "certificate_date": "2027-01-15"}
-    no_tds = receipt("0")
-    r = call(env, "maker", "POST", f"/b2b/receipts/{no_tds}/tds-certificate", 422, json=cert)
-    assert code(r) == "TDS_NOT_WITHHELD"
+    def certify(quarter, amount, fy="2026-27", customer=cust, who="maker", expect=201):
+        body = {
+            "customer_id": customer,
+            "fy": fy,
+            "quarter": quarter,
+            "certificate_no": f"SYNTH16A-Q{quarter}",
+            "certificate_date": "2027-02-15",
+            "amount": amount,
+        }
+        return call(env, who, "POST", "/b2b/tds-certificates", expect, json=body)
+
+    before, _, _ = state()
+    oct_r, nov_r = receipt("12.5", "2026-10-20"), receipt("7.5", "2026-11-05")
+    jan_r = receipt("5", "2027-01-10")
+    bounced = receipt("5", "2026-12-01")
     call(
-        env,
-        "maker",
-        "POST",
-        f"/b2b/receipts/{with_tds}/tds-certificate",
-        400,
-        json=cert | {"certificate_ref": "bad ref!"},
+        env, "checker", "POST", f"/b2b/receipts/{bounced}/reverse", 201, json={"reason": "bounced"}
     )
-    call(env, "checker", "POST", f"/b2b/receipts/{with_tds}/tds-certificate", 404, json=cert)
-    done = call(
-        env, "maker", "POST", f"/b2b/receipts/{with_tds}/tds-certificate", 201, json=cert
-    ).json()
-    assert done["tds_status"] == "RECEIVED"
-    totals, row = state(with_tds)
-    assert (
-        row["tds_status"],
-        row["tds_form"],
-        row["certificate_ref"],
-        row["certificate_date"],
-    ) == (
+    totals, quarters, receipts = state()
+    q3, q4 = quarters[(cust, "2026-27", 3)], quarters[(cust, "2026-27", 4)]
+    assert (q3["tds_withheld"], q3["receipts"], q3["status"], q3["difference"]) == (
+        "20.0000",
+        2,
+        "EXPECTED",
+        None,
+    )  # the reversed receipt is not owed
+    assert q4["status"] == "EXPECTED" and receipts[oct_r]["tds_status"] == "EXPECTED"
+    assert receipts[bounced]["tds_status"] is None
+    assert Decimal(totals["expected"]) - Decimal(before["expected"]) == Decimal("25")
+
+    assert certify(3, "20").json()["quarter"] == 3
+    certify(4, "4")
+    totals, quarters, receipts = state()
+    q3, q4 = quarters[(cust, "2026-27", 3)], quarters[(cust, "2026-27", 4)]
+    assert (q3["status"], q3["difference"], q3["certificate_no"], q3["certificate_amount"]) == (
         "RECEIVED",
-        "16A",
-        "SYNTHCERT01",
-        "2027-01-15",
+        "0.0000",
+        "SYNTH16A-Q3",
+        "20.0000",
     )
+    assert (q4["status"], q4["difference"]) == ("MISMATCH", "-1.0000")
+    assert [receipts[r]["tds_status"] for r in (oct_r, nov_r, jan_r)] == [
+        "RECEIVED",
+        "RECEIVED",
+        "MISMATCH",
+    ]
     assert totals["expected"] == before["expected"]
-    assert Decimal(totals["received"]) - Decimal(before["received"]) == Decimal("12.5")
-    r = call(env, "maker", "POST", f"/b2b/receipts/{with_tds}/tds-certificate", 409, json=cert)
-    assert code(r) == "TDS_CERTIFICATE_SET_ONCE"
-    bounced = receipt("5")
-    call(
-        env,
-        "checker",
-        "POST",
-        f"/b2b/receipts/{bounced}/reverse",
-        201,
-        json={"reason": "cheque bounced"},
+    assert Decimal(totals["received"]) - Decimal(before["received"]) == Decimal("25")
+    # a certificate for a quarter without TDS shows the whole amount as the difference
+    certify(1, "3")
+    q1 = state()[1][(cust, "2026-27", 1)]
+    assert (q1["tds_withheld"], q1["status"], q1["difference"]) == ("0.0000", "MISMATCH", "3.0000")
+
+    assert code(certify(3, "20", expect=409)) == "TDS_CERTIFICATE_SET_ONCE"
+    assert code(certify(2, "1", fy="2026-28", expect=400)) == "VALIDATION_ERROR"
+    certify(2, "1", fy="2026-27x", expect=400)
+    certify(2, "1", customer=str(uuid4()), expect=404)
+    certify(2, "1", who="checker", expect=404)  # b2b.write records certificates
+
+    # a per-receipt reference recorded before the change (0030 rows) still reads RECEIVED
+    other = _customer(env, "C-044", tds_194q_deductor=True)
+    legacy = receipt("3", "2026-10-25", customer=other, invoice=_posted(env, other))
+    with env["engine"].begin() as c:
+        c.execute(
+            text("""INSERT INTO b2b.tds_certificate (workspace_id, receipt_id, form, certificate_ref,
+                    certificate_date, recorded_by) VALUES (:ws, :r, '16A', 'SYNTHOLD01', '2027-01-15', :u)"""),
+            {"ws": env["workspace"], "r": legacy, "u": env["users"]["maker"]},
+        )
+    _, quarters, receipts = state()
+    assert quarters[(other, "2026-27", 3)]["status"] == "RECEIVED"
+    assert (receipts[legacy]["tds_status"], receipts[legacy]["certificate_ref"]) == (
+        "RECEIVED",
+        "SYNTHOLD01",
     )
-    totals, row = state(bounced)
+    with env["engine"].connect() as c:
+        audited = c.execute(
+            text("""SELECT count(*) FROM platform.audit_log WHERE workspace_id = :ws
+                    AND action = 'b2b.tds_certificate_recorded' AND entity_id = :c"""),
+            {"ws": env["workspace"], "c": cust},
+        ).scalar_one()
+    assert audited == 3
+
+
+@pytest.mark.req("REQ-106")
+def test_discount_above_list_maximum_needs_a_reason(env):
+    """Owner decision 2026-12-17: a line discount above the price-list tier's max_disc_pct is
+    accepted only with a typed reason (one per document), stored on the draft, audited and shown
+    to the checker; at or below the maximum no reason is needed or kept. Maker != checker stays."""
+    v = env["variant"]
+    pl = _price_list(
+        env,
+        "PL-MAXD",
+        [{"variant_id": v, "min_qty": "1", "list_price": "1000", "max_disc_pct": "0.05"}],
+    ).json()
+    cust = _customer(env, "C-045", price_list_id=pl["id"])
+    line = {"variant_id": v, "warehouse_id": env["warehouse"], "hsn": "8421", "qty": "2"}
+
+    def body(*discs, **extra):
+        return {
+            "customer_id": cust,
+            "doc_date": DAY,
+            "lines": [line | {"disc_pct": d} for d in discs],
+        } | extra
+
+    r = call(env, "maker", "POST", "/b2b/invoices", 422, json=body("0.05", "0.1"))
+    assert code(r) == "DISCOUNT_REASON_REQUIRED" and r.json()["error"]["details"] == {"lines": [2]}
+    r = call(env, "maker", "POST", "/b2b/invoices", 422, json=body("0.1", discount_reason="   "))
+    assert code(r) == "DISCOUNT_REASON_REQUIRED"
+    # an explicit list price is still held to the tier's maximum
+    explicit = body("0.1") | {"lines": [line | {"disc_pct": "0.1", "list_price": "1200"}]}
+    assert code(call(env, "maker", "POST", "/b2b/invoices", 422, json=explicit)) == (
+        "DISCOUNT_REASON_REQUIRED"
+    )
+    reason = "SYNTH festival scheme agreed by sales head"
+    inv = call(
+        env, "maker", "POST", "/b2b/invoices", 201, json=body("0.1", discount_reason=reason)
+    ).json()
+    assert inv["discount_reason"] == reason
+    d = call(env, "checker", "GET", f"/b2b/invoices/{inv['id']}", 200).json()
+    assert d["discount_reason"] == reason
+    listed = call(env, "checker", "GET", "/b2b/invoices", 200, params={"status": "draft"}).json()
+    assert next(i for i in listed["items"] if i["id"] == inv["id"])["discount_reason"] == reason
+    with env["engine"].connect() as c:
+        after = c.execute(
+            text("""SELECT after FROM platform.audit_log WHERE workspace_id = :ws
+                    AND action = 'b2b.invoice_drafted' AND entity_id = :id"""),
+            {"ws": env["workspace"], "id": inv["id"]},
+        ).scalar_one()
+    assert after == {"discount_reason": reason}
+    approved = call(
+        env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", 200, json={"revision": 1}
+    ).json()
+    assert approved["revision"] == 2
+    # at the maximum: no reason needed, and a typed one is not kept
+    ok = call(
+        env, "maker", "POST", "/b2b/invoices", 201, json=body("0.05", discount_reason=reason)
+    ).json()
+    assert ok["discount_reason"] is None
+    # editing a draft re-checks: lowering the discount clears the stored reason
+    big = call(
+        env, "maker", "POST", "/b2b/invoices", 201, json=body("0.2", discount_reason=reason)
+    ).json()
+    r = call(
+        env, "maker", "PUT", f"/b2b/invoices/{big['id']}", 422, json=body("0.2") | {"revision": 1}
+    )
+    assert code(r) == "DISCOUNT_REASON_REQUIRED"
+    upd = call(
+        env, "maker", "PUT", f"/b2b/invoices/{big['id']}", 200, json=body("0") | {"revision": 1}
+    ).json()
+    assert upd["discount_reason"] is None
     assert (
-        row["tds_status"] is None and totals["expected"] == before["expected"]
-    )  # reversed: not owed
-    r = call(env, "maker", "POST", f"/b2b/receipts/{bounced}/tds-certificate", 409, json=cert)
-    assert code(r) == "ALREADY_REVERSED"
+        call(env, "maker", "GET", f"/b2b/invoices/{big['id']}", 200).json()["discount_reason"]
+        is None
+    )
+
+
+def _import(env, content, mode="validate_only", expect=200, name="prices.csv"):
+    body = {
+        "legal_entity_id": str(env["entity"]),
+        "mode": mode,
+        "file_name": name,
+        "content": content,
+    }
+    return call(env, "maker", "POST", "/b2b/price-lists/import", expect, json=body)
+
+
+@pytest.mark.req("REQ-106")
+def test_price_list_import_validate_then_commit(env):
+    """REQ-106 / owner decision 2026-12-17: price-list CSV import. validate_only returns row
+    errors and writes nothing (no audit); commit creates missing lists and puts tiers, replacing
+    the live tier with the same list + SKU + min qty + valid_from (retired, never removed), bumps
+    the list revision, writes one audit row and is idempotent per file. Prices are ex-GST: a
+    tax-inclusive list is refused on create and on import. Limits: 1 MB / 5,000 rows, 200 errors."""
+    v = env["variant"]
+    tier = {"variant_id": v, "min_qty": "1", "list_price": "1000"}
+    r = _price_list(env, "PL-INCL", [tier], expect=400, tax_inclusive=True)
+    assert (
+        code(r) == "VALIDATION_ERROR" and "tax_inclusive" in r.json()["error"]["details"]["fields"]
+    )
+    existing = _price_list(env, "PL-EXIST", [tier]).json()
+    cust = _customer(env, "C-046", price_list_id=existing["id"])
+    head = "list_code,list_name,sku,min_qty,price,currency,valid_from,valid_to,max_disc_pct,tax_inclusive\n"
+
+    def audits():
+        with env["engine"].connect() as c:
+            return c.execute(
+                text("""SELECT count(*) FROM platform.audit_log WHERE workspace_id = :ws
+                        AND action = 'b2b.price_list_imported'"""),
+                {"ws": env["workspace"]},
+            ).scalar_one()
+
+    bad = head + "\n".join(
+        [
+            "PL-NEW1,,SKU-GF-17L,1,900,INR,2026-04-01,,,",  # new list without a name
+            "PL-EXIST,,SKU-NOPE,1,900,INR,2026-04-01,,,",
+            "PL-EXIST,,SKU-GF-17L,1,=1+1,INR,2026-04-01,,,",
+            "PL-EXIST,,SKU-GF-17L,1,900,USD,2026-04-01,,,",
+            "PL-EXIST,,SKU-GF-17L,1,900,INR,2026-03-01,,,",  # before the list starts
+            "PL-EXIST,,SKU-GF-17L,2,900,INR,2026-04-01,,1.5,",
+            "PL-EXIST,,SKU-GF-17L,3,900,INR,2026-04-01,,,true",
+            "PL-EXIST,,SKU-GF-17L,4,900,INR,2026-04-01,2026-01-01,,",
+            "PL-EXIST,,SKU-GF-17L,5,900.12345,INR,2026-04-01,,,",
+            "PL-EXIST,,SKU-GF-17L,6,900,INR,2026-04-01,,,",
+            "PL-EXIST,,SKU-GF-17L,6,950,INR,2026-04-01,,,",
+        ]
+    )
+    out = _import(env, bad).json()
+    assert [(e["row"], e["code"]) for e in out["errors"]] == [
+        (2, "LIST_NAME_REQUIRED"),
+        (3, "UNKNOWN_SKU"),
+        (4, "FORMULA_REJECTED"),
+        (5, "CURRENCY_MISMATCH"),
+        (6, "OUTSIDE_LIST_DATES"),
+        (7, "INVALID_PERCENT"),
+        (8, "TAX_INCLUSIVE_REJECTED"),
+        (9, "INVALID_DATE"),
+        (10, "INVALID_AMOUNT"),
+        (12, "DUPLICATE_ROW"),
+    ]
+    r = _import(env, bad, mode="commit", expect=422)
+    assert code(r) == "IMPORT_HAS_ERRORS" and len(r.json()["error"]["details"]["fields"]) == 10
+    good = head + "\n".join(
+        [
+            "PL-EXIST,ignored for existing lists,SKU-GF-17L,1,980,INR,2026-04-01,,0.05,false",
+            "PL-EXIST,,SKU-GF-17L,5,940.5,INR,2026-04-01,,,",
+            "pl-new1,SYNTH imported list,SKU-GF-17L,1,1100,INR,2026-05-01,2027-03-31,,",
+            "PL-NEW1,,SKU-GF-17L,10,1050,INR,2026-04-15,,0.1,",
+        ]
+    )
+    out = _import(env, good).json()
+    assert out == {"rows": 4, "valid_rows": 4, "lists_created": 1, "replaced": 1, "errors": []}
+    assert audits() == 0 and "PL-NEW1" not in {
+        x["code"] for x in call(env, "maker", "GET", "/b2b/price-lists", 200).json()["items"]
+    }  # validate_only writes nothing
+    done = _import(env, good, mode="commit").json()
+    assert (done["lists_created"], done["replaced"], done["already_committed"]) == (1, 1, False)
+    lists = {
+        x["code"]: x for x in call(env, "maker", "GET", "/b2b/price-lists", 200).json()["items"]
+    }
+    assert lists["PL-EXIST"]["revision"] == 2 and lists["PL-EXIST"]["name"] == "SYNTH list PL-EXIST"
+    assert [
+        (i["min_qty"], i["list_price"], i["max_disc_pct"]) for i in lists["PL-EXIST"]["items"]
+    ] == [
+        ("1.0000", "980.0000", "0.050000"),
+        ("5.0000", "940.5000", None),
+    ]
+    new = lists["PL-NEW1"]
+    assert (new["name"], new["currency"], new["valid_from"], new["valid_to"]) == (
+        "SYNTH imported list",
+        "INR",
+        "2026-04-15",
+        None,
+    )
+    assert _quote(env, cust, "6")["list_price"] == "940.5000"
+    again = _import(env, good, mode="commit").json()
+    assert again["already_committed"] is True and audits() == 2
+    with env["engine"].connect() as c:
+        kept = c.execute(
+            text("SELECT count(*) FROM b2b.price_list_item WHERE price_list_id = :pl"),
+            {"pl": existing["id"]},
+        ).scalar_one()
+    assert kept == 3  # the replaced tier is retired, never removed
+    history = call(env, "maker", "GET", "/b2b/price-lists/import", 200).json()
+    assert "list_code" in history["template"]
+    assert [(h["file_name"], h["documents"]) for h in history["items"]] == [("prices.csv", 4)]
+    # limits: 200 errors returned, 5,000 rows, columns
+    many = head + "\n".join("PL-EXIST,,SKU-NOPE,1,1,INR,2026-04-01,,," for _ in range(250))
+    assert len(_import(env, many).json()["errors"]) == 200
+    huge = head + "\n".join(
+        f"PL-BIG,Big,SKU-GF-17L,{n},1,INR,2026-04-01,,," for n in range(1, 5002)
+    )
+    assert code(_import(env, huge, expect=422)) == "IMPORT_TOO_LARGE"
+    assert code(_import(env, "sku,price\nA,1", expect=422)) == "IMPORT_COLUMNS"
+    body = {
+        "legal_entity_id": str(uuid4()),
+        "mode": "validate_only",
+        "file_name": "x.csv",
+        "content": good,
+    }
+    call(env, "maker", "POST", "/b2b/price-lists/import", 404, json=body)
+    body["legal_entity_id"] = str(env["entity"])
+    call(env, "checker", "POST", "/b2b/price-lists/import", 404, json=body)  # b2b.write
 
 
 @pytest.mark.req("REQ-015")

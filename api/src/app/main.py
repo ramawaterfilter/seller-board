@@ -4,6 +4,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from redis.asyncio import Redis
 
+from app.advertising.api.routes import router as ad_spend_router
 from app.alerts.api.routes import router as alerts_router
 from app.b2b.api.routes import router as b2b_router
 from app.costing.api.costs import router as costs_router
@@ -97,6 +98,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(profit_router, prefix="/api/v1")
     app.include_router(costing_router, prefix="/api/v1")
     app.include_router(costs_router, prefix="/api/v1")
+    app.include_router(ad_spend_router, prefix="/api/v1")
     app.include_router(refunds_router, prefix="/api/v1")
     app.include_router(courier_router, prefix="/api/v1")
     app.include_router(customers_router, prefix="/api/v1")

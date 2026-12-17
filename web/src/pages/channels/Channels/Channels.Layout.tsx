@@ -27,6 +27,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
   const [jobs, setJobs] = useState<Record<string, Job[]>>({});
   const [demo, setDemo] = useState(false);
   const [error, setError] = useState('');
+  const [pollError, setPollError] = useState(false);  // cleared by the next good poll
   const [loading, setLoading] = useState(!preview);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
@@ -72,11 +73,13 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
       }));
       if (abort.signal.aborted) return;
       const next: Record<string, Job[]> = {};
+      let failed = false;
       for (const result of results) {
         if (result.status === 'fulfilled') next[result.value[0]] = result.value[1];
         else if (result.reason instanceof ApiError && result.reason.status === 401) { onSessionExpired(); return; }
-        else setError('Sync status could not be refreshed. Check the API and reload connections.');
+        else failed = true;
       }
+      setPollError(failed);  // a blip (e.g. the API restarting) clears itself on the next poll
       setJobs(next);
       let completed = false, active = false;
       for (const [id, records] of Object.entries(next)) {
@@ -87,7 +90,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
       }
       if (completed) void reload();
       // Idle stores are not polled; Sync now / Refresh reload the connections, which restarts this effect.
-      if (active) timer = setTimeout(() => void poll(), 5000);
+      if (active || failed) timer = setTimeout(() => void poll(), 5000);  // a failed poll retries
     }
     void poll();
     return () => { abort.abort(); clearTimeout(timer); };
@@ -186,6 +189,8 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
       <Notice tone="info"><Text weight="medium">Read-only integration</Text> · No customer names, emails or addresses imported</Notice>
     </Panel>
     {error && <ErrorState message={error} retry={() => { setError(''); void reload(); }} />}
+    {pollError && !error && <ErrorState message="Sync status could not be refreshed. Check the API and reload connections."
+      retry={() => { setPollError(false); void reload(); }} />}
     {notice && <Notice tone="success">{notice}</Notice>}
     {preview ? <EmptyState title="Connect your stores after signing in" detail="You can add all five stores here. Preview does not access Shopify or save connections." />
       : !canManage ? <EmptyState title="Connection management access required" detail="Choose your local integration workspace, or ask your administrator for connectors.manage access." />

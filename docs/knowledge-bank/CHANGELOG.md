@@ -1518,3 +1518,44 @@ directly.
   `test_b2b_post_gaps.py`.
 - Conservative build choices that need owner confirmation are recorded in DECISIONS.md
   2026-12-17.
+
+## 2026-12-17 — WP-07 period close per store (owner decisions)
+
+Branch `wp-07/period-close-v2`, migration `0032_period_close_store` (additive; down_revision
+`0030_b2b_price_lists`). Months close per store in the store's timezone; workspace-level rows
+from 0029 stay readable and count for every store. Restated orders of a closed month keep their
+frozen lines; the difference goes to `ledger.order_restatement` and posts to the store's first
+open month (ORIGINAL:<month>). Database triggers refuse settings that would change a closed
+month (profiles, payment-fee rules, inclusion rules, fee taxonomy, FX rates, store P&L
+settings) and the cost-batch guard is per store; expenses and B2B posting check the store.
+Periods tab: store column, store filter, store picker on "Add month", restated-order counts.
+
+Checks run on a throwaway PostgreSQL 16 (port 55471): alembic upgrade / downgrade -1 / upgrade,
+one head; pytest profit, golden, costing, ledger, ingestion, b2b, architecture and
+platform/test_error_codes; ruff check api; check_register.py; reference_calcs.py 155/155;
+web `tsc -b` and vitest (settings + guards). Full suite not run here (run after merge).
+
+## 2026-12-17 — module pipeline merged (owner Q&A per module)
+
+- Modules were built in parallel worktrees as soon as each one's questions were answered:
+  1. period close per store with restatement deltas and settings guards (migration
+     `0032_period_close_store`, renumbered from 0031 at merge);
+  2. B2B discount reason, price-list import and TDS per customer x quarter
+     (`0031_b2b_discount_tds`);
+  3. Hypothesis dev dependency and property tests;
+  4. sign-in copy;
+  5. the `*` grant confirmed, and the PR description prepared at `.tmp/PR_DESCRIPTION.md` for
+     the owner.
+- At merge:
+  - the DECISIONS.md conflict was resolved (both entries kept);
+  - the period-close invariant was converted to Hypothesis;
+  - Hypothesis found an allocation remainder bug, which was fixed (`calcs.allocate`: largest
+    weight).
+
+## 2026-12-17 — WP-37 manual ad spend (ESTIMATE)
+
+- Owner request: ad spend typed as an indirect expense did not reach Advertising / ROAS / POAS /
+  MER / TACOS. Added manual ad accounts, monthly totals spread over the month's days and a daily
+  CSV import (validate then commit), writing `csv_upload` spend through the ledger writer
+  (`app/advertising`, `/api/v1/ad-spend/*`, migration `0033_manual_ad_spend`), and a "Manual ad
+  spend" tab on SCR-030. Design in DECISIONS.md.

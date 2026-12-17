@@ -1,9 +1,10 @@
 /* Layer: templates > AuthLayout. Purpose: the frame of the pages before a workspace is open
    (session loading, sign in, workspace choice): brand header with actions, optional brand column,
-   content (in a card beside the brand column), footer. Eyebrows keep the mockup's capitals as
-   literal text (owner decision pending); no tracking, weight 500. No data. */
+   content (in a card beside the brand column), footer. Eyebrows are the Eyebrow atom (capitals kept,
+   owner decision 2026-12-17). No data. */
 import { ShieldCheck } from 'lucide-react';
 import { Brand } from '../../atoms/Brand';
+import { Eyebrow } from '../../atoms/Eyebrow';
 import type { AuthHeading, AuthLayoutProps } from './AuthLayout.Types';
 
 function Heading({ heading, level, id }: { heading: AuthHeading; level: 'h1' | 'h2'; id: string }) {
@@ -11,7 +12,7 @@ function Heading({ heading, level, id }: { heading: AuthHeading; level: 'h1' | '
   return <div className="flex flex-col gap-2">
     {heading.icon && <span aria-hidden="true" className="mb-3 inline-flex size-12 items-center justify-center rounded-lg
       bg-accent-soft text-accent">{heading.icon}</span>}
-    <span className="text-xs font-medium text-accent">{heading.eyebrow}</span>
+    <Eyebrow>{heading.eyebrow}</Eyebrow>
     <H id={id} className="m-0 text-xl font-medium tracking-normal text-text">{heading.title}</H>
     <div className="text-sm text-muted">{heading.lead}</div>
   </div>;
@@ -31,7 +32,7 @@ export function AuthLayout({ actions, banner, intro, heading, busy, children, se
       ? 'mx-auto grid w-full max-w-5xl flex-1 items-center gap-8 px-4 py-6 lg:grid-cols-[1fr_26rem] lg:gap-20 lg:py-12'
       : 'mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6 px-4 py-8 lg:py-16'}>{/* 26rem card column (420 px) */}
       {intro && <div className="flex flex-col items-center gap-5 text-center lg:items-start lg:text-left">
-        <span className="text-xs font-medium text-accent">{intro.eyebrow}</span>
+        <Eyebrow>{intro.eyebrow}</Eyebrow>
         <h1 className="m-0 text-[1.75rem] leading-tight font-medium tracking-normal text-text lg:text-[2.5rem]">
           {/* display size: no token above xl (22 px) */}
           {intro.title}<br /><span className="text-accent">{intro.accent}</span></h1>

@@ -23,6 +23,7 @@ dev = [
     "httpx>=0.28,<0.29",
     "ruff>=0.11,<0.12",
     "pre-commit>=4,<5",
+    "hypothesis>=6.177.1",
 ]
 
 [tool.pytest.ini_options]

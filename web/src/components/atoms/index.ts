@@ -2,6 +2,7 @@ export * from './Badge';
 export * from './Brand';
 export * from './Button';
 export * from './Checkbox';
+export * from './Eyebrow';
 export * from './IconButton';
 export * from './Input';
 export * from './Money';

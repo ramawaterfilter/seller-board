@@ -36,16 +36,20 @@ class WriteResult:
     duplicates: int = 0
     unclassified_fee_codes: set[str] = field(default_factory=set)
     unmapped_skus: set[str] = field(default_factory=set)
-    # REQ-174: restatements of orders posted in a closed month, held (raw kept, ledger unchanged)
-    held_closed_period: set[str] = field(default_factory=set)
+    # REQ-174: orders of a closed month restated as posted differences (their lines stay frozen)
+    restated_as_delta: set[str] = field(default_factory=set)
 
 
 def _canonical(body: dict) -> str:
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def append_raw(conn, store: StoreRef, kind: str, fact, source_ts: datetime | None) -> UUID | None:
+def append_raw(
+    conn, store: StoreRef, kind: str, fact, source_ts: datetime | None, nonce: str = ""
+) -> UUID | None:
     """Append the canonical body to ing.raw_payload; None when this exact content exists.
+    `nonce` makes a deliberate re-entry of earlier content a new receipt (manual ad spend
+    A -> B -> A); callers that pass one skip unchanged facts themselves.
 
     ponytail: same key scheme as ingestion.service.shopify.record_page; merge the two when
     Shopify ingestion moves to the worker (M9).
@@ -53,7 +57,8 @@ def append_raw(conn, store: StoreRef, kind: str, fact, source_ts: datetime | Non
     body = to_body(fact)
     digest = hashlib.sha256(_canonical(body).encode()).hexdigest()
     ext = external_id(kind, fact)
-    idem = hashlib.sha256(f"{store.connector_id}:{kind}:{ext}:{digest}".encode()).hexdigest()
+    key = f"{store.connector_id}:{kind}:{ext}:{digest}" + (f":{nonce}" if nonce else "")
+    idem = hashlib.sha256(key.encode()).hexdigest()
     raw_id, now = uuid4(), datetime.now(UTC)
     claimed = raw.claim_receipt(
         conn,
@@ -171,13 +176,10 @@ def write_order(
         )
     else:
         order_id, previous_rev, previous_no = existing
-        if orders.in_closed_period(
+        if orders.posts_as_delta(
             conn, {"ws": store.workspace_id, "id": order_id, "ts": order.order_ts}
         ):
-            # Closed months are immutable (REQ-174). The raw version is stored; the order keeps
-            # its closed-month values until the month is reopened, when the next normalisation
-            # (its raw id differs from the ledger's) applies the restatement.
-            result.held_closed_period.add(order.external_order_id)
+            _post_delta(conn, store, order, order_id, raw_id, rev_id, result)
             return
         # ponytail: diff records which values were re-stated, not a full JSON Patch.
         _record_revision(
@@ -219,6 +221,89 @@ def write_order(
                 "rev": rev_id,
             },
         )
+
+
+DELTA = ("qty", "item_price", "item_tax", "promo_discount", "shipping_price", "shipping_tax")
+
+
+def restatement_delta(counted: list[dict], new: list[dict]) -> list[dict]:
+    """REQ-174: signed rows (new minus counted) per (line, sku, variant, currency); a line whose
+    variant or currency changed is reversed under the old key and booked under the new one."""
+
+    def keyed(rows):
+        out: dict[tuple, dict] = {}
+        for r in rows:
+            key = (r["external_line_id"], r["channel_sku"], r["variant_id"], r["currency"])
+            acc = out.setdefault(key, dict.fromkeys(DELTA, 0))
+            for c in DELTA:
+                acc[c] += r[c]
+        return out
+
+    old, fresh = keyed(counted), keyed(new)
+    rows = []
+    for key in sorted(old.keys() | fresh.keys(), key=str):
+        diff = {c: fresh.get(key, {}).get(c, 0) - old.get(key, {}).get(c, 0) for c in DELTA}
+        if any(diff.values()):
+            ext, sku, variant, currency = key
+            rows.append({"ext": ext, "sku": sku, "variant": variant, "currency": currency, **diff})
+    return rows
+
+
+def _post_delta(conn, store: StoreRef, order: Order, order_id, raw_id, rev_id, result) -> None:
+    """A closed month keeps its figures (REQ-174, owner decision 2026-12-17): the order's lines
+    stay as closed and the difference is appended to ledger.order_restatement, which the book
+    posts in the store's first open month with ORIGINAL:<month> lineage. Header-only changes
+    (status, tags, destination) are not posted while the lines are frozen.
+    Re-running a normalisation finds no difference and writes nothing (idempotent)."""
+    params = {"ws": store.workspace_id, "id": order_id}
+    variants = _variant_ids(conn, store, order)
+    new = [
+        {
+            "external_line_id": ln.external_line_id,
+            "channel_sku": ln.channel_sku,
+            "variant_id": variants.get(ln.channel_sku),
+            "currency": order.currency,
+            "qty": ln.qty,
+            "item_price": ln.item_price,
+            "item_tax": ln.item_tax,
+            "promo_discount": ln.promo_discount,
+            "shipping_price": ln.shipping_price,
+            "shipping_tax": ln.shipping_tax,
+        }
+        for ln in order.lines
+    ]
+    rows = restatement_delta(orders.counted_lines(conn, params), new)
+    if not rows:
+        return
+    no = revisions.count_for(conn, "order_restatement", order_id) + 1
+    _record_revision(
+        conn,
+        rev_id,
+        store,
+        "order_restatement",
+        order_id,
+        no,
+        "restatement",
+        raw_id,
+        {"posted_as_delta": sorted({r["ext"] for r in rows})},
+    )
+    for r in rows:
+        orders.insert_restatement(
+            conn,
+            {
+                **{c: r[c] for c in DELTA},
+                "ws": store.workspace_id,
+                "store": store.id,
+                "order": order_id,
+                "ext": r["ext"],
+                "sku": r["sku"],
+                "variant": r["variant"],
+                "currency": r["currency"],
+                "raw": raw_id,
+                "rev": rev_id,
+            },
+        )
+    result.restated_as_delta.add(order.external_order_id)
 
 
 def _order_refs(conn, store: StoreRef, external_order: str | None, external_line: str | None):
@@ -355,14 +440,19 @@ WRITERS = {
 
 
 def ingest(
-    conn, store: StoreRef, facts, cause: str = "ingest", result: WriteResult | None = None
+    conn,
+    store: StoreRef,
+    facts,
+    cause: str = "ingest",
+    result: WriteResult | None = None,
+    nonce: str = "",
 ) -> WriteResult:
     """Raw-first write of each fact; identical content is skipped (ingest idempotent)."""
     result = result or WriteResult()
     for fact in facts:
         kind, writer = WRITERS[type(fact)]
         source_ts = getattr(fact, "order_ts", None) or getattr(fact, "posted_ts", None)
-        raw_id = append_raw(conn, store, kind, fact, source_ts)
+        raw_id = append_raw(conn, store, kind, fact, source_ts, nonce)
         if raw_id is None:
             result.duplicates += 1
             continue

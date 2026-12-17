@@ -10,7 +10,14 @@ import json
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
-from app.b2b.domain.receivables import BUCKETS, dso, ecl, receivable, tds_incremental
+from app.b2b.domain.receivables import (
+    BUCKETS,
+    dso,
+    ecl,
+    receivable,
+    tds_incremental,
+    tds_quarter_status,
+)
 from app.b2b.repo import customers as customer_repo
 from app.b2b.repo import receivables as repo
 from app.b2b.service.common import dec, guarded
@@ -243,26 +250,61 @@ def reverse_receipt(conn, workspace, user_id, receipt_id, reason: str) -> dict:
     return {"id": row, "reversal_of": receipt_id}
 
 
-def record_certificate(conn, workspace, user_id, receipt_id, body: dict) -> dict:
-    """F-M05: the Form 16A / 26AS reference that turns a receipt's TDS from EXPECTED into
-    RECEIVED. Recorded once per receipt; only live receipts with TDS withheld qualify."""
-    r = repo.original_receipt(conn, workspace, receipt_id)
-    if r is None:
-        raise AppError(404, "NOT_FOUND", "Receipt was not found.")
-    if r["tds_withheld"] == 0:
-        raise AppError(422, "TDS_NOT_WITHHELD", "No TDS was withheld on this receipt.")
-    if repo.is_reversed(conn, receipt_id):
-        raise AppError(409, "ALREADY_REVERSED", "This receipt is reversed.")
-    row = repo.insert_certificate(conn, workspace, receipt_id, user_id, body)
+def record_quarter_certificate(conn, workspace, user_id, body: dict) -> dict:
+    """F-M05 (owner decision 2026-12-17): one TDS certificate (number, date, amount in INR) per
+    customer x Indian FY quarter; it clears the EXPECTED TDS on that customer's receipts dated in
+    the quarter. Recorded once. Rates and thresholds stay settings (⚠ UNVERIFIED)."""
+    if customer_repo.entity_of(conn, workspace, body["customer_id"]) is None:
+        raise AppError(404, "NOT_FOUND", "Customer was not found.")
+    start, end = body["fy"].split("-")
+    if (int(start) + 1) % 100 != int(end):
+        raise AppError(
+            400,
+            "VALIDATION_ERROR",
+            "Financial year is written like 2026-27.",
+            {"fields": {"fy": "Use the form 2026-27."}},
+        )
+    row = repo.insert_quarter_certificate(
+        conn, workspace, user_id, body | {"amount": dec(body["amount"])}
+    )
     if row is None:
         raise AppError(
-            409, "TDS_CERTIFICATE_SET_ONCE", "A certificate is already recorded for this receipt."
+            409,
+            "TDS_CERTIFICATE_SET_ONCE",
+            "A certificate is already recorded for this customer and quarter.",
         )
-    return {"id": row, "receipt_id": receipt_id, "tds_status": "RECEIVED"}
+    return {
+        "id": row,
+        "customer_id": body["customer_id"],
+        "fy": body["fy"],
+        "quarter": body["quarter"],
+    }
 
 
-def list_receipts(conn, workspace) -> list[dict]:
-    return repo.list_receipts(conn, workspace)
+def tds_quarters(conn, workspace) -> list[dict]:
+    """Customer x quarter: TDS withheld, the certificate, the difference and the status."""
+    out = []
+    for q in repo.tds_quarters(conn, workspace):
+        status, difference = tds_quarter_status(
+            q["tds_withheld"], q["certificate_amount"], q["legacy_cleared"]
+        )
+        out.append(q | {"status": status, "difference": difference})
+    return out
+
+
+def list_receipts(conn, workspace, quarters: list[dict] | None = None) -> list[dict]:
+    """Receipts; a receipt's TDS reads MISMATCH when its quarter certificate differs."""
+    quarters = tds_quarters(conn, workspace) if quarters is None else quarters
+    mismatch = {
+        (q["customer_id"], q["fy"], q["quarter"]) for q in quarters if q["status"] == "MISMATCH"
+    }
+    out = []
+    for r in repo.list_receipts(conn, workspace):
+        key = (r["customer_id"], r["tds_fy"], r["tds_quarter"])
+        if r["tds_status"] == "RECEIVED" and r["quarter_certificate_no"] and key in mismatch:
+            r = r | {"tds_status": "MISMATCH"}
+        out.append(r)
+    return out
 
 
 def policy(conn, workspace) -> list[dict]:

@@ -125,7 +125,7 @@ def post(conn, workspace, user_id, note_id, revision: int, doc_no: str | None) -
     # Spec §7.4: maker or checker may post, only after a different person approved it.
     if note["status"] != "approved":
         raise AppError(409, "INVALID_STATE_TRANSITION", "Only approved credit notes can be posted.")
-    require_open_period(conn, workspace, note["doc_date"])
+    require_open_period(conn, workspace, note["store_id"], note["doc_date"])
     number, mode = attach_number(
         conn, workspace, note["legal_entity_id"], note["fy"], "credit_note", note_id, doc_no
     )

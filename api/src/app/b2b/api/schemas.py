@@ -81,6 +81,7 @@ class PriceListBody(Strict):
     code: str = Field(pattern=CODE)
     name: str = Field(min_length=1, max_length=80)
     currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")
+    tax_inclusive: bool = False  # accepted only as false: B2B list prices are ex-GST
     valid_from: date
     valid_to: date | None = None
     items: list[PriceItemBody] = Field(default_factory=list, max_length=500)
@@ -93,10 +94,24 @@ class PriceListUpdate(PriceListBody):
     legal_entity_id: UUID | None = None
 
 
-class CertificateBody(Strict):
-    form: Literal["16A", "26AS"]
-    certificate_ref: str = Field(pattern=r"^[A-Za-z0-9/-]{1,40}$")
+class TdsCertificateBody(Strict):
+    """F-M05: one TDS certificate per customer x Indian FY quarter (Apr-Jun = Q1)."""
+
+    customer_id: UUID
+    fy: str = Field(pattern=r"^20[0-9]{2}-[0-9]{2}$")
+    quarter: int = Field(ge=1, le=4)
+    certificate_no: str = Field(pattern=r"^[A-Za-z0-9/-]{1,40}$")
     certificate_date: date
+    amount: str = Field(pattern=AMOUNT)
+
+
+class PriceListImportBody(Strict):
+    """REQ-106 price-list CSV for one selling entity: validate_only, then commit."""
+
+    legal_entity_id: UUID
+    mode: Literal["validate_only", "commit"]
+    file_name: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=1_000_000)
 
 
 class LineBody(Strict):
@@ -128,6 +143,8 @@ class InvoiceBody(Strict):
     ) = None
     external_ref: str | None = Field(default=None, max_length=60, pattern=r"^[A-Za-z0-9/_. -]+$")
     notes: str | None = Field(default=None, max_length=500)
+    # Required (422 DISCOUNT_REASON_REQUIRED) when a line discount exceeds the list's max_disc_pct.
+    discount_reason: str | None = Field(default=None, max_length=300)
     lines: list[LineBody] = Field(min_length=1, max_length=200)
 
 

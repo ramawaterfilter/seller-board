@@ -25,3 +25,10 @@ def count_for_spend_day(conn, entity_id) -> int:
         SELECT count(*) FROM ledger.revision WHERE entity_type='ad_spend_day' AND entity_id=:id"""),
         {"id": entity_id},
     ).scalar_one()
+
+
+def count_for(conn, entity_type: str, entity_id) -> int:
+    return conn.execute(
+        text("SELECT count(*) FROM ledger.revision WHERE entity_type = :t AND entity_id = :id"),
+        {"t": entity_type, "id": entity_id},
+    ).scalar_one()

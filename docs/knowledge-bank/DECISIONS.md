@@ -207,30 +207,138 @@ The owner chose the following, so the code now matches spec §7.4, §6.3, §5.3 
   - Retries happen only in worker mode; inline runs have no worker.
   - Not done: honouring `Retry-After` from the provider (the backoff step is used instead).
 
-## 2026-12-17 — period close and WP-31 build choices (conservative; owner to confirm)
+## 2026-12-17 — period close: owner decisions; WP-31 build choices
 
-Period close (REQ-174, CALC-024, GV-025) was built with these choices:
-- Periods are workspace-level calendar months. The cookbook's per-store x month grain is not
-  built.
-- Late orders, refunds and fees post live to the earliest open month with `ORIGINAL:<month>`
-  lineage (`ws.posted_day`). No `posted_period_key` column is stored.
-- A restated order in a closed month is held, not posted as a reverse-and-rebook delta. It
-  applies after reopen.
-- Cost batches and expenses that would change a closed month are refused with 422 `PERIOD_CLOSED`
-  and a suggested open month. They are not auto-posted with lineage. B2B posting is refused the
-  same way.
-- Only the latest closed month can be reopened (422 `LATER_PERIOD_CLOSED`). Its late postings
-  return to their own month on reopen.
-- These are detected by `close_hash` drift but not blocked: profiles, inclusion rules, fee
-  taxonomy, FX, ad spend restatements and courier matching. A sync that commits just after a
-  close lands in the closed month, and the drift check catches it.
+The owner decided period close (REQ-174, CALC-024, GV-025) as follows; the code follows it
+(migration `0032_period_close_store`):
+- **Per-store periods.** Each store's months close separately (`ws.period.store_id` set; the
+  store's timezone sets the month bounds and the "has ended" check). The Periods tab lists months
+  per store with a store filter; close, reopen and the drift check work per store, and only a
+  store's latest closed month can be reopened (422 `LATER_PERIOD_CLOSED`). A workspace-level row
+  (store_id NULL) from before 0031 stays readable and counts as closed for every store; new
+  closes are per store.
+- Late orders, refunds and fees post live to the store's earliest open month with
+  `ORIGINAL:<month>` lineage (`ws.posted_day(ws, store, day, recorded_at)`); no
+  `posted_period_key` column is stored. Reopening returns them to their own month.
+- **A restated order of a closed month posts the difference.** Its lines stay as closed (frozen
+  from then on); new minus counted per line (units, price, tax, promo, shipping; a remapped
+  variant is reversed and re-booked) is appended to `ledger.order_restatement` and read by the
+  book at the store's first open month, COGS at the order's own day. The closed month and its
+  close hash do not move; compat == CM still holds. Header-only changes (status, tags,
+  destination, payment method) of a frozen order are not posted; refunds and fees still arrive
+  as their own events.
+- **Late costs unchanged:** cost batches and expenses that would change a closed month are
+  refused with 422 `PERIOD_CLOSED` naming the month and store and a suggested month. An
+  all-store batch or a workspace-wide expense is refused when any store's month would change.
+  B2B posting checks the document's store (`b2b.invoice.store_id`).
+- **Settings that would alter a closed month are refused** (422 `PERIOD_CLOSED`, month and store
+  in `details`), by database triggers so every write path meets them: shipping / pick-pack and
+  return profiles and payment-fee rules (by their effective dates), order inclusion rules (when a
+  matched order posts in a closed month), fee taxonomy reclassification (when an event of the
+  code posts in a closed month), FX rates (`ws.currency_rate`, from the rate date on) and the
+  store's P&L settings (timezone, currency, tax basis, shipping policy, refund booking, refunded
+  COGS policy, pending returns). Edits that only touch open months go through.
+- Still detected only by `close_hash` drift (`CLOSED_PERIOD_DRIFT`): product unsellable-recovery
+  %, SKU remapping of existing lines, ad spend restatements, courier matching, and a sync that
+  commits just after a close.
 
-WP-31 choices:
-- One TDS certificate reference per receipt. Per customer x quarter needs CA input.
-- `max_disc_pct` on price lists is stored but not enforced (no approval note).
-- Inclusive price lists are not used for filling prices.
-- There is no price-list CSV import.
+WP-31 choices (the first four were superseded the same day by the owner decisions below):
+- ~~One TDS certificate reference per receipt. Per customer x quarter needs CA input.~~
+- ~~`max_disc_pct` on price lists is stored but not enforced (no approval note).~~
+- ~~Inclusive price lists are not used for filling prices.~~
+- ~~There is no price-list CSV import.~~
 - Exports use region key `EXPORT`.
 - Map regions use ISO state codes (IN-TG / IN-OD / IN-CG). If Shopify ship-to regions are ever
   requested, their codes (possibly TS / OR / CT) need mapping to these keys, or one state shows
   as two rows. Today Shopify regions are not requested (Level 2).
+
+## 2026-12-17 — owner UI decisions on the sign-in copy and the parity profile
+
+- **Eyebrows kept.** The small capitals labels (sign-in, workspace picker, sidebar group
+  captions) stay as in the mockup: capitals from the text, 12 px, no letter-spacing. They are
+  one atom, `components/atoms/Eyebrow`, the only exception to the sentence-case rule in
+  `web/docs/visual-quality.md`. The data-quality caption was never capitals and stays
+  "Data quality".
+- **Sign-in headline is "Sign in"** (was "Welcome back"); the product name stays in the lead
+  under it.
+- **Period tiles keep their five colours** (parity profile). They stay colour-blind safe: each
+  tile is named by its period text and forecast is also dashed.
+- Login and the workspace picker were already in `pages/auth/<Screen>/` with the atomic
+  layers; the structure guard's allow-list was already empty, so it did not change.
+
+WP-31 owner decisions (2026-12-17), built in migration 0031 `b2b_discount_tds` (additive):
+- Discount above the list maximum needs a reason. When a line discount is above its price-list
+  tier's `max_disc_pct` (filled or typed list price alike), the draft is accepted only with one
+  typed reason per document (`discount_reason`, 3-300 characters); otherwise 422
+  `DISCOUNT_REASON_REQUIRED` with `details.lines`. The reason is stored on `b2b.invoice`, written
+  to the draft's audit row and shown to the checker on SCR-124 (list flag + detail notice). No
+  excess -> no reason kept; editing a draft re-checks. Maker != checker is unchanged. The invoice
+  CSV import has no reason column, so an imported line above the maximum fails at commit with
+  that code.
+- Price-list import (REQ-106): `POST /b2b/price-lists/import` for one selling entity, CSV only
+  (the B2B import is CSV only). Columns `list_code, list_name, sku, min_qty, price, currency,
+  valid_from`, optional `valid_to, max_disc_pct` (a fraction, like the API) and `tax_inclusive`
+  (true is refused). The owner's "list name" is split into a code (identifies the list) and a
+  name (needed only to create a new list; an existing list keeps its name). New lists start at
+  their earliest row and stay open-ended; rows for existing lists must start inside the list's
+  dates and use its currency. Commit replaces the live tier with the same list + SKU + min qty +
+  valid_from (soft-deleted, never removed), bumps the list revision, writes one audit row and is
+  idempotent per entity x file SHA-256 (`b2b.price_list_import`). Limits as the cost import: 1 MB,
+  5,000 rows, 200 errors returned. The entry is on SCR-126 ("What to import: Price lists").
+- TDS certificates per customer x quarter (F-M05): one certificate (number, date, amount in INR)
+  per customer x Indian FY quarter (Apr-Jun = Q1) in `b2b.tds_quarter_certificate`, recorded once
+  (409 `TDS_CERTIFICATE_SET_ONCE`; no correction path yet). It clears EXPECTED TDS on that
+  customer's live receipts dated in the quarter. Per quarter: TDS withheld (INR at the receipt
+  rate), certificate amount, difference (certificate - withheld) and status EXPECTED / RECEIVED /
+  MISMATCH; receipts in a MISMATCH quarter read MISMATCH. `POST /b2b/tds-certificates` replaces
+  the per-receipt endpoint. The 0030 per-receipt `b2b.tds_certificate` rows stay readable: such a
+  receipt still reads RECEIVED, and a quarter whose receipts all have one reads RECEIVED (their
+  meaning was not migrated: they carry no amount). Rates and thresholds stay settings
+  (UNVERIFIED until CA sign-off).
+- Prices stay ex-GST: `tax_inclusive=true` is refused with 400 `VALIDATION_ERROR`
+  (`details.fields.tax_inclusive`) on create / update and as row error `TAX_INCLUSIVE_REJECTED`
+  on import.
+
+## 2026-12-17 — WP-37 manual ad spend (owner request)
+
+The owner typed monthly ad spend as an indirect expense, so it counted in net profit but not
+as Advertising, and ROAS / POAS / MER / TACOS showed "—". Manual ad spend now feeds the
+Advertising line (REQ-117, F-D19; CALC-079 / 030 / 031 / 059). Spend only (marketing omitted
+v0.3): no campaigns, no platform calls, no write scopes.
+- New `app/advertising` context (schema `ads`). Manual accounts are `ads.ad_account` rows with
+  `manual = true`, a `name` (unique per workspace, case-insensitive; CSV rows name it) and the
+  one `store_id` they feed (migration `0033_manual_ad_spend`, additive). Legal entity and
+  timezone come from the store, currency defaults to the store's; `external_account_id` is a
+  generated `MANUAL-…` key; `spend_source = 'connector'`. Accounts can be paused / resumed
+  (paused: no new spend, existing spend stays).
+- Behind them is one `ing.connector` per workspace (deterministic id; `CON-05` / `read` /
+  `disconnected` are the only values the 0003 CHECKs allow, as in the demo seeder; config
+  `{"manual_ad_spend": true}`, no store, no credential). It is hidden from the connections list
+  and, having no store, never counts towards store freshness.
+- Every manual day is written as `ads.ad_spend_day` `source = 'csv_upload'` (ESTIMATE, flag
+  `AD_SPEND_ESTIMATE`, "est.") through the raw-first ledger writer (raw payload + revision,
+  cause `manual_edit`, later writes `restatement`). An `api` row of the same account x day is
+  never overwritten (rule 15); such days are reported as `superseded_days`.
+- Monthly total: spread evenly over the calendar days of the month with `calcs.allocate`
+  (equal weights, quantum 0.0001), so the days sum back exactly. Days whose manual value is
+  unchanged are skipped, so re-entering the same figure writes nothing and a new figure
+  replaces the month. Because a re-entry can repeat earlier content (A -> B -> A), these writes
+  pass a per-request nonce into the raw idempotency key (`writer.ingest(nonce=...)`; empty
+  nonce = old behaviour).
+- Delete month: the month's `csv_upload` days are restated to 0 through the writer (no DELETE
+  grant on `ads.*`; replay from raw reproduces the deletion). A day restated to 0 no longer
+  raises `AD_SPEND_ESTIMATE` (profit `spend_aggregates`), and the month disappears from the list.
+- Daily CSV (`date, account, amount, currency`): validate_only -> commit with the cost-import
+  limits (1 MB, 5,000 rows, first 200 errors, formula cells refused). Row errors:
+  `UNKNOWN_ACCOUNT`, `AD_ACCOUNT_PAUSED`, `CURRENCY_MISMATCH` (must equal the account's),
+  `INVALID_AMOUNT`, `INVALID_DATE`, `PERIOD_CLOSED`, `DUPLICATE_ROW`. Idempotency is per day
+  (unchanged days are skipped) rather than per file hash, so an identical file writes nothing.
+- A month in a closed period of the account's store: 422 `PERIOD_CLOSED` with the suggested
+  month. New envelope codes `AD_ACCOUNT_EXISTS` (409) and `AD_ACCOUNT_PAUSED` (422). Grants:
+  `costing.read` / `costing.write`, like Expenses. Every write is audited.
+- Web: no register screen id fits, and `routes.ts` is generated, so "Manual ad spend" is a
+  `?tab=ad-spend` tab of SCR-030 (Indirect expenses), the pattern SCR-064 uses; `nav.ts` holds
+  register screens only, so it has no entry of its own.
+- Open: linking a manual account to a later real API account (CON-02/08/09) is not built; until
+  it is, an API connector for the same platform account creates a different `ad_account`, and
+  the owner must delete the manual months to avoid counting both.
