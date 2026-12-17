@@ -20,6 +20,8 @@ from app.costing.repo import imports as import_repo
 from app.costing.service import records
 from app.costing.service.stores import workspace_today
 from app.errors import AppError
+from app.workspace.domain.periods import last_day, next_key
+from app.workspace.service.periods import closed_months
 
 Q4 = Decimal("0.0001")
 ELEMENTS = ("purchase", "freight", "duty", "insurance", "inbound", "other")
@@ -327,6 +329,16 @@ def run_import(
     # One batch per product and start date (same rule as manual entry, BATCH_EXISTS): a repeated
     # row in the file is an error; an existing batch with the same cost is an unchanged re-send
     # (recurring feeds resend old rows) and is skipped; a different cost on that date is an error.
+    closed = closed_months(conn, workspace)
+    if closed:  # REQ-174: a batch dated in or before a closed month would change its COGS
+        through, suggested = last_day(closed[-1]), next_key(closed[-1])
+        message = f"Closed through {closed[-1]}; date it {suggested} or later."
+        errors += [
+            {"row": g[0], "field": "receipt_date", "code": "PERIOD_CLOSED", "message": message}
+            for g in good
+            if g[2] <= through
+        ]
+        good = [g for g in good if g[2] > through]
     existing = import_repo.batches_on(conn, workspace, {g[1] for g in good})
     fresh, unchanged, first_row = [], 0, {}
     for n, variant, day, cost, cur, comment in good:

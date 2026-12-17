@@ -152,6 +152,7 @@ All reads, in the single transaction opened by `profit/api/common.py::run`; ever
 |---|---|---|---|
 | `ws.workspace`, `ws.store`, `ws.legal_entity`, `ws.channel` | R | `workspace_id`, store id | read transaction, no locks |
 | `ws.permission_scope`, `ws."user"` | R | user x function `profit.read` x market scope | same |
+| `ws.period` | R | `ws.posted_day(workspace, local day, recorded_at)` per ledger row | same |
 | `ws.currency_rate` | R | id (returned as `fx_rate_ids` lineage) | same |
 | `ledger.order_header`, `ledger.order_line` | R | order id; store-local day | same |
 | `ledger.refund_event`, `ledger.fee_event`, `ledger.fee_taxonomy` | R | event id | same |
@@ -194,7 +195,7 @@ No writes, no audit rows.
 | Refund booking day | `repo/read.py::refund_aggregates` | refund date or, by store setting, order date (CALC-082) |
 | Daily P&L too long | `service/views.py::pnl_table` | more than 93 days at `grain=day` -> 400 `VALIDATION_ERROR` |
 | YoY on 29 Feb | `service/periods.py::compare_range` | maps to 28 Feb (REQ-118) |
-| Closed periods | none in this flow | profit reads `ws.period` nowhere; the book is recomputed from the ledger, so period-close immutability is enforced upstream, not here |
+| Closed periods (REQ-174, CALC-024, GV-025) | `repo/read.py::ORDER_DAY`, `REFUND_DAY`, `RETURN_DAY`, `FEE_DAY` -> SQL `ws.posted_day` (migration 0029) | an order / refund / fee recorded after its month was closed is bucketed on the first day of the earliest month open when it was recorded; COGS still looks up the store-local day. `ws.period` rows are read per row. Restated orders of a closed month are held by the ledger writer; cost batches and expenses into closed months are refused (422 `PERIOD_CLOSED`); anything else is caught by `close_hash` drift (`CLOSED_PERIOD_DRIFT`) |
 
 ## 6. Errors
 | Code | Status | When |

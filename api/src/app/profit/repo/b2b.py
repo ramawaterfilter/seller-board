@@ -9,11 +9,11 @@ def b2b_aggregates(
 ) -> list[dict]:
     """Posted B2B documents (the only B2B source for profit: b2b.v_posted_sales_fact) per
     store / day / variant / kind, in INR at the document rate (CALC-099), with period-method
-    unit cost on the document date (CALC-096). Sales to a group entity are eliminated in the
+    unit cost on the document date (CALC-096). Region rows key on the place of supply (CALC-111). Sales to a group entity are eliminated in the
     consolidated view (CALC-101); in a single-entity view they are ordinary sales."""
     detail = {
         "variant": "CAST(NULL AS text)",
-        "region": "CAST('IN' AS text)",
+        "region": "f.region_key",  # CALC-111: place of supply (IN-KA) or EXPORT
         "order": "CAST(f.doc_id AS text)",
     }[grain]
     rows = (
@@ -47,7 +47,7 @@ def b2b_doc_counts(
     """Posted B2B invoices per store / day (the order count of the B2B channel)."""
     detail = {
         "variant": "CAST(NULL AS text)",
-        "region": "CAST('IN' AS text)",
+        "region": "f.region_key",  # CALC-111: place of supply (IN-KA) or EXPORT
         "order": "CAST(f.doc_id AS text)",
     }[grain]
     return [

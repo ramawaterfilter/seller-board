@@ -120,6 +120,7 @@ def aging(conn, workspace, as_of: date | None = None) -> dict:
         "buckets": totals,
         "outstanding": sum(totals.values(), ZERO),
         "ecl": total_ecl,
+        "tds": repo.tds_totals(conn, workspace),
         "udyam_unknown": any(s["udyam_registered"] is None for s in settings.values()),
     }
 
@@ -240,6 +241,24 @@ def reverse_receipt(conn, workspace, user_id, receipt_id, reason: str) -> dict:
     if row is None:
         raise AppError(409, "ALREADY_REVERSED", "This receipt is already reversed.")
     return {"id": row, "reversal_of": receipt_id}
+
+
+def record_certificate(conn, workspace, user_id, receipt_id, body: dict) -> dict:
+    """F-M05: the Form 16A / 26AS reference that turns a receipt's TDS from EXPECTED into
+    RECEIVED. Recorded once per receipt; only live receipts with TDS withheld qualify."""
+    r = repo.original_receipt(conn, workspace, receipt_id)
+    if r is None:
+        raise AppError(404, "NOT_FOUND", "Receipt was not found.")
+    if r["tds_withheld"] == 0:
+        raise AppError(422, "TDS_NOT_WITHHELD", "No TDS was withheld on this receipt.")
+    if repo.is_reversed(conn, receipt_id):
+        raise AppError(409, "ALREADY_REVERSED", "This receipt is reversed.")
+    row = repo.insert_certificate(conn, workspace, receipt_id, user_id, body)
+    if row is None:
+        raise AppError(
+            409, "TDS_CERTIFICATE_SET_ONCE", "A certificate is already recorded for this receipt."
+        )
+    return {"id": row, "receipt_id": receipt_id, "tds_status": "RECEIVED"}
 
 
 def list_receipts(conn, workspace) -> list[dict]:

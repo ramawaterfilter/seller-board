@@ -206,3 +206,31 @@ The owner chose the following, so the code now matches spec §7.4, §6.3, §5.3 
     `SYNC_DEAD`. The API reports both names.
   - Retries happen only in worker mode; inline runs have no worker.
   - Not done: honouring `Retry-After` from the provider (the backoff step is used instead).
+
+## 2026-12-17 — period close and WP-31 build choices (conservative; owner to confirm)
+
+Period close (REQ-174, CALC-024, GV-025) was built with these choices:
+- Periods are workspace-level calendar months. The cookbook's per-store x month grain is not
+  built.
+- Late orders, refunds and fees post live to the earliest open month with `ORIGINAL:<month>`
+  lineage (`ws.posted_day`). No `posted_period_key` column is stored.
+- A restated order in a closed month is held, not posted as a reverse-and-rebook delta. It
+  applies after reopen.
+- Cost batches and expenses that would change a closed month are refused with 422 `PERIOD_CLOSED`
+  and a suggested open month. They are not auto-posted with lineage. B2B posting is refused the
+  same way.
+- Only the latest closed month can be reopened (422 `LATER_PERIOD_CLOSED`). Its late postings
+  return to their own month on reopen.
+- These are detected by `close_hash` drift but not blocked: profiles, inclusion rules, fee
+  taxonomy, FX, ad spend restatements and courier matching. A sync that commits just after a
+  close lands in the closed month, and the drift check catches it.
+
+WP-31 choices:
+- One TDS certificate reference per receipt. Per customer x quarter needs CA input.
+- `max_disc_pct` on price lists is stored but not enforced (no approval note).
+- Inclusive price lists are not used for filling prices.
+- There is no price-list CSV import.
+- Exports use region key `EXPORT`.
+- Map regions use ISO state codes (IN-TG / IN-OD / IN-CG). If Shopify ship-to regions are ever
+  requested, their codes (possibly TS / OR / CT) need mapping to these keys, or one state shows
+  as two rows. Today Shopify regions are not requested (Level 2).

@@ -34,7 +34,7 @@ export interface Pnl extends Envelope {
   compare: CompareWindow | null;
 }
 export interface RegionRow {
-  key: string; country: string | null; region: string | null; detail: 'region' | 'country' | 'unknown';
+  key: string; country: string | null; region: string | null; detail: 'region' | 'country' | 'unknown' | 'export';
   orders: number; metrics: Metrics;
 }
 export interface Regions extends Envelope { items: RegionRow[]; unallocated: Metrics | null; totals: Metrics }

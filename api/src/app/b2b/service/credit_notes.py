@@ -5,7 +5,7 @@ trigger), GST reversed on the invoice's heads unless it is a commercial (non-GST
 SQL in repo/credit_notes.py."""
 
 from app.b2b.repo import credit_notes as repo
-from app.b2b.service.common import attach_number, dec, guarded, load
+from app.b2b.service.common import attach_number, dec, guarded, load, require_open_period
 from app.b2b.service.stock import restock
 from app.errors import AppError
 from app.tax.domain.gst import ZERO, cn_deadline, gst_split, quantise
@@ -125,6 +125,7 @@ def post(conn, workspace, user_id, note_id, revision: int, doc_no: str | None) -
     # Spec §7.4: maker or checker may post, only after a different person approved it.
     if note["status"] != "approved":
         raise AppError(409, "INVALID_STATE_TRANSITION", "Only approved credit notes can be posted.")
+    require_open_period(conn, workspace, note["doc_date"])
     number, mode = attach_number(
         conn, workspace, note["legal_entity_id"], note["fy"], "credit_note", note_id, doc_no
     )

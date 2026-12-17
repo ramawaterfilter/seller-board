@@ -9,12 +9,13 @@ xpass forces the adapter to be registered. Never edit golden_vectors.json to pas
 
 import json
 from collections import defaultdict
-from datetime import date, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from app.profit.domain import calcs, pnl
+from app.workspace.domain import periods as period_rules
 
 ROOT = Path(__file__).resolve().parents[3]
 REGISTER = json.loads((ROOT / "engineering/scope_register.json").read_text(encoding="utf-8"))
@@ -62,6 +63,22 @@ def D(x) -> Decimal:  # noqa: N802 - test shorthand
 def _age_hours(since: str, until: str) -> Decimal:
     parse = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))  # noqa: E731
     return D(int((parse(until) - parse(since)).total_seconds())) / 3600
+
+
+def _late_correction(i):
+    """CALC-024 / GV-025 (REQ-174): a correction recorded after its month was closed (here at the
+    end of that month) posts to the earliest open month with lineage; the closed month is 0."""
+    closed = i["closed_period"]
+    close_time = datetime.combine(
+        period_rules.first_day(period_rules.next_key(closed)), time(), UTC
+    )
+    recorded = datetime.combine(date.fromisoformat(i["correction_date"]), time(), UTC)
+    posted, lineage = period_rules.posting(i["original_period"], {closed: close_time}, recorded)
+    return {
+        "posted_period": posted,
+        "closed_period_delta": D(i["amount"]) if posted == closed else D(0),
+        "lineage": lineage,
+    }
 
 
 def _fees(i):
@@ -815,6 +832,7 @@ ADAPTERS = {
     "GV-034": _bridge,
     "GV-098": _cashflow,
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
+    "GV-025": _late_correction,
     "GV-026": lambda i: {
         "amortized": calcs.amortize(D(i["fee"]), i["days_in_month"], i["day_count"])
     },

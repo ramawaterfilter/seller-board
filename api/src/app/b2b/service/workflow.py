@@ -7,7 +7,7 @@ SQL in repo/invoices.py."""
 
 from app.b2b.domain.receivables import add_months
 from app.b2b.repo import invoices as repo
-from app.b2b.service.common import attach_number, guarded, load
+from app.b2b.service.common import attach_number, guarded, load, require_open_period
 from app.b2b.service.invoices import _totals, check_duplicates
 from app.b2b.service.stock import dispatch
 from app.errors import AppError
@@ -107,6 +107,7 @@ def post(conn, workspace, user_id, invoice_id, revision: int, doc_no: str | None
     # Spec §7.4: maker or checker may post, only after a different person approved it.
     if inv["status"] != "approved":
         raise AppError(409, "INVALID_STATE_TRANSITION", "Only approved invoices can be posted.")
+    require_open_period(conn, workspace, inv["doc_date"])
     lines = repo.stored_lines(conn, invoice_id)
     rates, _, totals = _totals(
         conn, workspace, inv["doc_date"], lines, inv, inv["supply_type"], True

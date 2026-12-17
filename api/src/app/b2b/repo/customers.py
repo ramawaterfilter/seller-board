@@ -31,7 +31,7 @@ def entity_of(conn, workspace, customer_id):
 def list_with_totals(conn, workspace):
     return conn.execute(
         text("""
-        SELECT c.*, e.name AS entity, t.name AS territory, sp.display_name AS salesperson,
+        SELECT c.*, e.name AS entity, t.name AS territory, sp.display_name AS salesperson, pl.code AS price_list,
           (SELECT count(*) FROM b2b.invoice i WHERE i.customer_id = c.id AND i.status = 'posted') AS posted_invoices,
           (SELECT COALESCE(sum(i.grand_total), 0) FROM b2b.invoice i
              WHERE i.customer_id = c.id AND i.status = 'posted')
@@ -41,6 +41,7 @@ def list_with_totals(conn, workspace):
         FROM b2b.customer c JOIN ws.legal_entity e ON e.id = c.legal_entity_id
         LEFT JOIN b2b.territory t ON t.id = c.territory_id
         LEFT JOIN b2b.salesperson sp ON sp.id = c.salesperson_id
+        LEFT JOIN b2b.price_list pl ON pl.id = c.price_list_id
         WHERE c.workspace_id = :ws ORDER BY c.customer_code"""),
         {"ws": workspace},
     ).mappings()

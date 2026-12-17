@@ -9,7 +9,8 @@ import type { AuditRow, Fail, PrivacyRequest, TabStore, Write } from './AccountT
 
 export const ACCOUNT_TABS = [
   { id: 'entity', label: 'Entity & market' }, { id: 'tax', label: 'Tax' }, { id: 'calc', label: 'Calculation logic' },
-  { id: 'retention', label: 'Retention' }, { id: 'privacy', label: 'Privacy' }, { id: 'history', label: 'History' },
+  { id: 'periods', label: 'Periods' }, { id: 'retention', label: 'Retention' }, { id: 'privacy', label: 'Privacy' },
+  { id: 'history', label: 'History' },
 ] as const;
 export type AccountTab = typeof ACCOUNT_TABS[number]['id'];
 

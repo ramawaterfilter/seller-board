@@ -27,11 +27,8 @@ def sources(conn, workspace, stores: list[dict], start: date, end: date) -> dict
         "to": end,
         "elim": any(s.get("group_view") for s in stores),
     }
-    day = read.LOCAL_DAY.format(ts="h.order_ts")
-    refund_day = (  # CALC-082 booking day, as refund_aggregates
-        f"CASE WHEN s.refund_booking = 'order_date' AND h.id IS NOT NULL THEN {day} "
-        f"ELSE {read.LOCAL_DAY.format(ts='r.posted_ts')} END"
-    )
+    day = read.ORDER_DAY  # posted days, as the book (REQ-174)
+    refund_day = read.REFUND_DAY  # CALC-082 booking day, as refund_aggregates
     orders = f"""FROM ledger.order_header h JOIN ws.store s ON s.id = h.store_id
         WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {read.EXCLUDED}"""
@@ -51,7 +48,7 @@ def sources(conn, workspace, stores: list[dict], start: date, end: date) -> dict
           (SELECT count(*) FROM ledger.fee_event f JOIN ws.store s ON s.id = f.store_id
              LEFT JOIN ledger.order_header h ON h.id = f.order_id
              WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores)
-               AND {read.LOCAL_DAY.format(ts="f.posted_ts")} BETWEEN :from AND :to
+               AND {read.FEE_DAY} BETWEEN :from AND :to
                AND NOT {read.COSTS_DROPPED}) AS fee_events,
           (SELECT count(DISTINCT (ad_account_id, day)) FROM ads.ad_spend_day
              WHERE workspace_id = :ws AND store_id = ANY(:stores)

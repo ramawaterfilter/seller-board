@@ -36,6 +36,8 @@ class WriteResult:
     duplicates: int = 0
     unclassified_fee_codes: set[str] = field(default_factory=set)
     unmapped_skus: set[str] = field(default_factory=set)
+    # REQ-174: restatements of orders posted in a closed month, held (raw kept, ledger unchanged)
+    held_closed_period: set[str] = field(default_factory=set)
 
 
 def _canonical(body: dict) -> str:
@@ -169,6 +171,14 @@ def write_order(
         )
     else:
         order_id, previous_rev, previous_no = existing
+        if orders.in_closed_period(
+            conn, {"ws": store.workspace_id, "id": order_id, "ts": order.order_ts}
+        ):
+            # Closed months are immutable (REQ-174). The raw version is stored; the order keeps
+            # its closed-month values until the month is reopened, when the next normalisation
+            # (its raw id differs from the ledger's) applies the restatement.
+            result.held_closed_period.add(order.external_order_id)
+            return
         # ponytail: diff records which values were re-stated, not a full JSON Patch.
         _record_revision(
             conn,

@@ -7,6 +7,9 @@ from sqlalchemy import text
 LIVE_RECEIPT = (
     "r.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM b2b.receipt x WHERE x.reversal_of = r.id)"
 )
+# F-M05 / CALC-098: TDS withheld on a live receipt stays EXPECTED until its certificate is recorded.
+TDS_STATUS = f"""CASE WHEN r.tds_withheld = 0 OR NOT ({LIVE_RECEIPT}) THEN NULL
+  WHEN t.id IS NULL THEN 'EXPECTED' ELSE 'RECEIVED' END"""
 SETTLED = f"""
   SELECT a.invoice_id, sum(a.allocated_amount) AS paid, sum(a.tds_allocated) AS tds,
          sum(a.bank_charges_allocated) AS charges, sum(a.fx_gain_loss) AS fx_gain
@@ -99,13 +102,15 @@ def list_receipts(conn, workspace) -> list[dict]:
     return [
         dict(r)
         for r in conn.execute(
-            text("""
+            text(f"""
         SELECT r.id, r.receipt_date, r.mode, r.bank_ref, r.amount_received, r.currency, r.fx_rate, r.tds_withheld,
-               r.bank_charges, r.reversal_of, r.reason, c.legal_name AS customer,
+               r.tds_section, r.bank_charges, r.reversal_of, r.reason, c.legal_name AS customer,
                EXISTS (SELECT 1 FROM b2b.receipt x WHERE x.reversal_of = r.id) AS reversed,
                COALESCE((SELECT sum(a.allocated_amount + a.tds_allocated + a.bank_charges_allocated)
-                         FROM b2b.receipt_allocation a WHERE a.receipt_id = r.id), 0) AS allocated
+                         FROM b2b.receipt_allocation a WHERE a.receipt_id = r.id), 0) AS allocated,
+               {TDS_STATUS} AS tds_status, t.form AS tds_form, t.certificate_ref, t.certificate_date
         FROM b2b.receipt r JOIN b2b.customer c ON c.id = r.customer_id
+        LEFT JOIN b2b.tds_certificate t ON t.receipt_id = r.id
         WHERE r.workspace_id = :ws ORDER BY r.receipt_date DESC, r.created_at DESC LIMIT 300"""),
             {"ws": workspace},
         ).mappings()
@@ -147,3 +152,43 @@ def upsert_policy(conn, workspace, entity_id, user_id, body: dict) -> None:
             "u": user_id,
         },
     )
+
+
+def tds_totals(conn, workspace) -> dict:
+    """TDS withheld on live receipts in INR at the receipt rate, by certificate status."""
+    row = (
+        conn.execute(
+            text(f"""SELECT COALESCE(sum(r.tds_withheld * r.fx_rate) FILTER (WHERE t.id IS NULL), 0) AS expected,
+                        COALESCE(sum(r.tds_withheld * r.fx_rate) FILTER (WHERE t.id IS NOT NULL), 0) AS received
+                 FROM b2b.receipt r LEFT JOIN b2b.tds_certificate t ON t.receipt_id = r.id
+                 WHERE r.workspace_id = :ws AND r.tds_withheld > 0 AND {LIVE_RECEIPT}"""),
+            {"ws": workspace},
+        )
+        .mappings()
+        .one()
+    )
+    return dict(row)
+
+
+def is_reversed(conn, receipt_id) -> bool:
+    return conn.execute(
+        text("SELECT EXISTS (SELECT 1 FROM b2b.receipt WHERE reversal_of = :id)"),
+        {"id": receipt_id},
+    ).scalar_one()
+
+
+def insert_certificate(conn, workspace, receipt_id, user_id, body: dict):
+    """The certificate row's id, or None when the receipt already has one (set once)."""
+    return conn.execute(
+        text("""INSERT INTO b2b.tds_certificate (workspace_id, receipt_id, form, certificate_ref, certificate_date,
+                recorded_by) VALUES (:ws, :r, :f, :ref, :d, :u)
+                ON CONFLICT (receipt_id) DO NOTHING RETURNING id"""),
+        {
+            "ws": workspace,
+            "r": receipt_id,
+            "f": body["form"],
+            "ref": body["certificate_ref"],
+            "d": body["certificate_date"],
+            "u": user_id,
+        },
+    ).scalar_one_or_none()

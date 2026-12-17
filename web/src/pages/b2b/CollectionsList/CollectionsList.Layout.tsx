@@ -78,6 +78,9 @@ export function Collections(p: CollectionsProps) {
     { key: 'customer', header: 'Customer', cell: x => x.customer },
     { key: 'amount', header: 'Amount', align: 'right', cell: x => <MoneyText value={money(x.amount_received, x.currency)} /> },
     { key: 'tds', header: 'TDS', align: 'right', cell: x => <MoneyText value={money(x.tds_withheld, x.currency)} /> },
+    { key: 'tds_status', header: 'TDS certificate', cell: x => (x.tds_status === 'EXPECTED' ? <Badge tone="warning" label="TDS expected" />
+      : x.tds_status === 'RECEIVED' ? <><Badge tone="success" label="Received" />
+        <Text block size="xs">Form {x.tds_form} · {x.certificate_ref} · {x.certificate_date}</Text></> : null) },
     { key: 'charges', header: 'Charges', align: 'right', cell: x => <MoneyText value={money(x.bank_charges, x.currency)} /> },
     { key: 'allocated', header: 'Allocated', align: 'right', cell: x => <MoneyText value={money(x.allocated, x.currency)} /> },
     { key: 'status', header: 'Status', cell: x => (x.reversal_of ? <Badge tone="neutral" label={`Reversal: ${x.reason ?? ''}`} />
@@ -91,11 +94,13 @@ export function Collections(p: CollectionsProps) {
 
   return <div className="flex flex-col gap-4">
     {(error || data.error) && <ErrorState message={error || data.error!} />}
-    {d && <section className="grid gap-4 sm:grid-cols-3" aria-label="Receivables summary">
+    {d && <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Receivables summary">
       <StatCard label="Outstanding" value={<MoneyText value={inr(d.outstanding)} />} detail={`After receipts, TDS and credit notes · as of ${d.as_of}`} />
       <StatCard label="Expected credit loss (estimate)" value={<MoneyText value={inr(d.ecl)} />} detail="Bucket × loss rate; TDS never counts as bad debt" />
       <StatCard label="Overdue invoices" value={d.invoices.filter(i => i.days_overdue > 0 && i.outstanding !== '0.0000').length}
         detail={d.udyam_unknown ? 'MSME 45-day flag unknown until the seller’s Udyam status is set' : 'MSME 45-day flag uses the seller’s Udyam status'} />
+      <StatCard label="Expected TDS outstanding" value={<MoneyText value={inr(d.tds.expected)} />}
+        detail={<>Withheld, no Form 16A / 26AS yet · received <MoneyText value={inr(d.tds.received)} /></>} />
     </section>}
     <Panel title="Aging by customer" flush actions={<Field label="As of">{c =>
       <Input {...c} type="date" value={asOf} onChange={e => setAsOf(e.target.value)} />}</Field>}>
@@ -134,10 +139,41 @@ export function Collections(p: CollectionsProps) {
       <DataTable caption="Receipts" columns={receipts} rows={d?.receipts ?? []} rowKey={x => x.id}
         empty={{ title: 'No receipts', detail: 'Record money received against posted invoices.' }} />
     </Panel>
+    {p.canWrite && <TdsCertificate {...p} receipts={(d?.receipts ?? []).filter(x => x.tds_status === 'EXPECTED')} onSaved={data.retry} />}
     {p.canApprove && <CollectionPolicy {...p} onSaved={data.retry} />}
     <Text as="p" size="xs" tone="muted">Records only: the app never generates an e-invoice (IRN) or e-way bill and never files GST returns.
       GST rates come from the approved rate master (Tax masters) and are not CA-confirmed.</Text>
   </div>;
+}
+
+/** F-M05: record the Form 16A / 26AS reference that turns a receipt's TDS from expected to received
+    (once per receipt). TDS rates and thresholds stay settings, UNVERIFIED until the CA confirms them. */
+function TdsCertificate(p: CollectionsProps & { receipts: Receipt[]; onSaved: () => void }) {
+  const { busy, error, run } = useRunner(p.onSessionExpired, p.onSaved);
+  const blank = { receipt_id: '', form: '16A', certificate_ref: '', certificate_date: '' };
+  const [c, setC] = useState(blank);
+  if (!p.receipts.length) return null;
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const { receipt_id, ...body } = c;
+    void run(() => send('POST', `/b2b/receipts/${receipt_id}/tds-certificate`, p.workspace, p.csrf, body)).then(ok => { if (ok) setC(blank); });
+  }
+  return <form onSubmit={submit} aria-label="Record TDS certificate"><Panel title="Record TDS certificate"
+    footer="TDS stays expected until the customer's certificate is recorded. A certificate reference is recorded once per receipt.">
+    {error && <ErrorState message={error} />}
+    <div className={FORM}>
+      <Field label="Receipt with TDS" className="sm:col-span-2">{f => <Select {...f} required value={c.receipt_id}
+        onChange={e => setC({ ...c, receipt_id: e.target.value })}><option value="">Choose…</option>
+        {p.receipts.map(x => <option key={x.id} value={x.id}>{x.receipt_date} · {x.customer} · TDS {x.tds_withheld} {x.currency}</option>)}</Select>}</Field>
+      <Field label="Certificate">{f => <Select {...f} value={c.form} onChange={e => setC({ ...c, form: e.target.value })}>
+        <option value="16A">Form 16A</option><option value="26AS">Form 26AS</option></Select>}</Field>
+      <Field label="Certificate reference">{f => <Input {...f} required pattern="^[A-Za-z0-9/\-]{1,40}$" value={c.certificate_ref}
+        onChange={e => setC({ ...c, certificate_ref: e.target.value.trim() })} />}</Field>
+      <Field label="Certificate date">{f => <Input {...f} type="date" required value={c.certificate_date}
+        onChange={e => setC({ ...c, certificate_date: e.target.value })} />}</Field>
+      <div><Button type="submit" variant="secondary" disabled={busy}>Record certificate</Button></div>
+    </div>
+  </Panel></form>;
 }
 
 function CollectionPolicy(p: CollectionsProps & { onSaved: () => void }) {

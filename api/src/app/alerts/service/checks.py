@@ -15,6 +15,7 @@ from app.alerts.repo import rules as rules_repo
 from app.alerts.repo import signals
 from app.inventory.service import planner as inventory
 from app.profit.service import report
+from app.workspace.service import periods
 
 
 def rules(conn, workspace) -> dict:
@@ -180,6 +181,17 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                     f"{shop}: sync stopped after its automatic retries"
                     f" (last error {last_error or 'unknown'}); see runbook RB-02",
                     condition=str(at),
+                )
+            )
+    if "CLOSED_PERIOD_DRIFT" in active:
+        for d in periods.drifted(conn, workspace):
+            out.append(
+                _finding(
+                    "CLOSED_PERIOD_DRIFT",
+                    {"period": d["period_key"]},
+                    f"Closed period {d['period_key']} no longer matches its close hash;"
+                    " reopen it or reverse the change (RB-11)",
+                    condition=d["current_hash"],
                 )
             )
     if "COURIER_UNMATCHED" in active:

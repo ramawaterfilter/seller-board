@@ -1,7 +1,7 @@
 """Products with COGS coverage (SCR-020) and manual period-method cost batches (SCR-021; WP-09).
 Writes carry the row revision (409 REVISION_CONFLICT when stale), refresh derived bundle
 batches (CALC-005) and append platform.audit_log in the same transaction.
-ponytail: no closed-period guard yet (ws.period arrives with period close, CALC-024)."""
+Closed months: the cost.cost_batch_period_guard trigger answers 422 PERIOD_CLOSED (REQ-174)."""
 
 from decimal import Decimal
 

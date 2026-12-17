@@ -12,6 +12,13 @@ const STORES = { stores: [{ id: 's1', name: 'Shopify India (SYNTH)', channel: 's
 const AUDIT = { items: [{ id: 'a1', occurred_at: '2026-12-01T10:00:00+05:30', action: 'store.update', entity_type: 'store',
   entity_id: 's1', actor_email: 'owner@example.test', actor_kind: 'user', before: { tax_basis: 'inclusive', revision: 2 },
   after: { tax_basis: 'exclusive', revision: 3 }, trace_id: 't1' }], next_before_id: null };
+const PERIODS = { periods: [
+  { id: 'p8', period_key: '2026-08', starts_at: '2026-08-01T00:00:00+05:30', ends_at: '2026-09-01T00:00:00+05:30',
+    is_closed: false, closed_at: null, closed_by: null, close_hash: null, revision: 1 },
+  { id: 'p7', period_key: '2026-07', starts_at: '2026-07-01T00:00:00+05:30', ends_at: '2026-08-01T00:00:00+05:30',
+    is_closed: true, closed_at: '2026-08-03T10:00:00+05:30', closed_by: 'u1', close_hash: 'ab'.repeat(32), revision: 2 }],
+late_postings: [{ posted_period_key: '2026-08', original_period_key: '2026-07', lineage: 'ORIGINAL:2026-07',
+  orders: 1, refunds: 1, fees: 0 }] };
 const PRIVACY = { items: [{ id: 'p1', kind: 'export', note: null, requested_at: '2026-12-01T10:00:00+05:30', due_by: '2026-12-31' }] };
 
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -21,7 +28,8 @@ const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   if (init?.method && init.method !== 'GET') return new Response(JSON.stringify({ ok: true }), { status: 200 });
   const body = u.includes('/workspace/settings') ? SETTINGS : u.includes('/stores') ? STORES
     : u.includes('/legal-entities') ? { legal_entities: [] } : u.includes('/brands') ? { brands: [] }
-      : u.includes('/audit-log') ? AUDIT : u.includes('/privacy-requests') ? PRIVACY : {};
+      : u.includes('/drift') ? { period_key: '2026-07', drift: true, code: 'CLOSED_PERIOD_DRIFT' }
+      : u.includes('/periods') ? PERIODS : u.includes('/audit-log') ? AUDIT : u.includes('/privacy-requests') ? PRIVACY : {};
   return new Response(JSON.stringify(body), { status: 200 });
 });
 beforeEach(() => { fetchMock.mockClear(); vi.stubGlobal('fetch', fetchMock); });
@@ -42,7 +50,7 @@ describe('REQ-008', () => {
   it('renders the tabs and switches panels', async () => {
     const { container } = renderPage();
     const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map(t => t.textContent)).toEqual(['Entity & market', 'Tax', 'Calculation logic', 'Retention', 'Privacy', 'History']);
+    expect(tabs.map(t => t.textContent)).toEqual(['Entity & market', 'Tax', 'Calculation logic', 'Periods', 'Retention', 'Privacy', 'History']);
     expect(screen.getByText('Store directory')).toBeDefined();
     expect(screen.getByText(/Marketplaces tab arrives/)).toBeDefined();
     await open('Tax');
@@ -136,5 +144,36 @@ describe('REQ-008 store directory', () => {
     await waitFor(() => expect(writes()[1]).toEqual(['/api/v1/workspace/settings', { revision: 7, name: 'SYNTH workspace',
       reporting_currency: 'INR', fx_policy: 'order', timezone: 'Asia/Kolkata', period_start_day: 1, fiscal_year_start_month: 4 }]));
     await clean(container);
+  });
+});
+
+describe('REQ-174', () => {
+  it('lists months with lineage, closes, reopens and checks drift', async () => {
+    const { container } = renderPage();
+    const panel = await open('Periods');
+    const july = (await within(panel).findByRole('rowheader', { name: '2026-07' })).closest('tr')!;
+    expect(within(july).getByText('Closed')).toBeDefined();
+    expect(within(july).getByText('abababababab')).toBeDefined();
+    expect(within(panel).getByText('ORIGINAL:2026-07')).toBeDefined();
+    const months = within(panel).getByRole('table', { name: 'Months and their close status' });
+    const august = within(months).getByRole('rowheader', { name: '2026-08' }).closest('tr')!;
+    fireEvent.click(within(august).getByRole('button', { name: 'Close 2026-08' }));
+    await waitFor(() => expect(writes()).toEqual([['/api/v1/periods/p8/close', { revision: 1 }]]));
+    fireEvent.click(within(july).getByRole('button', { name: 'Reopen 2026-07' }));
+    await waitFor(() => expect(writes()[1]).toEqual(['/api/v1/periods/p7/reopen', { revision: 2 }]));
+    fireEvent.click(within(july).getByRole('button', { name: 'Check 2026-07 for changes' }));
+    expect(await within(panel).findByText(/no longer matches its close hash \(CLOSED_PERIOD_DRIFT\)/)).toBeDefined();
+    fireEvent.change(within(panel).getByLabelText('Month'), { target: { value: '2026-09' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add month' }));
+    await waitFor(() => expect(writes()[2]).toEqual(['/api/v1/periods', { period_key: '2026-09' }]));
+    await clean(container);
+  });
+
+  it('disables close and reopen without the finance permissions', async () => {
+    renderPage([{ function_code: 'users.manage', product_scope: '*', market_scope: '*' }]);
+    const panel = await open('Periods');
+    const july = (await within(panel).findByRole('rowheader', { name: '2026-07' })).closest('tr')!;
+    expect((within(july).getByRole('button', { name: 'Reopen 2026-07' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(panel).getByRole('button', { name: 'Add month' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

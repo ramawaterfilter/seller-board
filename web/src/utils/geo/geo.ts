@@ -60,6 +60,7 @@ export function geoOf(key: string): string | null {
 
 export function regionName(key: string): string {
   if (key === 'UNKNOWN') return 'Unknown destination';
+  if (key === 'EXPORT') return 'Export';  // B2B exports: no Indian place of supply (CALC-111)
   const geo = geoOf(key);
   if (geo) return GEOS[geo].tiles[key][2];
   const [country, region] = key.split('-');

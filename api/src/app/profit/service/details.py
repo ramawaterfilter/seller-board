@@ -33,9 +33,11 @@ def region_rows(conn, workspace, user, f: Filters) -> dict:
         country, _, region = r["key"].partition("-")
         return {
             "key": r["key"],
-            "country": None if r["key"] == "UNKNOWN" else country,
+            "country": None if r["key"] in ("UNKNOWN", "EXPORT") else country,
             "region": region or None,
-            "detail": "unknown" if r["key"] == "UNKNOWN" else "region" if region else "country",
+            "detail": {"UNKNOWN": "unknown", "EXPORT": "export"}.get(
+                r["key"], "region" if region else "country"
+            ),
             "orders": r["orders"],
             "metrics": metrics_out(r["components"], currency),
         }

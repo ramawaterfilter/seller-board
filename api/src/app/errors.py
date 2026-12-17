@@ -1,9 +1,11 @@
+import re
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException
 
 # Every code an error envelope can carry (.claude/rules/errors.md): stable, never renamed; the
@@ -89,8 +91,10 @@ ERROR_CODES = frozenset(
         "INVITATION_PENDING",
         "INVITATION_UNAVAILABLE",
         "LANDED_COST_NEGATIVE",
+        "LATER_PERIOD_CLOSED",
         "LAST_ADMIN_REQUIRED",
         "LINES_REQUIRED",
+        "LIST_PRICE_REQUIRED",
         "LUT_EXISTS",
         "LUT_MISSING",
         "MAKER_CHECKER_VIOLATION",
@@ -103,11 +107,16 @@ ERROR_CODES = frozenset(
         "OTP_DELIVERY_UNAVAILABLE",
         "PARALLEL_RUN_B2B",
         "PARALLEL_RUN_CLOSED",
+        "PERIOD_CLOSED",
+        "PERIOD_NOT_ENDED",
         "PLACE_OF_SUPPLY_REQUIRED",
         "PO_LOCKED",
         "PO_NOTHING_RECEIVED",
         "PO_NUMBER_EXISTS",
         "PO_TRANSITION",
+        "PRICE_LIST_EXISTS",
+        "PRICE_LIST_INVALID",
+        "PRICE_LIST_ITEM_DUPLICATE",
         "REVISION_CONFLICT",
         "RULE_EXISTS",
         "SALESPERSON_EXISTS",
@@ -138,6 +147,8 @@ ERROR_CODES = frozenset(
         "SUPPLIER_STATE_MISSING",
         "TARGET_VERSION_LOCKED",
         "TAX_RATE_CHANGED",
+        "TDS_CERTIFICATE_SET_ONCE",
+        "TDS_NOT_WITHHELD",
         "TERRITORY_EXISTS",
         "UNITS_REQUIRED",
         "UNKNOWN_FUNCTION_CODE",
@@ -150,6 +161,25 @@ ERROR_CODES = frozenset(
         "WEBHOOK_UNVERIFIED",
     }
 )
+
+
+# Raised by the cost.cost_batch_period_guard trigger (migration 0029, REQ-174): every write path
+# that changes COGS (manual, import, landed elements, bundles, purchase orders) meets it.
+PERIOD_GUARD = re.compile(r"PERIOD_CLOSED (\d{4}-\d{2}) (\d{4}-\d{2})")
+
+
+def period_closed(exc: Exception) -> "AppError | None":
+    """The 422 PERIOD_CLOSED for a cost-batch guard violation, else None."""
+    found = PERIOD_GUARD.search(str(getattr(exc, "orig", exc)))
+    if not found:
+        return None
+    closed, suggested = found.groups()
+    return AppError(
+        422,
+        "PERIOD_CLOSED",
+        f"The cost change would alter closed period {closed}; date it {suggested} or later.",
+        {"closed_period": closed, "suggested_period": suggested},
+    )
 
 
 class ErrorDetail(BaseModel):
@@ -215,6 +245,13 @@ def install_error_handlers(app: FastAPI) -> None:
         return error_response(
             request, 400, "VALIDATION_ERROR", "Request validation failed.", {"issues": issues}
         )
+
+    @app.exception_handler(DBAPIError)
+    async def database_error(request: Request, exc: DBAPIError) -> JSONResponse:
+        guard = period_closed(exc)
+        if guard is None:
+            return error_response(request, 500, "INTERNAL_ERROR", "An unexpected error occurred.")
+        return error_response(request, guard.status, guard.code, guard.message, guard.details)
 
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:

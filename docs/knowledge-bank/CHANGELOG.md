@@ -1492,3 +1492,29 @@ directly.
   - The CON-05 cassette carries `name` and `barcode`, and the contract test asserts raw, ledger
     and SKU-map values and the query text.
   - Also: barcode-length mapping; a courier match by name; refund labels prefer the name.
+
+## 2026-12-17 — WP-07 period close (REQ-174, CALC-024, GV-025)
+
+- Migration `0029_period_close` (additive): `ws.period` (spec DDL + `revision`, workspace RLS,
+  unique NULLS NOT DISTINCT), `ledger.refund_event.recorded_at` / `ledger.fee_event.recorded_at`,
+  SQL `ws.closed_before` / `ws.posted_day`, trigger `cost.cost_batch_period_guard`.
+- API `GET/POST /periods`, `POST /periods/{id}/close` (close_hash = sha256 of every active
+  store's month totals in store currency), `/reopen` (finance.period.reopen, latest closed month
+  only, audited), `GET /periods/{id}/drift`; alert rule `CLOSED_PERIOD_DRIFT`.
+- Profit book buckets orders / refunds / fees on their posted day: facts recorded after their
+  month closed post to the earliest month open at record time (lineage `ORIGINAL:<month>`,
+  listed as `late_postings`). Restatements of closed-month orders are held by the writer.
+  Cost batches and expenses that would change a closed month answer 422 `PERIOD_CLOSED`.
+- Web: Periods tab on SCR-101 Account settings. GV-025 replayed in `test_vectors.py`.
+- Fixed on the way: PATCH /expenses without `amount` nulled the amount (500).
+
+## 2026-12-17 — merge: period close + WP-31 leftovers
+
+- Two parallel agents in their own worktrees and databases; their work was cherry-picked here.
+- The B2B migration was renumbered `0029_b2b_price_lists` -> `0030_b2b_price_lists`
+  (down_revision `0029_period_close`), so the chain is 0028 -> 0029 -> 0030.
+- Added at merge: B2B invoice and credit-note posting checks that the document month is open
+  (422 `PERIOD_CLOSED` with the suggested month; spec §7.4 step 1), with a test in
+  `test_b2b_post_gaps.py`.
+- Conservative build choices that need owner confirmation are recorded in DECISIONS.md
+  2026-12-17.
