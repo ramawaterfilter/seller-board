@@ -68,4 +68,4 @@ Fixed 2026-12-16:
 
 Still open (behaviour, not findings above): cost import uses its own matching instead of
 `match_master`, has no EAN / UPC keys, does not persist feed row errors and has no closed-period
-guard; Today / MTD are not pinned by a clock seam.
+guard.

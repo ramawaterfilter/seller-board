@@ -2,7 +2,9 @@ import type { MoneyValue } from '../../../services/profit';
 
 export interface RefundsReportProps { workspace: string; csrf: string; preview: boolean; readOnly: boolean; onSessionExpired: () => void }
 
-export interface RefundItem { id: string; day: string; store: string; order: string | null; sku: string | null; qty: number; condition: string;
+/** `order` is the channel id (lineage, e.g. a Shopify gid); `order_ref` the human reference shown
+    (order name, else '#' + the gid's number; the API derives it). */
+export interface RefundItem { id: string; day: string; store: string; order: string | null; order_ref: string | null; sku: string | null; qty: number; condition: string;
   reason: string | null; principal: MoneyValue; shipping: MoneyValue; tax: MoneyValue; unit_cost: MoneyValue | null;
   cogs_restored: MoneyValue | null; unsellable_loss: MoneyValue | null }
 

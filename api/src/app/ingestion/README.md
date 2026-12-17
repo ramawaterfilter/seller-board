@@ -19,9 +19,10 @@ Schema `ing`. Every business table carries `workspace_id`.
 | `ing.webhook_receipt`, `ing.gdpr_request` | webhook dedupe; GDPR topics due in 30 days | `repo/webhooks.py` | append-only; `handled_at` set once |
 | `ing.courier_file`, `ing.courier_invoice`, `ing.courier_charge` | courier files, footing, matched charges | `repo/courier.py` | file sha256 idempotent; charges revisioned |
 
-Also written here (legacy, by SQL in `repo/normalize.py`): `cost.product`, `cost.product_variant`,
-`cost.sku_map`, `inv.stock_snapshot`; `ledger.fulfilment_tracking` (`repo/courier.py`). Ledger
-orders and refunds go through `app.ledger.service.writer`.
+Other contexts' rows go through their services: `cost.product`, `cost.product_variant`,
+`cost.sku_map` (`app.costing.service.products`), `inv.stock_snapshot`
+(`app.inventory.service.stock_feeds`), `ledger.fulfilment_tracking`
+(`app.ledger.service.records`); ledger orders and refunds through `app.ledger.service.writer`.
 
 Migrations: `0003_shopify_connections.py`, `0013_courier_actuals.py`, `0020_shopify_normalize.py`,
 `0024_sync_worker.py` (SECURITY DEFINER queue functions `ing.due_sync_connectors`,

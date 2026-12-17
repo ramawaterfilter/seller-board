@@ -231,8 +231,8 @@ def test_missing_fx_rate_nulls_money(api):
 
 
 def test_missing_fx_rate_nulls_the_tile_change():
-    """Tiles follow today, which the seeded window does not reach, so the rule is pinned on the
-    helper: a rate gap on either side -> no change; an empty period stays a true 0 vs 0."""
+    """The helper rule: a rate gap on either side -> no change; an empty period stays a true
+    0 vs 0 (end to end with a pinned today: test_missing_fx_rate_nulls_tile_changes_end_to_end)."""
     sold = pnl.Components(gross=Decimal("100"))
     gap = pnl.Components(gross=Decimal("40"))
     gap.flags.add("FX_MISSING")
@@ -242,6 +242,63 @@ def test_missing_fx_rate_nulls_the_tile_change():
     assert empty == {"delta": {"amount": "0.0000", "currency": "JPY"}, "pct": None}
     up = views.sales_change(sold, pnl.Components(gross=Decimal("80")), "INR", [])
     assert up == {"delta": {"amount": "20.0000", "currency": "INR"}, "pct": "0.2500"}
+
+
+@pytest.fixture
+def pinned_today(monkeypatch):
+    """Freeze "today" through the report.today_in seam; record the timezone it was asked for."""
+    from app.profit.service import report
+
+    asked: list[str] = []
+
+    def today_in(tz):
+        asked.append(tz)
+        return AS_OF
+
+    monkeypatch.setattr(report, "today_in", today_in)
+    return asked
+
+
+@pytest.mark.req("REQ-010")
+@pytest.mark.req("REQ-004")
+def test_tiles_follow_the_store_local_today(api, pinned_today):
+    """CALC-108 tiles: Today / Yesterday / MTD / Last month are computed server-side from the
+    store's (one store) or workspace's timezone; each tile equals a custom-period summary."""
+    body = _get(api, "finance", "tiles", currency="INR")
+    tiles = {t["key"]: t for t in body["tiles"]}
+    assert body["today"] == AS_OF.isoformat()
+    assert (tiles["today"]["from"], tiles["today"]["to"]) == ("2026-10-20", "2026-10-20")
+    assert (tiles["yesterday"]["from"], tiles["yesterday"]["to"]) == ("2026-10-19", "2026-10-19")
+    assert (tiles["mtd"]["from"], tiles["mtd"]["to"]) == ("2026-10-01", "2026-10-20")
+    assert tiles["mtd"]["prior"] == {"from": "2026-09-01", "to": "2026-09-20"}
+    assert (tiles["last_month"]["from"], tiles["last_month"]["to"]) == ("2026-09-01", "2026-09-30")
+    for key, period in (("today", ("2026-10-20",) * 2), ("mtd", ("2026-10-01", "2026-10-20"))):
+        summary = _get(
+            api,
+            "finance",
+            "summary",
+            currency="INR",
+            period="custom",
+            **dict(zip(("from", "to"), period, strict=True)),
+        )["metrics"]
+        assert tiles[key]["metrics"]["sales"] == summary["sales"], key
+    assert amount(tiles["mtd"]["metrics"]["sales"]) > 0
+    india = next(
+        s for s in _get(api, "finance", "summary", **WINDOW)["stores"] if s["market"] == "IN"
+    )
+    pinned_today.clear()
+    _get(api, "finance", "tiles", currency="INR", store=str(india["id"]))
+    assert pinned_today == ["Asia/Kolkata"]  # one store: that store's timezone decides today
+
+
+@pytest.mark.req("REQ-118")
+def test_missing_fx_rate_nulls_tile_changes_end_to_end(api, pinned_today):
+    tiles = _get(api, "finance", "tiles", currency="JPY")["tiles"]
+    changed = [t for t in tiles if "sales_vs_prior" in t]
+    assert changed  # today, yesterday and MTD carry a prior-period change
+    for t in changed:
+        assert "FX_MISSING" in t["metrics"]["flags"], t["key"]
+        assert t["sales_vs_prior"] == {"delta": None, "pct": None}, t["key"]
 
 
 def test_market_scope_limits_stores(api):

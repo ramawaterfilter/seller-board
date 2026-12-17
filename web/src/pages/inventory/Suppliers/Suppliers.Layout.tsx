@@ -7,11 +7,12 @@ import { EmptyState, ErrorState } from '../../../components/templates';
 import { send } from '../../../services/http';
 import { useRunner } from '../../../hooks/useRunner';
 import { useApiGet } from '../../../hooks/useApiGet';
+import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import type { Supplier, SuppliersProps } from './Suppliers.Types';
 
 /* Suppliers (WP-15, SCR-062): the factories and vendors purchase orders go to; lead time is
    manufacturing + shipping days. Nothing here contacts a supplier. */
-const EMPTY = { name: '', currency: 'INR', mfg_days: '', ship_days: '', payment_terms: '' };
+const EMPTY = { name: '', currency: '', mfg_days: '', ship_days: '', payment_terms: '' };
 const COLUMNS: DataColumn<Supplier>[] = [
   { key: 'supplier', header: 'Supplier', rowHeader: true, cell: s => s.name },
   { key: 'currency', header: 'Currency', cell: s => s.currency },
@@ -24,11 +25,12 @@ export function Suppliers({ workspace, csrf, preview, readOnly, onSessionExpired
   const list = useApiGet<{ items: Supplier[] }>(preview || !workspace ? null : '/inventory/suppliers', workspace, onSessionExpired);
   const { busy, error, run } = useRunner(onSessionExpired, list.retry);
   const [draft, setDraft] = useState(EMPTY);
+  const currency = useFormCurrency(draft.currency, null, ['INR', 'GBP', 'USD', 'EUR', 'CNY']);
   if (preview) return <Panel title="Suppliers"><EmptyState title="Preview shows the layout only"
     detail="Sign in to a workspace to load inventory" /></Panel>;
   function submit(e: FormEvent) {
     e.preventDefault();
-    void run(() => send('POST', '/inventory/suppliers', workspace, csrf, { name: draft.name, currency: draft.currency,
+    void run(() => send('POST', '/inventory/suppliers', workspace, csrf, { name: draft.name, currency: currency.value,
       mfg_days: Number(draft.mfg_days || 0), ship_days: Number(draft.ship_days || 0), payment_terms: draft.payment_terms || null }))
       .then(ok => { if (ok) setDraft(EMPTY); });
   }
@@ -39,8 +41,8 @@ export function Suppliers({ workspace, csrf, preview, readOnly, onSessionExpired
       <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Name" className="sm:col-span-2">{c => <Input {...c} required maxLength={120} value={draft.name}
           onChange={e => setDraft({ ...draft, name: e.target.value })} />}</Field>
-        <Field label="Currency">{c => <Select {...c} value={draft.currency} onChange={e => setDraft({ ...draft, currency: e.target.value })}>
-          {['INR', 'GBP', 'USD', 'EUR', 'CNY'].map(x => <option key={x}>{x}</option>)}</Select>}</Field>
+        <Field label="Currency">{c => <Select {...c} required value={currency.value} onChange={e => setDraft({ ...draft, currency: e.target.value })}>
+          {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field>
         <Field label="Manufacturing days">{c => <Input {...c} inputMode="numeric" pattern="^\d{1,3}$" value={draft.mfg_days}
           onChange={e => setDraft({ ...draft, mfg_days: e.target.value.trim() })} />}</Field>
         <Field label="Shipping days">{c => <Input {...c} inputMode="numeric" pattern="^\d{1,3}$" value={draft.ship_days}

@@ -56,7 +56,7 @@ api/src/app/costing/api/costs.py::run_feed                    POST /cogs-feeds/{
             -> service/feed_fetch.py::check_url               https, no userinfo, port 443, every DNS answer is_global
             -> urllib.request opener with _NoRedirect, timeout 10 s, read MAX_BYTES + 1, utf-8 decode
        -> service/records.py::write(service/costs.py::run_import(mode "commit", source "feed"), "cogs_feed.applied")
-       -> repo/feeds.py::record_run                           last_run_at, last_status ('ok' | error code), last_rows
+       -> repo/feeds.py::record_run                           last_run_at, last_status ('ok' | error code), last_rows, last_errors
 
 Profit pick-up (read time, no projection to refresh):
 api/src/app/profit/repo/read.py::line_aggregates              LATERAL: latest cost.cost_batch with
@@ -152,7 +152,7 @@ append-only: migration `0021_cogs_completion.sql` grants only SELECT, INSERT). I
 | Table | Read / write | Key / idempotency | Lock or isolation |
 |---|---|---|---|
 | `cost.product_variant` | R (`identifiers`, `export_rows`) | `variant_sku` | RLS `workspace_isolation`, none |
-| `cost.sku_map` | R (`identifiers`) | `channel_sku`, `shopify_variant_gid` | RLS, none |
+| `cost.sku_map` | R (`identifiers`) | `channel_sku`, `shopify_variant_gid`, `ean`, `upc` | RLS, none |
 | `cost.product` | R (`export_rows` title) | `id` | RLS, none |
 | `cost.cost_batch` | W insert (`insert_batch`, `method='period'`, `source` 'import' / 'feed', `store_id` NULL); R (`export_rows`, profit) | no unique key on (variant, store, receipt_date); index `ix_cost_batch_lookup` | single transaction with `import_batch`; no row lock |
 | `cost.cost_batch` (bundle, derived) | W soft-retire + insert (`recompute_bundle`) | per bundle variant | same transaction |
@@ -192,7 +192,7 @@ append-only: migration `0021_cogs_completion.sql` grants only SELECT, INSERT). I
 | Feed body over 1 MB / not UTF-8 | `service/feed_fetch.py::fetch` | 422 `IMPORT_TOO_LARGE` / `FEED_NOT_CSV` |
 | Feed paused or not found | `service/feeds.py::run_now` | 409 `FEED_PAUSED` / 404 `NOT_FOUND` |
 | Feed patched with stale revision | `service/feeds.py::patch` -> `repo/feeds.py::update` | 409 `REVISION_CONFLICT` |
-| Feed run fails | `service/feeds.py::run_now` -> `repo/feeds.py::record_run` | `last_status` = error code, `last_rows` NULL, 422 re-raised; row-level errors are not stored |
+| Feed run fails | `service/feeds.py::run_now` -> `repo/feeds.py::record_run` | `last_status` = error code, `last_rows` NULL, `last_errors` = row errors (first 200), 422 re-raised with them in `details.fields` |
 | Feed content unchanged since last run | `service/costs.py::run_import` | `already_applied: true`, `last_status 'ok'`, `last_rows` = earlier batch count |
 | DNS rebinding between check and connect | `service/feed_fetch.py` (module `ponytail:` note) | known window; address not pinned |
 | Sale before the imported receipt date | `profit/repo/read.py::line_aggregates` | batch ignored for that sale; COGS NULL + `cogs_missing` count if no earlier batch |
@@ -205,7 +205,7 @@ All non-2xx use the envelope from `app/errors.py::error_response`.
 |---|---|---|
 | `VALIDATION_ERROR` | 422 | `ImportBody` / `FeedBody` / `FeedPatch` schema failure (FastAPI handler) |
 | `IMPORT_TOO_LARGE` | 422 | content > 1 MB, > 5,000 rows, or feed body > 1 MB |
-| `IMPORT_COLUMNS` | 422 | header lacks `sku`, `receipt_date`, `unit_cost` or `currency` |
+| `IMPORT_COLUMNS` | 422 | header lacks `receipt_date`, `unit_cost`, `currency`, or all of `sku` / `ean` / `upc` |
 | `IMPORT_HAS_ERRORS` | 422 | commit with any row error |
 | `FEED_URL_INVALID` | 422 | non-https, userinfo, non-standard port |
 | `FEED_URL_BLOCKED` | 422 | resolved address not global |
@@ -229,7 +229,7 @@ Row-level codes returned in the 200 `errors[]` list (not HTTP statuses): `FORMUL
 | `api/tests/costing/test_cogs_completion.py::test_feed_url_guard_and_run` (REQ-027) | `FEED_URL_INVALID` (http), `FEED_URL_BLOCKED` (10.0.0.5); add feed; run applies 1 batch; failing fetch -> 422 `FEED_UNREACHABLE` with `last_status` stored and `last_rows` NULL; paused feed run -> 409 |
 | `api/tests/costing/test_cogs_completion.py::test_feed_fetch_guards_without_network` (REQ-027) | userinfo and port 8443 refused; DNS failure -> `FEED_UNREACHABLE`; public address passes; body > 1 MB -> `IMPORT_TOO_LARGE`; non-UTF-8 -> `FEED_NOT_CSV`; provider exception text never echoed; redirect -> `FEED_REDIRECT_REFUSED` |
 | `api/tests/costing/test_cogs_completion.py::test_bundles_derive_costs_and_follow_components` | `recompute_bundle` after a component batch changes (the path `run_import` reuses) |
-| `api/tests/golden/test_vectors.py` (GV-127) | CALC-087 via `domain/rules.py::match_master` (not the function the import calls) |
+| `api/tests/golden/test_vectors.py` (GV-127) | CALC-087 via `domain/rules.py::match_master` (also what the import calls) |
 | `web/src/pages/costs/CostImport/CostImport.Tests.tsx` › "REQ-026 / REQ-027 cost import and feeds (SCR-023 / SCR-025)" › "applies only after a clean validation of the same content" | Apply disabled after a validation with problems, enabled after a clean one; add-feed POST; axe clean |
 
 Gaps closed 2026-12-17 (`api/tests/costing/test_cost_import_gaps.py`):
@@ -246,8 +246,16 @@ Gaps closed 2026-12-17 (`api/tests/costing/test_cost_import_gaps.py`):
   - concurrent commits of one file (`already_applied`).
 - The import and feed codes are now in `app/errors.py::ERROR_CODES`.
 
+Code gaps closed 2026-12-17 (WP-09; tests in `test_cost_import_gaps.py`, `CostImport.Tests.tsx`):
+- The import decides each row with `domain/rules.py::match_master` (CALC-087); `_variants` only
+  indexes candidates by value. The `sku` cell is compared with SKUs and Shopify variant gids.
+- Optional `ean` / `upc` columns match `cost.sku_map.ean` / `upc` (§3.6); a file needs `sku`, `ean`
+  or `upc`. EAN / UPC disagreeing with the SKU, or shared by two products -> `AMBIGUOUS_MATCH`.
+  Nothing fills those columns yet: the Shopify query does not read `barcode` (a later slice must
+  add it to `integration/connector_contracts.md` and the cassette first). Export is unchanged.
+- A failed feed run stores its row errors (first 200; row, field, code, message) in
+  `cost.cogs_feed.last_errors` (migration `0027_cogs_feed_errors`); `GET /cogs-feeds` returns them,
+  `POST /run` and an upload commit with errors return them under `error.details.fields`.
+
 Code gaps still open (behaviour, not tests):
-- The import matches with its own set logic instead of `domain/rules.py::match_master`.
-- `repo/imports.py::identifiers` has no EAN / UPC keys (§3.6).
-- Feed row errors are not persisted, only the top-level code.
 - There is no closed-period guard (CALC-024).

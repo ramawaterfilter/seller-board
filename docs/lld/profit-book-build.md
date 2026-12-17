@@ -257,5 +257,9 @@ Gaps closed 2026-12-16/17:
   - `test_daily_pnl_is_limited_to_93_days`: 400, per `.claude/rules/errors.md`;
   - `test_yoy_maps_29_february_to_28_february`.
 
-Still open: Today / MTD via `periods.today_in` read the real clock and are not pinned (needs a
-clock seam).
+- Today / Yesterday / MTD / Last month are pinned through the existing `report.today_in` seam
+  (monkeypatched in tests):
+  - `test_profit_api.py::test_tiles_follow_the_store_local_today` checks the tile windows, that
+    they equal custom-period summaries, and that a one-store scope asks for that store's timezone.
+  - `test_missing_fx_rate_nulls_tile_changes_end_to_end` checks FX_MISSING tile changes over the
+    API.

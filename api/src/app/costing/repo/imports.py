@@ -18,11 +18,14 @@ def export_rows(conn, workspace):
 
 
 def identifiers(conn, workspace):
-    """(identifier, variant id) pairs: internal SKU, channel SKU, Shopify variant gid."""
+    """(kind, identifier, variant id) rows, kind per CALC-087 IDENTIFIERS: internal and channel
+    SKU ('sku'), Shopify variant gid ('variant_gid'), EAN and UPC barcodes (spec §3.6)."""
     return conn.execute(
-        text("""SELECT variant_sku, id FROM cost.product_variant WHERE workspace_id = :ws AND deleted_at IS NULL
-                UNION ALL SELECT channel_sku, variant_id FROM cost.sku_map WHERE workspace_id = :ws
-                UNION ALL SELECT shopify_variant_gid, variant_id FROM cost.sku_map WHERE workspace_id = :ws AND shopify_variant_gid IS NOT NULL"""),
+        text("""SELECT 'sku', variant_sku, id FROM cost.product_variant WHERE workspace_id = :ws AND deleted_at IS NULL
+                UNION ALL SELECT 'sku', channel_sku, variant_id FROM cost.sku_map WHERE workspace_id = :ws
+                UNION ALL SELECT 'variant_gid', shopify_variant_gid, variant_id FROM cost.sku_map WHERE workspace_id = :ws AND shopify_variant_gid IS NOT NULL
+                UNION ALL SELECT 'ean', ean, variant_id FROM cost.sku_map WHERE workspace_id = :ws AND ean IS NOT NULL
+                UNION ALL SELECT 'upc', upc, variant_id FROM cost.sku_map WHERE workspace_id = :ws AND upc IS NOT NULL"""),
         {"ws": workspace},
     ).all()
 

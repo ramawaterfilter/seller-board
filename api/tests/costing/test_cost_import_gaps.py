@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from app.costing.service import feed_fetch
 from app.ledger.service.demo_seed import seed_demo
 from app.main import create_app
 from app.profit.repo import read
@@ -145,21 +146,23 @@ def imp(env, content, mode="validate_only", name="gaps.csv"):
     )
 
 
-def map_sku(env, variant, channel_sku, gid=None, valid_from="1970-01-01"):
+def map_sku(env, variant, channel_sku, gid=None, valid_from="1970-01-01", ean=None, upc=None):
     with env["engine"].begin() as c:
         store = c.execute(
             text("SELECT id FROM ws.store WHERE workspace_id = :ws ORDER BY id LIMIT 1"),
             {"ws": env["ws"]},
         ).scalar_one()
         c.execute(
-            text("""INSERT INTO cost.sku_map(workspace_id,store_id,variant_id,channel_sku,shopify_variant_gid,matched_by,valid_from)
-                    VALUES (:ws,:s,:v,:sku,:gid,'manual',:vf)"""),
+            text("""INSERT INTO cost.sku_map(workspace_id,store_id,variant_id,channel_sku,shopify_variant_gid,ean,upc,matched_by,valid_from)
+                    VALUES (:ws,:s,:v,:sku,:gid,:ean,:upc,'manual',:vf)"""),
             {
                 "ws": env["ws"],
                 "s": store,
                 "v": variant,
                 "sku": channel_sku,
                 "gid": gid,
+                "ean": ean,
+                "upc": upc,
                 "vf": valid_from,
             },
         )
@@ -336,3 +339,114 @@ def test_import_refreshes_derived_bundle_cost(env):
     assert [(b["source"], b["unit_cost"]) for b in derived] == [
         ("bundle", {"amount": "115.0000", "currency": "INR"})
     ]
+
+
+@pytest.mark.req("REQ-026")
+def test_matches_ean_and_upc_without_a_sku_column(env):
+    """CALC-087 / spec §3.6: a row may name its product by EAN or UPC instead of SKU."""
+    gf22, carbon = env["variants"]["SKU-GF-22L"], env["variants"]["SKU-CARBON-4"]
+    map_sku(env, gf22, "SYNTH-CH-EAN", ean="0000000000017")
+    map_sku(env, carbon, "SYNTH-CH-UPC", upc="000000000024")
+    content = (
+        "ean,upc,receipt_date,unit_cost,currency\n"
+        "0000000000017,,2027-06-01,21.5,INR\n,000000000024,2027-06-02,3.25,INR\n"
+    )
+    out = imp(env, content, "commit").json()
+    assert out["errors"] == [] and out["batches"] == 2
+    assert [b["unit_cost"]["amount"] for b in batch_on(env, gf22, "2027-06-01")] == ["21.5000"]
+    assert [b["unit_cost"]["amount"] for b in batch_on(env, carbon, "2027-06-02")] == ["3.2500"]
+    assert batch_on(env, carbon, "2027-06-01") == batch_on(env, gf22, "2027-06-02") == []
+
+
+@pytest.mark.req("REQ-026")
+def test_barcode_shared_by_two_products_or_disagreeing_keys_are_ambiguous(env):
+    """CALC-087: more than one master sharing any identifier -> AMBIGUOUS_MATCH, never applied."""
+    gf17, carbon = env["variants"]["SKU-GF-17L"], env["variants"]["SKU-CARBON-4"]
+    map_sku(env, gf17, "SYNTH-CH-EAN-A", ean="0000000000031")
+    map_sku(env, carbon, "SYNTH-CH-EAN-B", ean="0000000000031")
+    map_sku(env, carbon, "SYNTH-CH-EAN-C", ean="0000000000048")
+    content = (
+        "sku,ean,receipt_date,unit_cost,currency\n"
+        ",0000000000031,2027-06-03,10,INR\n"
+        "SKU-GF-17L,0000000000048,2027-06-04,10,INR\n"  # SKU says one product, EAN another
+        "SKU-GF-17L,0000000000999,2027-06-05,10,INR\n"  # unknown EAN, SKU still matches
+    )
+    out = imp(env, content).json()
+    assert [(e["row"], e["field"], e["code"]) for e in out["errors"]] == [
+        (2, "ean", "AMBIGUOUS_MATCH"),
+        (3, "sku", "AMBIGUOUS_MATCH"),
+    ]
+    assert out["valid_rows"] == 1
+    r = imp(env, content, "commit")
+    assert r.status_code == 422 and code(r) == "IMPORT_HAS_ERRORS"
+    assert r.json()["error"]["details"]["fields"] == out["errors"]
+    assert batch_on(env, gf17, "2027-06-05") == []
+
+
+@pytest.mark.req("REQ-026")
+def test_sku_only_file_matches_skus_never_barcodes(env):
+    """A sku-only file behaves as before: the sku cell is not compared with EAN / UPC values."""
+    map_sku(env, env["variants"]["SKU-GF-22L"], "SYNTH-CH-EAN-D", ean="0000000000055")
+    out = imp(env, HEAD + "0000000000055,2027-06-06,1,INR,\nSKU-GF-22L,2027-06-06,1,INR,\n").json()
+    assert [(e["row"], e["field"], e["code"]) for e in out["errors"]] == [
+        (2, "sku", "UNMATCHED_IDENTIFIER")
+    ]
+    assert out["valid_rows"] == 1
+
+
+@pytest.mark.req("REQ-027")
+def test_feed_run_persists_and_returns_its_row_errors(env, monkeypatch):
+    """F-C07: a failed run keeps its row errors (first 200; no cell values) on the feed."""
+    monkeypatch.setattr(feed_fetch, "check_url", lambda url: url)
+    bad = HEAD + "SYNTH-NO-SUCH-PRODUCT,2027-06-07,1,INR,\nSKU-GF-17L,2027-06-07,-1,INR,\n"
+    monkeypatch.setattr(feed_fetch, "fetch", lambda url: bad)
+    feed = call(
+        env,
+        "POST",
+        "/cogs-feeds",
+        json={"name": "SYNTH errors sheet", "url": "https://feeds.example.test/errors.csv"},
+    ).json()
+    r = call(env, "POST", f"/cogs-feeds/{feed['id']}/run")
+    assert r.status_code == 422 and code(r) == "IMPORT_HAS_ERRORS"
+    expected = [
+        (2, "sku", "UNMATCHED_IDENTIFIER"),
+        (3, "unit_cost", "INVALID_AMOUNT"),
+    ]
+    run_errors = r.json()["error"]["details"]["fields"]
+    assert [(e["row"], e["field"], e["code"]) for e in run_errors] == expected
+
+    def listed():
+        items = call(env, "GET", "/cogs-feeds").json()["items"]
+        return next(f for f in items if f["id"] == feed["id"])
+
+    stored = listed()
+    assert stored["last_status"] == "IMPORT_HAS_ERRORS" and stored["last_errors"] == run_errors
+    assert all(set(e) == {"row", "field", "code", "message"} for e in stored["last_errors"])
+    assert "SYNTH-NO-SUCH-PRODUCT" not in str(stored["last_errors"])  # no cell values kept
+    many = HEAD + "".join(f"NOPE-{i},2027-01-01,1,INR,\n" for i in range(250))
+    monkeypatch.setattr(feed_fetch, "fetch", lambda url: many)
+    assert call(env, "POST", f"/cogs-feeds/{feed['id']}/run").status_code == 422
+    assert len(listed()["last_errors"]) == 200
+    monkeypatch.setattr(feed_fetch, "fetch", lambda url: HEAD + "SKU-GF-17L,2027-06-08,1,INR,\n")
+    assert call(env, "POST", f"/cogs-feeds/{feed['id']}/run").json()["batches"] == 1
+    cleared = listed()
+    assert cleared["last_status"] == "ok" and cleared["last_errors"] == []
+
+
+@pytest.mark.req("REQ-026")
+@pytest.mark.parametrize(
+    ("barcode", "keys"),
+    [
+        ("0000000000017", ("0000000000017", None)),  # EAN-13
+        ("000000000024", (None, "000000000024")),  # UPC-A
+        ("12345670", ("12345670", None)),  # EAN-8
+        ("00012345600012", ("00012345600012", None)),  # GTIN-14
+        ("ABC-123", (None, None)),  # not a GTIN: not stored
+        ("", (None, None)),
+        (None, (None, None)),
+    ],
+)
+def test_shopify_barcode_maps_to_ean_or_upc_by_length(barcode, keys):
+    from app.costing.domain.rules import barcode_keys
+
+    assert barcode_keys(barcode) == keys

@@ -8,6 +8,7 @@ from app.costing.repo import stores
 from app.costing.service import records
 from app.errors import AppError
 from app.platform.audit import append_audit
+from app.workspace.service import settings as workspace_settings
 
 SHIPPING_POLICIES = ("sum", "highest")
 
@@ -26,7 +27,9 @@ async def set_shipping_policy(db, workspace, actor, trace_id, store_id, revision
             raise AppError(404, "NOT_FOUND", "Store was not found.")
         if row["revision"] != revision:
             raise AppError(409, "REVISION_CONFLICT", "Store changed. Refresh before trying again.")
-        updated = await stores.set_policy(session, workspace, store_id, policy)
+        updated = await workspace_settings.set_store_shipping_policy(
+            session, workspace, store_id, policy
+        )
         await append_audit(
             session,
             workspace_id=workspace,
@@ -45,7 +48,9 @@ async def set_refund_settings(db, workspace, actor, trace_id, store_id, revision
     """CALC-082 booking period and CALC-009 COGS restoration for one store."""
 
     def put(c):
-        row = stores.set_refund_settings(c, workspace, store_id, revision, settings)
+        row = workspace_settings.set_store_refund_settings(
+            c, workspace, store_id, revision, settings
+        )
         if row is None:
             raise AppError(
                 409,

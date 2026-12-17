@@ -8,6 +8,7 @@ from app.platform.http.report_query import Filters
 from app.profit.domain import pnl
 from app.profit.service import report
 from app.profit.service.projections import order_headers
+from app.profit.service.refunds import order_label
 from app.profit.service.views import context_of, envelope, metrics_out, period_range
 
 
@@ -62,11 +63,18 @@ def order_items(conn, workspace, user, f: Filters, q, region, sort, offset, limi
     for r in items:
         h = heads.get(r["key"])
         if h is None:  # defensive: every order row should have a header
-            h = {"external_order_id": None, "order_ts": None, "skus": [], "variants": []}
+            h = {
+                "external_order_id": None,
+                "order_name": None,
+                "order_ts": None,
+                "skus": [],
+                "variants": [],
+            }
         if region and report.region_key(h.get("ship_country"), h.get("ship_region")) != region:
             continue
         if needle and not (
             needle in (h["external_order_id"] or "").upper()
+            or needle in (h.get("order_name") or "").upper()
             or any(needle in (s or "").upper() for s in h["skus"])
         ):
             continue
@@ -87,7 +95,7 @@ def order_items(conn, workspace, user, f: Filters, q, region, sort, offset, limi
         labels = [book.labels.get(v, {}).get("title") for v in h["variants"]]
         return {
             "order_id": r["key"],
-            "order_ref": h["external_order_id"],
+            "order_ref": order_label(h.get("order_name"), h["external_order_id"]),
             "placed_at": None
             if placed is None
             else placed.astimezone(report.ZoneInfo(h["timezone"])).isoformat(),

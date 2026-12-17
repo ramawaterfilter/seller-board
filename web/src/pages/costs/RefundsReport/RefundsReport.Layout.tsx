@@ -17,7 +17,7 @@ const CONDITION: Record<string, string> = { SELLABLE: 'Restocked', UNSELLABLE: '
 const money = (key: string, header: string, pick: (r: RefundItem) => RefundItem['unit_cost']): DataColumn<RefundItem> =>
   ({ key, header, align: 'right', cell: r => <MoneyText value={pick(r)} /> });
 const LINES: DataColumn<RefundItem>[] = [
-  { key: 'order', header: 'Order', rowHeader: true, cell: r => <>{r.order ?? '—'}<Text block tone="muted" size="xs">{r.store}{r.sku ? ` · ${r.sku}` : ''}</Text></> },
+  { key: 'order', header: 'Order', rowHeader: true, cell: r => <>{r.order_ref ?? '—'}<Text block tone="muted" size="xs">{r.store}{r.sku ? ` · ${r.sku}` : ''}</Text></> },
   { key: 'booked', header: 'Booked', cell: r => r.day, className: 'whitespace-nowrap' },
   { key: 'return', header: 'Return', cell: r => <>{CONDITION[r.condition] ?? r.condition}{r.reason ? <Text block tone="muted" size="xs">{r.reason}</Text> : null}</> },
   { key: 'units', header: 'Units', align: 'right', cell: r => r.qty },

@@ -24,9 +24,10 @@ Schema `cost`. Every business table carries `workspace_id`.
 | `cost.fulfilment_profile`, `cost.payment_fee_rule` | shipping, pick & pack, payment fees | `repo/fulfilment.py`, `repo/payment_rules.py`, `repo/common.py` | revisioned, soft-deleted |
 | `cost.order_inclusion_rule`, `cost.return_cost_profile`, `cost.return_surcharge` | order inclusion and return costs | `repo/order_rules.py`, `repo/return_costs.py`, `repo/common.py` | revisioned, soft-deleted |
 
-Also written here (legacy, by SQL in `repo/`): `ws.store` shipping policy and refund settings
-(`repo/stores.py`), `ledger.fee_taxonomy` classification (`repo/fees.py`). Read: `ws.workspace`
-timezone, `ledger.order_header` / `order_line` / `fee_event`.
+Also catalogue rows the ingestion Shopify normaliser creates (`cost.product`,
+`cost.product_variant`, `cost.sku_map`; `repo/products.py`, via `service/products.py`). Store
+shipping policy / refund settings go through `app.workspace.service.settings` and fee-code
+classification through `app.ledger.service.records`. Read: `ws.workspace` timezone, `ledger.order_header` / `order_line` / `fee_event`.
 
 Migrations: `api/alembic/versions/0007_ledger_core.py`, `0010_expenses.py`,
 `0011_fulfilment_fee_profiles.py`, `0012_order_rules_returns.py`, `0021_cogs_completion.py`.

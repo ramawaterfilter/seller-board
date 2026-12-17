@@ -252,3 +252,14 @@ def write_snapshot(conn, workspace: UUID, warehouse_id, variant_id, day, availab
                   available = EXCLUDED.available, reserved = 0, source = EXCLUDED.source"""),
         {"ws": workspace, "w": warehouse_id, "v": variant_id, "d": day, "a": available},
     )
+
+
+def upsert_shopify_snapshot(conn, params: dict) -> None:
+    conn.execute(
+        text("""INSERT INTO inv.stock_snapshot (workspace_id, warehouse_id, variant_id, day,
+                  available, reserved, source) VALUES (:ws, :w, :v, :d, :a, :r, 'shopify')
+                ON CONFLICT (warehouse_id, variant_id, day) DO UPDATE SET
+                  available = EXCLUDED.available, reserved = EXCLUDED.reserved,
+                  source = EXCLUDED.source"""),
+        params,
+    )

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentFees } from '.';
+import { withDirectory } from '../../../test/withDirectory';
 
 const inr = (amount: string) => ({ amount, currency: 'INR' });
 
@@ -22,13 +23,28 @@ describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, 
       const path = String(url);
       if (init?.method && init.method !== 'GET') return new Response(JSON.stringify({}), { status: 200 });
       const body = path.includes('/payment-fee-rules') ? RULES
-        : { stores: [{ id: 's1', name: 'Shopify India (SYNTH)', active: true }] };
+        : { stores: [{ id: 'uk', name: 'Shopify UK (SYNTH)', active: true }, { id: 'in', name: 'Shopify India (SYNTH)', active: true }] };
       return new Response(JSON.stringify(body), { status: 200 });
     });
   });
 
+  it('defaults the fixed-fee currency to the chosen store: GBP store -> GBP, INR store -> INR', async () => {
+    render(<PaymentFees {...base} readOnly={false} />, { wrapper: withDirectory('INR', [{ id: 'uk', name: 'Shopify UK (SYNTH)', currency: 'GBP' }, { id: 'in', name: 'Shopify India (SYNTH)', currency: 'INR' }]) });
+    await screen.findByRole('option', { name: 'Shopify UK (SYNTH)' });
+    const currency = () => screen.getByLabelText<HTMLSelectElement>('Currency').value;
+    fireEvent.change(screen.getByLabelText('Store'), { target: { value: 'uk' } });
+    expect(currency()).toBe('GBP');
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'SYNTH UK gateway' } });
+    fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2026-01-01' } });
+    fireEvent.submit(screen.getByRole('form', { name: 'Add payment-fee rule' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ store_id: 'uk', currency: 'GBP' });
+    fireEvent.change(screen.getByLabelText('Store'), { target: { value: 'in' } });
+    expect(currency()).toBe('INR');
+  });
+
   it('posts payment-fee percentages as fractions and deletes with the revision', async () => {
-    const { container } = render(<PaymentFees {...base} readOnly={false} />);
+    const { container } = render(<PaymentFees {...base} readOnly={false} />, { wrapper: withDirectory('INR') });
     await screen.findByRole('rowheader', { name: 'SYNTH COD remittance' });
     expect(screen.getByText('2.50%')).toBeDefined();
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'SYNTH gateway' } });

@@ -37,6 +37,7 @@ export function CostImport(p: CostImportProps) {
   const [result, setResult] = useState<ImportResult | null>(null);
   const [validated, setValidated] = useState('');
   const [feed, setFeed] = useState({ name: '', url: '' });
+  const [feedProblems, setFeedProblems] = useState<Feed | null>(null);
   if (p.preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to manage product costs." />;
 
   const go = (mode: 'validate_only' | 'commit') => void run(async () => {
@@ -51,6 +52,7 @@ export function CostImport(p: CostImportProps) {
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: f => !p.readOnly && <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={busy || !f.active} aria-label={`Run ${f.name} now`}
         onClick={() => void run(() => send('POST', `/cogs-feeds/${f.id}/run`, p.workspace, p.csrf))}>Run now</Button>
+      {f.last_errors.length > 0 && <Button variant="ghost" aria-label={`Show problems of ${f.name}`} onClick={() => setFeedProblems(f)}>Problems</Button>}
       <Button variant="secondary" disabled={busy} aria-label={`${f.active ? 'Pause' : 'Resume'} ${f.name}`}
         onClick={() => void run(() => send('PATCH', `/cogs-feeds/${f.id}`, p.workspace, p.csrf, { revision: f.revision, active: !f.active }))}>
         {f.active ? 'Pause' : 'Resume'}</Button></div> },
@@ -61,7 +63,7 @@ export function CostImport(p: CostImportProps) {
     <Panel title="Import product costs (CSV)"
       actions={<Button variant="secondary" disabled={busy} icon={<Download size={16} aria-hidden="true" />}
         onClick={() => void run(() => downloadFile('/cost-export', p.workspace, 'product-costs.csv'))}>Export current costs</Button>}
-      footer="Rows match a product by its SKU or Shopify variant id. Validation writes nothing; applying adds one cost batch per row, and the same file is never applied twice. Cells starting with = + or @ are refused.">
+      footer="Rows match a product by its SKU or Shopify variant id, or by EAN / UPC in optional ean and upc columns. Validation writes nothing; applying adds one cost batch per row, and the same file is never applied twice. Cells starting with = + or @ are refused.">
       <div className="flex max-w-3xl flex-col gap-4">
         <Field label="CSV file">{c => <Input {...c} type="file" accept=".csv,text/csv" disabled={p.readOnly}
           onChange={e => { const f = e.target.files?.[0]; if (f) void f.text().then(content => { setFile({ name: f.name, content }); setResult(null); }); }} />}</Field>
@@ -79,6 +81,9 @@ export function CostImport(p: CostImportProps) {
         className={result.errors.length ? 'mx-4 sm:mx-5' : undefined}>{summary(result)}</Notice>
       {result.errors.length > 0 && <DataTable caption="Problems" columns={PROBLEMS} rows={result.errors.map((e, i) => ({ ...e, i }))}
         rowKey={e => String(e.i)} className="mt-4" />}
+    </Panel>}
+    {feedProblems && <Panel title={`Problems in the last run of ${feedProblems.name}`} flush>
+      <DataTable caption="Feed problems" columns={PROBLEMS} rows={feedProblems.last_errors.map((e, i) => ({ ...e, i }))} rowKey={e => String(e.i)} />
     </Panel>}
     <Panel title="Recurring cost feeds" flush
       footer={!p.readOnly && 'Feeds use the same columns and checks as the import. Only public https addresses are allowed; redirects and internal addresses are refused. Runs start here until the background scheduler exists.'}>

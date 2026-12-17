@@ -81,3 +81,21 @@ def upsert_spend(conn, params: dict):
         RETURNING 1"""),
         params,
     ).scalar_one_or_none()
+
+
+async def classify_fee(session, workspace, taxonomy_id, pnl_line: str, actor):
+    """SCR-032 classification of one ledger.fee_taxonomy row (called by costing)."""
+    return (
+        (
+            await session.execute(
+                text("""
+            UPDATE ledger.fee_taxonomy SET pnl_line = :line, classified_at = now(),
+              classified_by = :user, revision = revision + 1
+            WHERE id = :id AND workspace_id = :ws
+            RETURNING id, channel, fee_code, pnl_line, revision, classified_at"""),
+                {"line": pnl_line, "user": actor, "id": taxonomy_id, "ws": workspace},
+            )
+        )
+        .mappings()
+        .one()
+    )

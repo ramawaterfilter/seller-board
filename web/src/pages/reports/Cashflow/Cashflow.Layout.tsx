@@ -9,6 +9,7 @@ import { profitPath } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useReportFilter } from '../../../hooks/useReportFilter';
 import { useRunner } from '../../../hooks/useRunner';
+import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import type { CashEntry, CashflowData, CashflowProps, CashRow } from './Cashflow.Types';
 
 /* Cashflow (SCR-112, CALC-073, WP-25). Every figure is a 4-dp string from the API; unknown renders
@@ -27,12 +28,13 @@ export function Cashflow({ workspace, preview, onSessionExpired, csrf, readOnly 
   const { filter } = useReportFilter();
   const body = useApiGet<CashflowData>(preview || !workspace ? null : profitPath('cashflow', filter).replace('/profit/', '/finance/'), workspace, onSessionExpired);
   const { busy, error, run } = useRunner(onSessionExpired, body.retry);
-  const [draft, setDraft] = useState({ day: '', kind: 'opening', amount: '', currency: 'INR', note: '' });
+  const [draft, setDraft] = useState({ day: '', kind: 'opening', amount: '', currency: '', note: '' });
+  const currency = useFormCurrency(draft.currency);
   if (preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to export reports." />;
   const data = body.data;
   function submit(e: FormEvent) {
     e.preventDefault();
-    void run(() => send('POST', '/finance/cashflow/entries', workspace, csrf, { ...draft, note: draft.note || null }))
+    void run(() => send('POST', '/finance/cashflow/entries', workspace, csrf, { ...draft, currency: currency.value, note: draft.note || null }))
       .then(ok => { if (ok) setDraft({ ...draft, amount: '', note: '' }); });
   }
   const entryColumns: DataColumn<CashEntry>[] = [
@@ -63,8 +65,8 @@ export function Cashflow({ workspace, preview, onSessionExpired, csrf, readOnly 
           {ENTRY_KINDS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}</Field>
         <Field label="Amount">{f => <Input {...f} required inputMode="decimal" pattern="^\d{1,14}(\.\d{1,4})?$" value={draft.amount}
           onChange={e => setDraft({ ...draft, amount: e.target.value.trim() })} />}</Field>
-        <Field label="Currency">{f => <Select {...f} value={draft.currency} onChange={e => setDraft({ ...draft, currency: e.target.value })}>
-          {['INR', 'GBP', 'USD', 'EUR'].map(c => <option key={c}>{c}</option>)}</Select>}</Field>
+        <Field label="Currency">{f => <Select {...f} required value={currency.value} onChange={e => setDraft({ ...draft, currency: e.target.value })}>
+          {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field>
         <Field label="Note">{f => <Input {...f} maxLength={200} value={draft.note} onChange={e => setDraft({ ...draft, note: e.target.value })} />}</Field>
         <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add</Button></div>
       </div>

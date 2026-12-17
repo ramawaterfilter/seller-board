@@ -149,27 +149,11 @@ async def orders_by_ref(session, workspace, store_id, ref) -> set:
                 text("""
             SELECT id FROM ledger.order_header
             WHERE workspace_id = :ws AND store_id = :store
-              AND upper(ltrim(external_order_id, '#')) = :ref"""),
+              AND (upper(ltrim(external_order_id, '#')) = :ref
+                   OR upper(ltrim(order_name, '#')) = :ref)"""),
                 {"ws": workspace, "store": store_id, "ref": ref},
             )
         ).scalars()
-    )
-
-
-async def remember_awb(session, workspace, store_id, order_id, awb, provider) -> None:
-    await session.execute(
-        text("""
-            INSERT INTO ledger.fulfilment_tracking (workspace_id, store_id, order_id, awb,
-              provider_code, source)
-            VALUES (:ws, :store, :order, :awb, :provider, 'courier_file')
-            ON CONFLICT (store_id, awb, order_id) DO NOTHING"""),
-        {
-            "ws": workspace,
-            "store": store_id,
-            "order": order_id,
-            "awb": awb,
-            "provider": provider,
-        },
     )
 
 

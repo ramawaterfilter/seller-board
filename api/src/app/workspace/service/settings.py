@@ -278,3 +278,14 @@ async def update_brand(database, workspace, user, trace_id, brand_id: UUID, body
         )
         updated = await entities.get_brand(session, brand_id)
     return dict(updated)
+
+
+# For costing store settings (WP-13 / WP-35, CALC-082 / CALC-009): the caller locks, checks the
+# revision and audits inside its own transaction; these only run the ws.store UPDATE.
+async def set_store_shipping_policy(session, workspace, store_id, policy: str):
+    return await stores.set_shipping_policy(session, workspace, store_id, policy)
+
+
+def set_store_refund_settings(conn, workspace, store_id, revision: int, settings: dict):
+    """-> new revision, or None when the revision is stale or the store is missing."""
+    return stores.set_refund_settings(conn, workspace, store_id, revision, settings)

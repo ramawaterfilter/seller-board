@@ -64,6 +64,7 @@ class Order:
     ship_country: str | None = None
     ship_region: str | None = None
     tags: tuple[str, ...] = ()  # channel order tags, used by inclusion rules (CALC-090)
+    order_name: str | None = None  # the name people use (Shopify #1001); display only
 
     def __post_init__(self):
         _aware(self.order_ts, "order_ts")

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { api, ApiError } from '../../services/http';
 
 export interface DirectoryStore {
@@ -34,4 +34,19 @@ export function useWorkspaceDirectory(workspace: string, preview: boolean, onSes
     return () => controller.abort();
   }, [workspace, preview, onSessionExpired]);
   return directory;
+}
+
+/* The shell's directory for screens (App provides it; screens rendered alone see the empty one). */
+export const DirectoryContext = createContext<WorkspaceDirectory>(EMPTY_DIRECTORY);
+
+const COMMON_CURRENCIES = ['INR', 'GBP', 'USD', 'EUR'];
+
+/** Currency of a money form: the user's pick, else the form store's currency, else the workspace
+    reporting currency; '' while none is known (the select then asks for a choice, never a silent
+    INR). `options` always contains `value`. */
+export function useFormCurrency(picked: string, storeId?: string | null, base = COMMON_CURRENCIES) {
+  const { stores, reportingCurrency } = useContext(DirectoryContext);
+  const value = picked || stores.find(s => s.id === storeId)?.currency || reportingCurrency;
+  // '' leads the list while unknown so the required select shows "Choose currency".
+  return { value, options: !value ? ['', ...base] : base.includes(value) ? base : [...base, value] };
 }

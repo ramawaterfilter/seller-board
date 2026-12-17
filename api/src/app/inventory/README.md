@@ -16,7 +16,7 @@ Schema `inv`. Every business table carries `workspace_id`.
 |---|---|---|---|
 | `inv.warehouse`, `inv.fulfilment_source`, `inv.location_map` | warehouses (+ `stock_source`), store -> warehouse, location pools (CALC-092; NULL warehouse = not stock; feed locations use source `3pl_file`) | `repo/stock.py`, `repo/demo.py` | revisioned |
 | `inv.stock_feed`, `inv.stock_feed_run` | published CSV stock feeds and their run history | `repo/stock.py` | feed revisioned; runs append-only |
-| `inv.stock_snapshot` | units per warehouse, product and day | `ingestion` (Shopify normalize), `repo/stock.py` (feeds), `repo/demo.py` | append per day |
+| `inv.stock_snapshot` | units per warehouse, product and day | `repo/stock.py` (feeds; Shopify levels from `ingestion` via `service/stock_feeds.py`), `repo/demo.py` | append per day |
 | `inv.stock_movement` | received / removed / adjust units | `repo/purchase_orders.py`, `repo/movements.py`, `repo/demo.py` | append-only |
 | `inv.product_setting` | planning settings per product (SCR-137) | `repo/settings.py` | revisioned |
 | `inv.supplier` | suppliers (SCR-062) | `repo/suppliers.py` | revisioned, soft-deleted |

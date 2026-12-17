@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseSurcharges, ShippingProfiles } from '.';
+import { withDirectory } from '../../../test/withDirectory';
 
 const inr = (amount: string) => ({ amount, currency: 'INR' });
 const PRODUCTS = { items: [{ variant_id: 'v1', sku: 'SKU-CANDLE-2', title: 'Ceramic Candle · Twin Pack' }] };
@@ -35,7 +36,7 @@ describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, 
   });
 
   it('lists profiles, adds a pick & pack profile and changes the mixed-order policy', async () => {
-    const { container } = render(<ShippingProfiles {...base} readOnly={false} />);
+    const { container } = render(<ShippingProfiles {...base} readOnly={false} />, { wrapper: withDirectory('INR') });
     await screen.findByRole('rowheader', { name: 'SYNTH courier' });
     expect(screen.getByRole('rowheader', { name: 'SYNTH 3PL' })).toBeDefined();
     const form = within(screen.getByRole('form', { name: 'Add profile' }));
@@ -80,7 +81,7 @@ describe('Order rules and return costs (SCR-136 / SCR-033, REQ-090, REQ-091)', (
 
   it('posts a return cost profile with parsed country surcharges', async () => {
     expect(parseSurcharges(' DE 150, FR 90.5 ')).toEqual([{ country: 'DE', amount: '150' }, { country: 'FR', amount: '90.5' }]);
-    const { container } = render(<ShippingProfiles {...base} readOnly={false} />);
+    const { container } = render(<ShippingProfiles {...base} readOnly={false} />, { wrapper: withDirectory('INR') });
     await screen.findByRole('rowheader', { name: 'SYNTH returns desk' });
     const form = screen.getByRole('form', { name: 'Add return cost profile' });
     // Field molecule: the label is wired to its control by id (no wrapping <label><span>).

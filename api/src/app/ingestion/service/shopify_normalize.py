@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from app.costing.service import products as catalogue_rows
 from app.errors import AppError
 from app.ingestion.domain.shopify_map import map_order
 from app.ingestion.repo import normalize as repo
@@ -53,10 +54,10 @@ def catalogue(conn, workspace, connector_id, store: StoreRef) -> dict:
             title = f"{title} · {body['title']}"
         variant = repo.variant_by_sku(conn, workspace, key)
         if variant is None:
-            product = repo.upsert_product(conn, workspace, key, title[:300])
-            variant = repo.upsert_variant(conn, workspace, product, key)
+            product = catalogue_rows.upsert_product(conn, workspace, key, title[:300])
+            variant = catalogue_rows.upsert_variant(conn, workspace, product, key)
             created += 1
-        done = repo.add_sku_map(
+        done = catalogue_rows.add_sku_map(
             conn,
             {
                 "ws": workspace,
@@ -68,6 +69,7 @@ def catalogue(conn, workspace, connector_id, store: StoreRef) -> dict:
             },
         )
         mapped += done is not None
+        catalogue_rows.fill_barcodes(conn, store.id, key, body.get("barcode"))
     return {"variants_created": created, "sku_maps_added": mapped}
 
 
@@ -99,7 +101,7 @@ def inventory(conn, workspace, connector_id, store: StoreRef, day) -> dict:
         totals[(warehouse, variant)][0] += max(0, q.get("available", 0))
         totals[(warehouse, variant)][1] += max(0, q.get("committed", 0))
     for (warehouse, variant), (available, reserved) in totals.items():
-        repo.upsert_snapshot(
+        stock_sources.upsert_shopify_snapshot(
             conn,
             {
                 "ws": workspace,

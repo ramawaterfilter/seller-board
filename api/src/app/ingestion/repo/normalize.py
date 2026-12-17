@@ -1,8 +1,8 @@
 # ruff: noqa: E501
 """SQL of the Shopify raw -> ledger normaliser (sync functions over a run_sync connection).
-Reads the latest raw version per object; writes the costing catalogue (cost.product,
-cost.product_variant, cost.sku_map) and inv.stock_snapshot; ledger rows go through the ledger
-writer service, never from here."""
+Reads the latest raw version per object. Catalogue rows (cost.product, cost.product_variant,
+cost.sku_map), inv.stock_snapshot and ledger rows go through the costing, inventory and ledger
+services, never from here."""
 
 import json
 
@@ -57,34 +57,6 @@ def variant_by_sku(conn, workspace, key):
     ).scalar_one_or_none()
 
 
-def upsert_product(conn, workspace, key, title):
-    return conn.execute(
-        text("""INSERT INTO cost.product (workspace_id, internal_sku, title) VALUES (:ws, :k, :t)
-                        ON CONFLICT (workspace_id, internal_sku) DO UPDATE SET updated_at = cost.product.updated_at
-                        RETURNING id"""),
-        {"ws": workspace, "k": key, "t": title},
-    ).scalar_one()
-
-
-def upsert_variant(conn, workspace, product_id, key):
-    return conn.execute(
-        text("""INSERT INTO cost.product_variant (workspace_id, product_id, variant_sku) VALUES (:ws, :p, :k)
-                        ON CONFLICT (product_id, variant_sku) DO UPDATE SET updated_at = cost.product_variant.updated_at
-                        RETURNING id"""),
-        {"ws": workspace, "p": product_id, "k": key},
-    ).scalar_one()
-
-
-def add_sku_map(conn, params: dict):
-    """-> id when added, None when the store already maps that SKU from that date."""
-    return conn.execute(
-        text("""INSERT INTO cost.sku_map (workspace_id, store_id, variant_id, channel_sku, shopify_variant_gid, matched_by)
-                    VALUES (:ws, :s, :v, :k, :gid, :by) ON CONFLICT (store_id, channel_sku, valid_from) DO NOTHING
-                    RETURNING id"""),
-        params,
-    ).scalar_one_or_none()
-
-
 # ---- inventory ------------------------------------------------------------------------------
 def variants_by_shopify_gid(conn, workspace, store_id) -> dict:
     return dict(
@@ -105,15 +77,6 @@ def shopify_locations(conn, workspace) -> dict:
             ),
             {"ws": workspace},
         ).all()
-    )
-
-
-def upsert_snapshot(conn, params: dict) -> None:
-    conn.execute(
-        text("""INSERT INTO inv.stock_snapshot (workspace_id, warehouse_id, variant_id, day, available, reserved, source)
-                    VALUES (:ws, :w, :v, :d, :a, :r, 'shopify') ON CONFLICT (warehouse_id, variant_id, day)
-                    DO UPDATE SET available = EXCLUDED.available, reserved = EXCLUDED.reserved, source = EXCLUDED.source"""),
-        params,
     )
 
 

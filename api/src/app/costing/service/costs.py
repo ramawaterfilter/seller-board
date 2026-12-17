@@ -13,7 +13,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 
-from app.costing.domain.rules import bundle_unit_cost, landed_unit
+from app.costing.domain.rules import bundle_unit_cost, landed_unit, match_master
 from app.costing.repo import batches as batch_repo
 from app.costing.repo import bundles as bundle_repo
 from app.costing.repo import imports as import_repo
@@ -23,7 +23,8 @@ from app.errors import AppError
 
 Q4 = Decimal("0.0001")
 ELEMENTS = ("purchase", "freight", "duty", "insurance", "inbound", "other")
-COLUMNS = ("sku", "receipt_date", "unit_cost", "currency", "comment")
+COLUMNS = ("sku", "ean", "upc", "receipt_date", "unit_cost", "currency", "comment")
+KEYS = ("sku", "ean", "upc")  # a row names its product by any of these (ean / upc optional)
 MAX_BYTES = 1_000_000
 
 
@@ -240,11 +241,19 @@ def export_csv(conn, workspace) -> str:
 
 
 def _variants(conn, workspace) -> dict:
-    """CALC-087: identifiers that point at one product (internal SKU, channel SKU, Shopify id)."""
-    ids: dict = defaultdict(set)
-    for key, variant in import_repo.identifiers(conn, workspace):
-        ids[key].add(variant)
+    """CALC-087 masters indexed by identifier value: {value: [{"id": variant, kind: value}]}.
+    The index only narrows the candidates; domain match_master decides (one, none, ambiguous)."""
+    ids: dict = defaultdict(list)
+    for kind, value, variant in import_repo.identifiers(conn, workspace):
+        ids[value].append({"id": variant, kind: value})
     return ids
+
+
+def _match(ids: dict, row: dict):
+    """The `sku` cell may hold an internal / channel SKU or a Shopify variant gid."""
+    incoming = {"sku": row["sku"], "variant_gid": row["sku"], "ean": row["ean"], "upc": row["upc"]}
+    candidates = [m for k in KEYS if row[k] for m in ids.get(row[k], ())]
+    return match_master(candidates, incoming)
 
 
 def run_import(
@@ -260,11 +269,12 @@ def run_import(
     if len(content.encode()) > MAX_BYTES:
         raise AppError(422, "IMPORT_TOO_LARGE", "Files up to 1 MB are accepted.")
     reader = csv.DictReader(io.StringIO(content.lstrip("﻿")))
-    if reader.fieldnames is None or {"sku", "receipt_date", "unit_cost", "currency"} - set(
-        reader.fieldnames
-    ):
+    head = set(reader.fieldnames or ())
+    if {"receipt_date", "unit_cost", "currency"} - head or not head & set(KEYS):
         raise AppError(
-            422, "IMPORT_COLUMNS", "Columns must include sku, receipt_date, unit_cost and currency."
+            422,
+            "IMPORT_COLUMNS",
+            "Columns must include sku (or ean / upc), receipt_date, unit_cost and currency.",
         )
     if mode != "validate_only":
         # One commit at a time per workspace, so a concurrent commit of the same file sees
@@ -284,11 +294,12 @@ def run_import(
         if any(v[:1] in ("=", "+", "@") for v in row.values() if v):
             bad("*", "FORMULA_REJECTED", "Cells may not start with = + or @.")
             continue
-        found = ids.get(row["sku"], set())
-        if not found:
-            bad("sku", "UNMATCHED_IDENTIFIER", "No product with this SKU or Shopify id.")
-        elif len(found) > 1:
-            bad("sku", "AMBIGUOUS_MATCH", "This identifier points at more than one product.")
+        found = _match(ids, row)
+        key = next((k for k in KEYS if row[k]), "sku")
+        if found is None:
+            bad(key, "UNMATCHED_IDENTIFIER", "No product with this SKU, Shopify id, EAN or UPC.")
+        elif found == "AMBIGUOUS_MATCH":
+            bad(key, "AMBIGUOUS_MATCH", "This identifier points at more than one product.")
         try:
             day = date.fromisoformat(row["receipt_date"])
         except ValueError:
@@ -311,10 +322,8 @@ def run_import(
             or not row["currency"].isupper()
         ):
             bad("currency", "INVALID_CURRENCY", "Use a 3-letter code such as INR.")
-        if found and len(found) == 1 and day and cost is not None:
-            good.append(
-                (n, next(iter(found)), day, cost, row["currency"], row["comment"][:200] or None)
-            )
+        if found not in (None, "AMBIGUOUS_MATCH") and day and cost is not None:
+            good.append((n, found, day, cost, row["currency"], row["comment"][:200] or None))
     # One batch per product and start date (same rule as manual entry, BATCH_EXISTS): a repeated
     # row in the file is an error; an existing batch with the same cost is an unchanged re-send
     # (recurring feeds resend old rows) and is skipped; a different cost on that date is an error.
@@ -359,7 +368,12 @@ def run_import(
     if mode == "validate_only":
         return result
     if errors:
-        raise AppError(422, "IMPORT_HAS_ERRORS", "Fix the listed rows, then validate again.")
+        raise AppError(
+            422,
+            "IMPORT_HAS_ERRORS",
+            "Fix the listed rows, then validate again.",
+            {"fields": result["errors"]},
+        )
     done = import_repo.applied_batches(conn, workspace, sha)
     if done is not None:
         return result | {"batches": done, "already_applied": True}

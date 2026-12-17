@@ -140,6 +140,26 @@ Still not implemented and not guessed: sales channel / draft-order fields (DISC-
 region (address is Level 2, not requested), Payments payouts and balance-transaction query paths
 (CON-06, DISC-11), bulk operations, `read_all_orders` backfill (DISC-10).
 
+**Local implementation facts (2026-12-17; not acceptance):** two read fields were added after
+checking the versioned reference https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Order
+and .../2026-07/objects/ProductVariant:
+- Order `name` (`String!`; "#1001", "EN1001" or "1001-A"; unique per shop only).
+  - Kept at raw-write. It is an order number, not customer data.
+  - Stored as `ledger.order_header.order_name` (migration 0028) and shown in the refunds report
+    and Order items.
+  - Courier charges match on it as well as on the provider id.
+  - It is NOT `external_reference`, which stays reserved for the CALC-100 draft-order / PO
+    reference (DISC-29).
+- ProductVariant `barcode` (`String`).
+  - Kept at raw-write.
+  - Mapped by GTIN length (12 digits -> `cost.sku_map.upc`; 8 / 13 / 14 -> `ean`; anything else
+    is not stored).
+  - Filled only where empty, never overwriting a manual value.
+  - **Upgrade note:** a newer Admin schema deprecates `barcode` in favour of
+    `barcodes(first:) { nodes { type value } }` (`BarcodeType`: EAN, UPC, GTIN, ASIN, ISBN, NS_PID)
+    and refuses operations that use `barcode`. `barcodes` does not exist in 2026-07, so the next
+    API version bump must switch to it and map by `type`.
+
 **Docs (Documented):** access scopes https://shopify.dev/docs/api/usage/access-scopes (S20); Order object https://shopify.dev/docs/api/admin-graphql/latest/objects/Order (S21, version 2026-07); bulk operations https://shopify.dev/docs/api/usage/bulk-operations/queries (S22); webhooks https://shopify.dev/docs/apps/build/webhooks (S23); protected customer data https://shopify.dev/docs/apps/launch/protected-customer-data (S24); versioning https://shopify.dev/docs/api/usage/versioning (S25); rate limits https://shopify.dev/docs/api/usage/limits (S26).
 **Version:** Admin GraphQL **2026-07** (S21). Quarterly releases; stable versions 2025-07 … 2027-01; ≥12 months support; unsupported versions fall forward to the oldest supported (S25). Pin per connector in `ing.connector.api_version`; upgrade review each quarter. REST is legacy (S26) — not used.
 **Auth / scopes:** custom app per store, created **through the currently supported path** (Shopify's app-creation path changed over time; DISC-10 confirms the current custom-app creation path and how `read_all_orders` is approved for it) — five stores (IN, UK, US, FR, DE — assumption: one shop per market, DISC-10). Scopes: `read_orders`, `read_all_orders` (**needed for orders older than 60 days; approval case-by-case** — S20; request path per DISC-10), `read_products`, `read_inventory`, `read_customers`, `read_fulfillments` (+ `read_merchant_managed_fulfillment_orders`/`read_assigned_fulfillment_orders`/`read_third_party_fulfillment_orders` variants, S20), `read_shopify_payments_payouts` and `read_shopify_payments_disputes` (CON-06). No write scopes.
