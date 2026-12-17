@@ -1,5 +1,6 @@
 """B2B collections API (WP-31 slice 31b; SCR-125): aging, receipts (append-only; reversal is a
-new row) and the per-entity receivables policy."""
+new row), TDS certificate references (F-M05: TDS EXPECTED until recorded) and the per-entity
+receivables policy."""
 
 from datetime import date
 from uuid import UUID
@@ -7,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from app.b2b.api.common import APPROVE, READ, WRITE
-from app.b2b.api.schemas import PolicyBody, ReceiptBody, ReverseBody
+from app.b2b.api.schemas import CertificateBody, PolicyBody, ReceiptBody, ReverseBody
 from app.b2b.service import receivables
 from app.platform.http.deps import selected_workspace
 from app.platform.http.records import run_read, run_write
@@ -64,6 +65,27 @@ async def reverse_receipt(
         "b2b_receipt",
         entity_id=receipt_id,
         after={"reason": body.reason},
+    )
+
+
+@router.post("/receipts/{receipt_id}/tds-certificate", status_code=201)
+async def record_certificate(
+    receipt_id: UUID,
+    body: CertificateBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    data = body.model_dump()
+    return await run_write(
+        request,
+        workspace,
+        user,
+        lambda c: receivables.record_certificate(c, workspace, user["id"], receipt_id, data),
+        "b2b.tds_certificate_recorded",
+        "b2b_receipt",
+        entity_id=receipt_id,
+        after={"form": data["form"], "certificate_ref": data["certificate_ref"]},
     )
 
 

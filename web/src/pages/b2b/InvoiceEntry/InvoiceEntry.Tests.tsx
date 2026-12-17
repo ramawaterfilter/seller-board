@@ -7,8 +7,10 @@ const DOMESTIC = {
   lookups: { user_id: 'u-maker', entities: [{ id: 'e-in', name: 'Rama Pure Water India (SYNTH)', country: 'IN', state_code: '33', b2b_store_id: 's1' }],
     states: [{ code: '33', name: 'Tamil Nadu' }, { code: '29', name: 'Karnataka' }], territories: [], salespeople: [],
     warehouses: [{ id: 'w1', code: 'WH-IN-FACTORY', name: 'Factory' }], variants: [{ id: 'v1', sku: 'SKU-GF-17L', title: 'Gravity Filter' }], series: [] },
-  customers: { unmasked: false, items: [{ id: 'c1', legal_name: 'Distributor 0001', customer_code: 'C-001', status: 'active', state_code: '33', place_of_supply_default: '33' }] },
+  customers: { unmasked: false, items: [{ id: 'c1', legal_name: 'Distributor 0001', customer_code: 'C-001', status: 'active', state_code: '33', place_of_supply_default: '33' },
+    { id: 'c2', legal_name: 'Dealer 0002', customer_code: 'C-002', status: 'active', state_code: '29', place_of_supply_default: '29', price_list_id: 'pl1' }] },
 };
+const QUOTE = { price: { price_list_id: 'pl1', code: 'PL-DIST', name: 'Distributor A', list_price: '900.0000', currency: 'INR', min_qty: '10.0000' } };
 const EXPORT = {
   lookups: { user_id: 'u1', entities: [{ id: 'e-in', name: 'India', country: 'IN', state_code: '33', b2b_store_id: 's1' }], states: [],
     territories: [], salespeople: [], warehouses: [{ id: 'w1', code: 'WH-IN-FACTORY', name: 'F' }], variants: [{ id: 'v1', sku: 'SKU-GF-17L', title: 'Filter' }], series: [] },
@@ -18,7 +20,7 @@ let data = DOMESTIC;
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const u = String(url);
   if ((init?.method ?? 'GET') !== 'GET') return new Response(JSON.stringify({ id: 'new', revision: 1 }), { status: 201 });
-  const body = u.includes('/b2b/lookups') ? data.lookups : u.includes('/b2b/customers') ? data.customers : {};
+  const body = u.includes('/b2b/price-lists/quote') ? QUOTE : u.includes('/b2b/lookups') ? data.lookups : u.includes('/b2b/customers') ? data.customers : {};
   return new Response(JSON.stringify(body), { status: 200 });
 });
 beforeEach(() => { fetchMock.mockClear(); vi.stubGlobal('fetch', fetchMock); });
@@ -47,6 +49,28 @@ describe('REQ-107 invoice entry (SCR-123)', () => {
     const [, body] = writes()[0];
     expect(body.lines[0]).toEqual({ variant_id: 'v1', hsn: '842121', qty: '10', list_price: '1000', disc_pct: '0.125', warehouse_id: 'w1', foc: false });
     expect(body).toMatchObject({ customer_id: 'c1', doc_date: '2026-10-05', place_of_supply: null, external_ref: null });
+    await noViolations(container);
+  });
+
+  it('REQ-106 shows the price-list price for an empty list price and leaves it to the server (F-M01)', async () => {
+    const saved = vi.fn();
+    const { container } = render(<InvoiceEntry {...props} onSaved={saved} />);
+    await screen.findByRole('option', { name: /Dealer 0002/ });
+    await screen.findByRole('option', { name: /SKU-GF-17L/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Customer' }), { target: { value: 'c2' } });
+    fireEvent.change(screen.getByLabelText('Invoice date'), { target: { value: '2026-10-05' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Product' }), { target: { value: 'v1' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'HSN' }), { target: { value: '842121' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Qty' }), { target: { value: '12' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Warehouse' }), { target: { value: 'w1' } });
+    expect(await screen.findByText('From price list PL-DIST: 900.0000 INR (from qty 10.0000)')).toBeDefined();
+    const asked = fetchMock.mock.calls.map(([u]) => String(u)).filter(u => u.includes('/b2b/price-lists/quote')).at(-1);
+    expect(asked).toContain('customer_id=c2');
+    expect(asked).toContain('qty=12');
+    expect(asked).toContain('doc_date=2026-10-05');
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('new'));
+    expect(writes()[0][1].lines[0]).toMatchObject({ variant_id: 'v1', qty: '12', list_price: null });
     await noViolations(container);
   });
 

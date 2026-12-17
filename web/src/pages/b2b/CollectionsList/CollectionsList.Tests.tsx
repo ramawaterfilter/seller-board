@@ -17,7 +17,11 @@ const AGING = { as_of: '2026-11-25', outstanding: '2740.0000', ecl: '137.0000', 
     expected_tds: '0.0000', fx_gain: '0.0000', realisation_due_date: '2026-10-10', realisation_overdue: true }],
   receipts: [{ id: 'r1', receipt_date: '2026-10-20', mode: 'bank_transfer', bank_ref: 'SYNTH-UTR', amount_received: '9000.0000', currency: 'INR',
     fx_rate: '1.0000', tds_withheld: '10.0000', bank_charges: '50.0000', reversal_of: null, reason: null, customer: 'Institution 0003',
-    reversed: false, allocated: '9060.0000' }] };
+    reversed: false, allocated: '9060.0000', tds_status: 'EXPECTED', tds_form: null, certificate_ref: null, certificate_date: null },
+  { id: 'r2', receipt_date: '2026-10-02', mode: 'cheque', bank_ref: null, amount_received: '500.0000', currency: 'INR',
+    fx_rate: '1.0000', tds_withheld: '5.0000', bank_charges: '0.0000', reversal_of: null, reason: null, customer: 'Institution 0003',
+    reversed: false, allocated: '505.0000', tds_status: 'RECEIVED', tds_form: '16A', certificate_ref: 'SYNTHCERT01', certificate_date: '2027-01-15' }],
+  tds: { expected: '10.0000', received: '5.0000' } };
 const POLICY = { items: [{ legal_entity_id: 'e-in', name: 'India', dso_window_days: 90, stock_deduction: false, revision: null,
   ecl_matrix: { '0-30': '0.005', '31-45': '0.01', '46-60': '0.05', '61-90': '0.10', '>90': '0.25' } }] };
 const CUSTOMERS = { unmasked: true, items: [{ id: 'c1', legal_name: 'Institution 0003', customer_code: 'C-003', status: 'active', state_code: '27', place_of_supply_default: '27' }] };
@@ -58,5 +62,30 @@ describe('REQ-110 / REQ-111 collections (SCR-125)', () => {
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual(['/api/v1/b2b/policy/e-in', { revision: null, dso_window_days: 90, stock_deduction: true,
       ecl_matrix: POLICY.items[0].ecl_matrix }]);
+  });
+
+  it('shows TDS expected until a certificate is recorded, and records one (F-M05)', async () => {
+    const { container } = render(<Collections {...props} />);
+    await screen.findByRole('rowheader', { name: /B2B\/26-27\/0007/ });
+    expect(screen.getByText('Expected TDS outstanding')).toBeDefined();
+    expect(screen.getByText('TDS expected')).toBeDefined();
+    expect(screen.getByText('Form 16A · SYNTHCERT01 · 2027-01-15')).toBeDefined();
+    const receipt = screen.getByRole('combobox', { name: 'Receipt with TDS' });
+    expect(Array.from((receipt as HTMLSelectElement).options).map(o => o.value)).toEqual(['', 'r1']);  // only expected TDS
+    fireEvent.change(receipt, { target: { value: 'r1' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Certificate' }), { target: { value: '26AS' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Certificate reference' }), { target: { value: 'SYNTH26AS-Q3' } });
+    fireEvent.change(screen.getByLabelText('Certificate date'), { target: { value: '2027-02-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Record certificate' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual(['/api/v1/b2b/receipts/r1/tds-certificate',
+      { form: '26AS', certificate_ref: 'SYNTH26AS-Q3', certificate_date: '2027-02-01' }]);
+    await noViolations(container);
+  });
+
+  it('offers no certificate form to a viewer', async () => {
+    render(<Collections {...props} canWrite={false} canApprove={false} />);
+    await screen.findByRole('rowheader', { name: /B2B\/26-27\/0007/ });
+    expect(screen.queryByRole('button', { name: 'Record certificate' })).toBeNull();
   });
 });

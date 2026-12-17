@@ -12,6 +12,7 @@ from app.b2b.domain.documents import LineIn, compute, normalise_ref, window_matc
 from app.b2b.repo import customers
 from app.b2b.repo import invoices as repo
 from app.b2b.repo.invoices import totals_params, write_lines
+from app.b2b.service import masters
 from app.b2b.service.common import dec, guarded, line_rates, load, unique_violation
 from app.errors import AppError
 from app.tax.domain.gst import supply_type
@@ -92,6 +93,26 @@ def _lines(conn, workspace, raw: list[dict]) -> list[dict]:
     return raw
 
 
+def _fill_prices(conn, workspace, customer: dict, ctx: dict, doc_date, lines: list[dict]):
+    """F-M01: a line without a list price takes the customer's price-list tier for its product
+    and quantity on the document date (explicit prices win). Returns the price list used."""
+    used = None
+    for ln in lines:
+        if ln.get("list_price") not in (None, ""):
+            continue
+        hit = masters.quote(
+            conn, workspace, customer, ln["variant_id"], dec(ln["qty"]), doc_date, ctx["currency"]
+        )
+        if hit is None:
+            raise AppError(
+                422,
+                "LIST_PRICE_REQUIRED",
+                "No price-list price applies to a line on this date; enter the list price.",
+            )
+        ln["list_price"], used = hit["list_price"], hit["price_list_id"]
+    return used
+
+
 def _totals(conn, workspace, doc_date, lines: list[dict], body: dict, supply: str, required: bool):
     rates = line_rates(conn, workspace, [ln["hsn"] for ln in lines], doc_date, required)
     ins = [
@@ -121,6 +142,7 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
     customer = _customer(conn, workspace, body["customer_id"])
     ctx = _context(conn, workspace, customer, body)
     lines = _lines(conn, workspace, body["lines"])
+    price_list = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
     rates, ins, totals = _totals(
         conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False
     )
@@ -144,6 +166,7 @@ def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", b
         "sp": customer["salesperson_id"],
         "ter": customer["territory_id"],
         "notes": body.get("notes"),
+        "pl": price_list,
         **ctx,
         **totals_params(totals),
     }
@@ -168,6 +191,7 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
     customer = _customer(conn, workspace, body["customer_id"])
     ctx = _context(conn, workspace, customer, body)
     lines = _lines(conn, workspace, body["lines"])
+    price_list = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
     rates, ins, totals = _totals(
         conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False
     )
@@ -194,6 +218,7 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
                     "sp": customer["salesperson_id"],
                     "ter": customer["territory_id"],
                     "notes": body.get("notes"),
+                    "pl": price_list,
                     **ctx,
                     **totals_params(totals),
                 },

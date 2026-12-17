@@ -18,10 +18,14 @@ export interface Receipt {
   id: string; receipt_date: string; mode: string; bank_ref: string | null; amount_received: string; currency: string;
   fx_rate: string; tds_withheld: string; bank_charges: string; reversal_of: string | null; reason: string | null; customer: string;
   reversed: boolean; allocated: string;
+  /** F-M05: EXPECTED until a Form 16A / 26AS reference is recorded; null without TDS or when reversed. */
+  tds_status: 'EXPECTED' | 'RECEIVED' | null; tds_form: string | null; certificate_ref: string | null; certificate_date: string | null;
 }
 export interface Aging {
   as_of: string; invoices: Inv[]; customers: Cust[]; buckets: Record<Bucket, string>; outstanding: string; ecl: string;
   udyam_unknown: boolean; receipts: Receipt[];
+  /** TDS withheld on live receipts in INR, by certificate status. */
+  tds: { expected: string; received: string };
 }
 export interface Policy {
   legal_entity_id: string; name: string; dso_window_days: number; ecl_matrix: Record<Bucket, string>;

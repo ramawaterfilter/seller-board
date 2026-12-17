@@ -51,6 +51,22 @@ const props = { workspace: 'ws-1', preview: false, onSessionExpired: () => undef
 const urls = () => fetchMock.mock.calls.map(([u]) => String(u));
 
 describe('REQ-015 Regions (SCR-014)', () => {
+  it('lists B2B exports as their own row, never on a map (CALC-111)', async () => {
+    const saved = PAYLOADS.regions;
+    PAYLOADS.regions = { ...envelope, totals: metrics({ orders: 4 }), unallocated: null, items: [
+      { key: 'IN-KA', country: 'IN', region: 'KA', detail: 'region', orders: 3, metrics: metrics() },
+      { key: 'EXPORT', country: null, region: null, detail: 'export', orders: 1, metrics: metrics() },
+    ] };
+    try {
+      expect(regionName('EXPORT')).toBe('Export');
+      expect(geoOf('EXPORT')).toBeNull();
+      const { container } = withFilter(<Regions {...props} />);
+      await screen.findByRole('rowheader', { name: /^Export/ });
+      expect(screen.getByText(/B2B export \(no Indian place of supply\)/)).toBeDefined();
+      expect((await axe.run(container)).violations.map(v => v.id)).toEqual([]);
+    } finally { PAYLOADS.regions = saved; }
+  });
+
   it('names regions, keeps unknown out of the map and opens a region\'s orders', async () => {
     expect(geoOf('IN-KA')).toBe('IN');
     expect(geoOf('UNKNOWN')).toBeNull();

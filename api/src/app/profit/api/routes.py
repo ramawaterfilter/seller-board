@@ -75,7 +75,8 @@ async def region_rows(
     workspace=Depends(selected_workspace),
     user=Depends(current_user),
 ):
-    """SCR-014 / CALC-111: rows per ship-to region (IN-KA, GB-ENG), country-only or UNKNOWN.
+    """SCR-014 / CALC-111: rows per ship-to region (IN-KA, GB-ENG; B2B by place of supply or
+    EXPORT), country-only or UNKNOWN.
     Store-level costs are allocated to a store's regions by sales share, as for products, so
     regions sum back to the P&L; costs of stores without sales stay 'unallocated'."""
     return await run(request, workspace, lambda conn: details.region_rows(conn, workspace, user, f))

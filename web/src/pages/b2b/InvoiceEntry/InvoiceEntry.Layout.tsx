@@ -7,7 +7,7 @@ import { EmptyState, ErrorState } from '../../../components/templates';
 import { send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';
-import type { CustomerOption, InvoiceEntryProps, LineDraft, Lookups } from './InvoiceEntry.Types';
+import type { CustomerOption, InvoiceEntryProps, LineDraft, Lookups, Quote } from './InvoiceEntry.Types';
 
 /* B2B invoice entry (SCR-123; REQ-107, REQ-111). Documents are recorded only: no IRN, e-way bill
    or GST return is generated or filed. GST and totals are computed by the API; the only client-side
@@ -19,6 +19,22 @@ const line = (): LineDraft => ({ variant_id: '', hsn: '', qty: '1', list_price: 
 function RecordOnly() {
   return <Text as="p" size="xs" tone="muted">Records only: the app never generates an e-invoice (IRN) or e-way bill and never files GST returns.
     GST rates come from the approved rate master (Tax masters) and are not CA-confirmed.</Text>;
+}
+
+/** List price of a line. Left empty, the server fills it from the customer's price list (F-M01) on
+    the invoice date; the tier it will use is shown here. A typed price always wins. */
+function ListPrice(p: InvoiceEntryProps & { line: LineDraft; customerId: string; docDate: string; fromList: boolean;
+  onChange: (v: string) => void }) {
+  const { line: l } = p;
+  const ask = p.fromList && !l.list_price && l.variant_id && p.docDate && /^\d{1,10}(\.\d{1,4})?$/.test(l.qty);
+  const q = useApiGet<{ price: Quote | null }>(ask ? `/b2b/price-lists/quote?${new URLSearchParams({
+    customer_id: p.customerId, variant_id: l.variant_id, qty: l.qty, doc_date: p.docDate })}` : null, p.workspace, p.onSessionExpired);
+  const price = ask ? q.data?.price : undefined;
+  const hint = !ask ? undefined : q.loading ? 'Looking up the price list…' : price
+    ? `From price list ${price.code}: ${price.list_price} ${price.currency} (from qty ${price.min_qty})`
+    : 'No price-list price on this date: enter one';
+  return <Field label="List price" hint={hint}>{c => <Input {...c} required={!p.fromList} inputMode="decimal" pattern={AMOUNT}
+    value={l.list_price} placeholder={price?.list_price} onChange={e => p.onChange(e.target.value.trim())} />}</Field>;
 }
 
 export function InvoiceEntry(p: InvoiceEntryProps) {
@@ -49,7 +65,7 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
         invoice_discount: h.invoice_discount || '0', freight_charged: h.freight_charged || '0',
         freight_borne: h.freight_borne || '0', external_ref_type: h.external_ref ? h.external_ref_type || 'customer_po' : null,
         external_ref: h.external_ref || null, notes: h.notes || null,
-        lines: lines.map(l => ({ ...l, disc_pct: new Decimal(l.disc_pct || '0').div(100).toString() })),
+        lines: lines.map(l => ({ ...l, list_price: l.list_price || null, disc_pct: new Decimal(l.disc_pct || '0').div(100).toString() })),
       });
       p.onSaved(made.id);
     });
@@ -92,8 +108,8 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
             <Field label="HSN">{c => <Input {...c} required pattern="^\d{4}(\d{2}){0,2}$" value={l.hsn} onChange={e => setLine(i, { hsn: e.target.value.trim() })} />}</Field>
             <Field label="Qty">{c => <Input {...c} required inputMode="decimal" pattern="^\d{1,10}(\.\d{1,4})?$" value={l.qty}
               onChange={e => setLine(i, { qty: e.target.value.trim() })} />}</Field>
-            <Field label="List price">{c => <Input {...c} required inputMode="decimal" pattern={AMOUNT} value={l.list_price}
-              onChange={e => setLine(i, { list_price: e.target.value.trim() })} />}</Field>
+            <ListPrice {...p} line={l} customerId={h.customer_id} docDate={h.doc_date} fromList={!!customer?.price_list_id && !exporting}
+              onChange={v => setLine(i, { list_price: v })} />
             <Field label="Discount %">{c => <Input {...c} inputMode="decimal" pattern="^(100|\d{1,2}(\.\d{1,4})?)$" value={l.disc_pct}
               onChange={e => setLine(i, { disc_pct: e.target.value.trim() })} />}</Field>
             <Field label="Warehouse">{c => <Select {...c} required value={l.warehouse_id} onChange={e => setLine(i, { warehouse_id: e.target.value })}>

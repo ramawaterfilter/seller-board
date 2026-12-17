@@ -20,7 +20,7 @@ import type { MapMetric, RegionsProps, TotalsLine } from './Regions.Types';
    never inferred from the store, currency or entity. Store-level costs are allocated to a
    store's regions by sales share so regions add up to the P&L. Tiles are an equal-area
    cartogram, not boundaries. */
-const DETAIL_LABELS = { region: 'State / region', country: 'Country only', unknown: 'No destination supplied' };
+const DETAIL_LABELS = { region: 'State / region', country: 'Country only', unknown: 'No destination supplied', export: 'B2B export (no Indian place of supply)' };
 
 /** Tint from the absolute value against the map's largest magnitude (presentation only). */
 function heatOf(value: Metrics['sales'], max: Decimal): TileHeat {

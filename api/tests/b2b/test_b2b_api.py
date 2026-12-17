@@ -1414,3 +1414,256 @@ def test_demo_seed_posts_documents_through_the_workflow(env):
         ).one()
     assert made == [f"B2B/26-27/{n:04d}" for n in range(1, 9)] and again == []
     assert tuple(posted) == (8, 8)
+
+
+def _price_list(env, code, items, who="maker", expect=201, **extra):
+    body = {
+        "legal_entity_id": str(env["entity"]),
+        "code": code,
+        "name": f"SYNTH list {code}",
+        "valid_from": "2026-04-01",
+        "items": items,
+    } | extra
+    return call(env, who, "POST", "/b2b/price-lists", expect, json=body)
+
+
+def _quote(env, customer, qty, day=DAY):
+    params = {"customer_id": customer, "variant_id": env["variant"], "qty": qty, "doc_date": day}
+    return call(env, "maker", "GET", "/b2b/price-lists/quote", 200, params=params).json()["price"]
+
+
+@pytest.mark.req("REQ-106")
+def test_price_lists_crud_tiers_and_invoice_fill(env):
+    """F-M01: price lists with quantity tiers (ex-GST, NUMERIC + currency, 4-dp strings); a
+    customer references one and invoice entry fills an empty list price from it on the
+    document date, while an explicit price wins. Writes are revisioned and audited."""
+    v = env["variant"]
+    tiers = [
+        {"variant_id": v, "min_qty": "1", "list_price": "1000"},
+        {"variant_id": v, "min_qty": "10", "list_price": "900", "max_disc_pct": "0.05"},
+    ]
+    pl = _price_list(env, "PL-DIST", tiers).json()
+    assert pl["revision"] == 1
+    r = _price_list(env, "PL-DIST", tiers, expect=409)
+    assert code(r) == "PRICE_LIST_EXISTS"
+    r = _price_list(env, "PL-DUP", [tiers[0], tiers[0]], expect=409)
+    assert code(r) == "PRICE_LIST_ITEM_DUPLICATE"
+    r = _price_list(env, "PL-BAD", tiers, expect=400, valid_to="2026-01-01")
+    assert code(r) == "VALIDATION_ERROR"
+    r = _price_list(
+        env, "PL-NOPE", tiers, who="checker", expect=404
+    )  # b2b.write edits (404: no grant)
+    listed = call(env, "maker", "GET", "/b2b/price-lists", 200).json()["items"]
+    mine = next(x for x in listed if x["id"] == pl["id"])
+    assert mine["currency"] == "INR" and [
+        (i["min_qty"], i["list_price"]) for i in mine["items"]
+    ] == [
+        ("1.0000", "1000.0000"),
+        ("10.0000", "900.0000"),
+    ]
+    lk = call(env, "maker", "GET", "/b2b/lookups", 200).json()
+    uk = next(e["id"] for e in lk["entities"] if e["id"] != str(env["entity"]))
+    other = _price_list(env, "PL-UK", tiers, legal_entity_id=uk).json()
+    body = {
+        "legal_entity_id": str(env["entity"]),
+        "customer_code": "C-040",
+        "legal_name": "Buyer C-040",
+        "customer_type": "dealer",
+        "gst_registration_type": "unregistered",
+        "state_code": "27",
+    }
+    r = call(
+        env, "maker", "POST", "/b2b/customers", 422, json=body | {"price_list_id": other["id"]}
+    )
+    assert code(r) == "PRICE_LIST_INVALID"
+    cust = call(
+        env, "maker", "POST", "/b2b/customers", 201, json=body | {"price_list_id": pl["id"]}
+    ).json()["id"]
+    row = next(
+        c
+        for c in call(env, "maker", "GET", "/b2b/customers", 200).json()["items"]
+        if c["id"] == cust
+    )
+    assert row["price_list_id"] == pl["id"] and row["price_list"] == "PL-DIST"
+    # tiers: highest min_qty <= qty on the document date; nothing before the list starts
+    assert _quote(env, cust, "5")["list_price"] == "1000.0000"
+    assert (_quote(env, cust, "12")["list_price"], _quote(env, cust, "12")["min_qty"]) == (
+        "900.0000",
+        "10.0000",
+    )
+    assert _quote(env, cust, "12", day="2026-03-31") is None
+    line = {"variant_id": v, "warehouse_id": env["warehouse"], "hsn": "8421"}
+    inv = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/invoices",
+        201,
+        json={
+            "customer_id": cust,
+            "doc_date": DAY,
+            "lines": [line | {"qty": "12"}, line | {"qty": "2", "list_price": "950"}],
+        },
+    ).json()
+    detail = call(env, "maker", "GET", f"/b2b/invoices/{inv['id']}", 200).json()
+    assert [ln["list_price"] for ln in detail["lines"]] == ["900.0000", "950.0000"]
+    assert detail["price_list_id"] == pl["id"] and detail["taxable_total"] == "12700.0000"
+    plain = _customer(env, "C-041")
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/invoices",
+        422,
+        json={"customer_id": plain, "doc_date": DAY, "lines": [line | {"qty": "1"}]},
+    )
+    assert code(r) == "LIST_PRICE_REQUIRED"
+    # revisioned replace: stale revision refused, then the new tier applies
+    update = {
+        "code": "PL-DIST",
+        "name": "SYNTH distributor list",
+        "valid_from": "2026-04-01",
+        "items": [tiers[0], tiers[1] | {"list_price": "880"}],
+    }
+    r = call(
+        env, "maker", "PUT", f"/b2b/price-lists/{pl['id']}", 409, json=update | {"revision": 7}
+    )
+    assert code(r) == "REVISION_CONFLICT"
+    upd = call(
+        env, "maker", "PUT", f"/b2b/price-lists/{pl['id']}", 200, json=update | {"revision": 1}
+    ).json()
+    assert upd["revision"] == 2 and _quote(env, cust, "12")["list_price"] == "880.0000"
+    call(env, "maker", "DELETE", f"/b2b/price-lists/{pl['id']}", 409, params={"revision": 1})
+    call(env, "maker", "DELETE", f"/b2b/price-lists/{pl['id']}", 204, params={"revision": 2})
+    assert _quote(env, cust, "12") is None  # a deleted list no longer fills
+    assert pl["id"] not in {
+        x["id"] for x in call(env, "maker", "GET", "/b2b/price-lists", 200).json()["items"]
+    }
+    with env["engine"].connect() as c:
+        actions = set(
+            c.execute(
+                text(
+                    "SELECT action FROM platform.audit_log WHERE workspace_id = :ws AND action LIKE 'b2b.price_list%'"
+                ),
+                {"ws": env["workspace"]},
+            ).scalars()
+        )
+        kept = c.execute(
+            text("SELECT count(*) FROM b2b.price_list_item WHERE price_list_id = :pl"),
+            {"pl": pl["id"]},
+        ).scalar_one()
+    assert actions == {"b2b.price_list_created", "b2b.price_list_updated", "b2b.price_list_deleted"}
+    assert kept == 4  # replaced items are retired, never removed
+
+
+@pytest.mark.req("REQ-110")
+def test_tds_expected_until_certificate_recorded(env):
+    """F-M05 / CALC-098: TDS withheld on a receipt is EXPECTED until its Form 16A / 26AS
+    reference is recorded (once); the expected-TDS total drops by exactly that amount."""
+    cust = _customer(env, "C-042", tds_194q_deductor=True)
+    inv = _posted(env, cust)
+
+    def receipt(tds, amount="1000"):
+        body = {
+            "customer_id": cust,
+            "receipt_date": "2026-10-20",
+            "mode": "bank_transfer",
+            "amount_received": amount,
+            "tds_withheld": tds,
+            "allocations": [{"invoice_id": inv["id"], "amount": amount, "tds": tds}],
+        }
+        return call(env, "maker", "POST", "/b2b/receipts", 201, json=body).json()["id"]
+
+    def state(rid):
+        out = call(env, "maker", "GET", "/b2b/receivables", 200).json()
+        return out["tds"], next(x for x in out["receipts"] if x["id"] == rid)
+
+    before, _ = state(receipt("0"))
+    with_tds = receipt("12.5")
+    totals, row = state(with_tds)
+    assert row["tds_status"] == "EXPECTED" and row["certificate_ref"] is None
+    assert Decimal(totals["expected"]) - Decimal(before["expected"]) == Decimal("12.5")
+    cert = {"form": "16A", "certificate_ref": "SYNTHCERT01", "certificate_date": "2027-01-15"}
+    no_tds = receipt("0")
+    r = call(env, "maker", "POST", f"/b2b/receipts/{no_tds}/tds-certificate", 422, json=cert)
+    assert code(r) == "TDS_NOT_WITHHELD"
+    call(
+        env,
+        "maker",
+        "POST",
+        f"/b2b/receipts/{with_tds}/tds-certificate",
+        400,
+        json=cert | {"certificate_ref": "bad ref!"},
+    )
+    call(env, "checker", "POST", f"/b2b/receipts/{with_tds}/tds-certificate", 404, json=cert)
+    done = call(
+        env, "maker", "POST", f"/b2b/receipts/{with_tds}/tds-certificate", 201, json=cert
+    ).json()
+    assert done["tds_status"] == "RECEIVED"
+    totals, row = state(with_tds)
+    assert (
+        row["tds_status"],
+        row["tds_form"],
+        row["certificate_ref"],
+        row["certificate_date"],
+    ) == (
+        "RECEIVED",
+        "16A",
+        "SYNTHCERT01",
+        "2027-01-15",
+    )
+    assert totals["expected"] == before["expected"]
+    assert Decimal(totals["received"]) - Decimal(before["received"]) == Decimal("12.5")
+    r = call(env, "maker", "POST", f"/b2b/receipts/{with_tds}/tds-certificate", 409, json=cert)
+    assert code(r) == "TDS_CERTIFICATE_SET_ONCE"
+    bounced = receipt("5")
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/receipts/{bounced}/reverse",
+        201,
+        json={"reason": "cheque bounced"},
+    )
+    totals, row = state(bounced)
+    assert (
+        row["tds_status"] is None and totals["expected"] == before["expected"]
+    )  # reversed: not owed
+    r = call(env, "maker", "POST", f"/b2b/receipts/{bounced}/tds-certificate", 409, json=cert)
+    assert code(r) == "ALREADY_REVERSED"
+
+
+@pytest.mark.req("REQ-015")
+def test_b2b_regions_by_place_of_supply(env):
+    """CALC-111 / F-B06: B2B sales sit in the region of the invoice's place of supply (GST
+    state -> IN-<ISO>), never UNKNOWN when it is known; regions sum back to the dashboard."""
+    ka = _customer(env, "C-043", state_code="29")
+    _posted(env, ka, qty="2", price="1500")  # place of supply 29 Karnataka
+    window = {"period": "custom", "from": "2026-10-01", "to": "2026-10-31", "currency": "INR"}
+    params = window | {"channel": "b2b"}
+    body = call(env, "maker", "GET", "/profit/regions", 200, params=params).json()
+    total = call(env, "maker", "GET", "/profit/summary", 200, params=params).json()["metrics"]
+    keys = {r["key"]: r for r in body["items"]}
+    assert "UNKNOWN" not in keys and {"IN-KA", "IN-MH"} <= keys.keys()
+    assert (keys["IN-KA"]["country"], keys["IN-KA"]["region"], keys["IN-KA"]["detail"]) == (
+        "IN",
+        "KA",
+        "region",
+    )
+    with env["engine"].connect() as c:
+        expected = dict(
+            c.execute(
+                text("""SELECT region_key, count(DISTINCT doc_id) FROM b2b.v_posted_sales_fact
+                        WHERE workspace_id = :ws AND day BETWEEN '2026-10-01' AND '2026-10-31' AND doc_kind = 'invoice'
+                          AND counterparty_legal_entity_id IS NULL GROUP BY 1"""),
+                {"ws": env["workspace"]},
+            ).all()
+        )
+    assert {k: r["orders"] for k, r in keys.items()} == expected
+    assert sum(r["orders"] for r in body["items"]) == total["orders"]
+    rest = [body["unallocated"]] if body["unallocated"] else []
+    for metric in ("sales", "net_profit"):
+        parts = [r["metrics"][metric] for r in body["items"]] + [m[metric] for m in rest]
+        summed = sum((Decimal(p["amount"]) for p in parts if p), Decimal(0))
+        assert abs(summed - Decimal(total[metric]["amount"])) <= Decimal("0.0001") * len(parts)
+    assert body["totals"]["sales"] == total["sales"]

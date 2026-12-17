@@ -44,6 +44,7 @@ class CustomerBody(Strict):
     territory_id: UUID | None = None
     msme_registered: bool = False
     tds_194q_deductor: bool = False
+    price_list_id: UUID | None = None
     status: Literal["active", "on_hold", "archived"] = "active"
 
 
@@ -64,11 +65,45 @@ class NamedBody(Strict):
     territory_id: UUID | None = None
 
 
+class PriceItemBody(Strict):
+    variant_id: UUID
+    min_qty: str = Field(default="1", pattern=QTY)
+    list_price: str = Field(pattern=AMOUNT)
+    max_disc_pct: str | None = Field(default=None, pattern=PCT)
+    valid_from: date | None = None  # defaults to the list's valid_from
+    valid_to: date | None = None
+
+
+class PriceListBody(Strict):
+    """F-M01 price list: ex-GST list prices per product and minimum quantity (tiers)."""
+
+    legal_entity_id: UUID
+    code: str = Field(pattern=CODE)
+    name: str = Field(min_length=1, max_length=80)
+    currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")
+    valid_from: date
+    valid_to: date | None = None
+    items: list[PriceItemBody] = Field(default_factory=list, max_length=500)
+
+
+class PriceListUpdate(PriceListBody):
+    """Replaces the header and the items (the selling entity never changes)."""
+
+    revision: int
+    legal_entity_id: UUID | None = None
+
+
+class CertificateBody(Strict):
+    form: Literal["16A", "26AS"]
+    certificate_ref: str = Field(pattern=r"^[A-Za-z0-9/-]{1,40}$")
+    certificate_date: date
+
+
 class LineBody(Strict):
     variant_id: UUID
     hsn: str = Field(pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")
     qty: str = Field(pattern=QTY)
-    list_price: str = Field(pattern=AMOUNT)
+    list_price: str | None = Field(default=None, pattern=AMOUNT)  # None: customer's price list
     disc_pct: str = Field(default="0", pattern=PCT)
     warehouse_id: UUID
     foc: bool = False

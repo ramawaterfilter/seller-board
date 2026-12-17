@@ -112,11 +112,11 @@ def insert(conn, params: dict):
           fy, doc_type, fx_rate, supply_type, supplier_state_code, place_of_supply, export_lut, currency,
           salesperson_id, territory_id, credit_terms_days, due_date, invoice_discount,
           freight_charged, freight_borne, is_intercompany, counterparty_legal_entity_id,
-          external_ref_type, external_ref, source, import_batch_id, maker_id, notes)
+          external_ref_type, external_ref, source, import_batch_id, maker_id, notes, price_list_id)
         VALUES (:ws, :legal_entity_id, :store_id, :cust, :d, tax.india_fy(:d), :doc_type, :fx_rate, :supply_type,
           :supplier_state_code, :place_of_supply, :lut_mode, :currency, :sp, :ter,
           :terms, :due, :disc, :fc_in, :fb, :is_ic, :ic, :rt, :ref, :src, :batch, :u,
-          :notes)
+          :notes, :pl)
         RETURNING id"""),
         params,
     ).scalar_one()
@@ -139,7 +139,7 @@ def update_draft(conn, params: dict) -> None:
           credit_terms_days = :terms, due_date = :due, invoice_discount = :disc,
           freight_charged = :fc_in, freight_borne = :fb, is_intercompany = :is_ic,
           counterparty_legal_entity_id = :ic, external_ref_type = :rt, external_ref = :ref,
-          salesperson_id = :sp, territory_id = :ter, notes = :notes,
+          salesperson_id = :sp, territory_id = :ter, notes = :notes, price_list_id = :pl,
           dedup_status = 'unchecked', {TOTALS_SET}, updated_at = now(), revision = revision + 1
         WHERE id = :id AND workspace_id = :ws"""),
         params,

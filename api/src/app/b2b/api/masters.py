@@ -1,12 +1,23 @@
 """B2B masters API (WP-31 slice 31a; SCR-122, F-M01): form lookups, customers (GSTIN / PAN masked
-unless the caller holds tax.identifier.read), territories and salespeople."""
+unless the caller holds tax.identifier.read), territories, salespeople and price lists (REQ-106:
+ex-GST list prices per product and minimum quantity; invoice entry fills an empty list price)."""
 
+from datetime import date
+from decimal import Decimal
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.b2b.api.common import READ, WRITE
-from app.b2b.api.schemas import CustomerBody, CustomerPatch, NamedBody
+from app.b2b.api.schemas import (
+    QTY,
+    CustomerBody,
+    CustomerPatch,
+    NamedBody,
+    PriceListBody,
+    PriceListUpdate,
+)
 from app.b2b.service import masters
 from app.platform.http.deps import database, selected_workspace
 from app.platform.http.records import run_read, run_write
@@ -101,4 +112,97 @@ async def create_salesperson(
         "b2b.salesperson_created",
         "b2b_salesperson",
         after={"code": data["code"]},
+    )
+
+
+def _price_list(body: PriceListBody) -> dict:
+    return body.model_dump() | {"items": [it.model_dump() for it in body.items]}
+
+
+@router.get("/price-lists")
+async def list_price_lists(
+    request: Request, workspace=Depends(selected_workspace), user=Depends(READ)
+):
+    return await run_read(
+        request, workspace, lambda c: {"items": masters.list_price_lists(c, workspace)}
+    )
+
+
+@router.get("/price-lists/quote")
+async def quote_price(
+    request: Request,
+    customer_id: UUID,
+    variant_id: UUID,
+    doc_date: date,
+    qty: Annotated[str, Query(pattern=QTY)] = "1",
+    currency: Annotated[str, Query(pattern=r"^[A-Z]{3}$")] = "INR",
+    workspace=Depends(selected_workspace),
+    user=Depends(READ),
+):
+    """The list price invoice entry fills for an empty line (null when no tier applies)."""
+    return await run_read(
+        request,
+        workspace,
+        lambda c: masters.quote_for(
+            c, workspace, customer_id, variant_id, Decimal(qty), doc_date, currency
+        ),
+    )
+
+
+@router.post("/price-lists", status_code=201)
+async def create_price_list(
+    body: PriceListBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    data = _price_list(body)
+    return await run_write(
+        request,
+        workspace,
+        user,
+        lambda c: masters.create_price_list(c, workspace, user["id"], data),
+        "b2b.price_list_created",
+        "b2b_price_list",
+        after={"code": data["code"], "items": len(data["items"])},
+    )
+
+
+@router.put("/price-lists/{price_list_id}")
+async def update_price_list(
+    price_list_id: UUID,
+    body: PriceListUpdate,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    data = _price_list(body)
+    return await run_write(
+        request,
+        workspace,
+        user,
+        lambda c: masters.update_price_list(c, workspace, price_list_id, data),
+        "b2b.price_list_updated",
+        "b2b_price_list",
+        entity_id=price_list_id,
+        after={"code": data["code"], "items": len(data["items"])},
+    )
+
+
+@router.delete("/price-lists/{price_list_id}", status_code=204)
+async def delete_price_list(
+    price_list_id: UUID,
+    revision: int,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    await run_write(
+        request,
+        workspace,
+        user,
+        lambda c: masters.delete_price_list(c, workspace, price_list_id, revision),
+        "b2b.price_list_deleted",
+        "b2b_price_list",
+        entity_id=price_list_id,
     )
