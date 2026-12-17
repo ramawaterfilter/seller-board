@@ -62,6 +62,8 @@ jobs:
           test "$(uv run alembic -c api/alembic.ini heads | wc -l)" -eq 1
       - name: Unit, golden and DB tests with coverage
         run: uv run pytest -q --cov=api/src/app --cov-report=term-missing --cov-fail-under=80
+        env:
+          HYPOTHESIS_PROFILE: ci  # heavier property runs in CI only (local stays on dev)
 
   web:
     runs-on: ubuntu-latest

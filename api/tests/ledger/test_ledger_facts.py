@@ -3,6 +3,7 @@
 import json
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from app.ledger.domain.facts import (
@@ -16,6 +17,8 @@ from app.ledger.domain.facts import (
     to_body,
 )
 from app.ledger.service.demo_seed import MARKETS, _facts
+from hypothesis import given
+from hypothesis import strategies as st
 
 TS = datetime(2026, 10, 12, 9, 30, tzinfo=timezone(timedelta(hours=5, minutes=30)))
 LINE = OrderLine("L1", "SKU-GF-17L", 2, Decimal("11998.00"), Decimal("1830.20"), Decimal("0"))
@@ -118,3 +121,59 @@ def test_seed_cutoff_drops_events_after_now():
     stamps = [getattr(f, "order_ts", None) or getattr(f, "posted_ts", None) for f in kept]
     assert all(s is None or s <= cutoff for s in stamps) and len(kept) < len(facts)
     assert list(_not_after(facts, None)) == facts
+
+
+money = partial(st.decimals, places=4, allow_nan=False, allow_infinity=False)
+aware = st.datetimes(  # Hypothesis takes naive bounds; every drawn value carries an offset
+    min_value=datetime(2000, 1, 1),  # noqa: DTZ001
+    max_value=datetime(2100, 1, 1),  # noqa: DTZ001
+    timezones=st.integers(-12 * 60, 14 * 60).map(lambda m: timezone(timedelta(minutes=m))),
+)
+ids = st.text(min_size=1, max_size=20)
+currency = st.sampled_from(["INR", "GBP", "USD", "EUR"])
+facts = st.one_of(
+    st.builds(
+        Fee,
+        ids,
+        st.none() | ids,
+        ids,
+        ids,
+        aware,
+        money(min_value=-(10**9), max_value=10**9),
+        currency,
+        st.none() | money(min_value=-(10**6), max_value=10**6),
+    ),
+    st.builds(
+        Order,
+        ids,
+        st.sampled_from(["fulfilled", "cancelled"]),
+        aware,
+        currency,
+        st.lists(
+            st.builds(
+                OrderLine,
+                ids,
+                ids,
+                st.integers(0, 50),
+                money(min_value=0, max_value=10**6),
+                money(min_value=0, max_value=10**5),
+                money(min_value=0, max_value=10**5),
+            ),
+            min_size=1,
+            max_size=4,
+        ).map(tuple),
+        money(min_value=0, max_value=10**7),
+        tags=st.lists(ids, max_size=3).map(tuple),
+    ),
+)
+
+
+@given(facts)
+def test_invariant_raw_replay_lossless(fact):
+    """Ingest idempotency / replay from raw (spec §3.2): the canonical body rebuilds the same
+    fact and re-serialises byte-identically, so a re-ingest hashes to the same content."""
+    kind = "fee" if isinstance(fact, Fee) else "order"
+    body = json.loads(json.dumps(to_body(fact)))
+    again = from_body(kind, body)
+    assert again == fact
+    assert json.dumps(to_body(again), sort_keys=True) == json.dumps(body, sort_keys=True)

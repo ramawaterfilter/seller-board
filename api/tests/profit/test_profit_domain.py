@@ -1,81 +1,225 @@
-"""Profit domain invariants and FX / period helpers (WP-07 / WP-08). No database."""
+"""Profit domain invariants and FX / period helpers (WP-07 / WP-08). No database.
+Invariants are Hypothesis properties over the pure domain (money as 4-dp Decimals, never floats)."""
 
-import random
+import operator
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
+from functools import partial, reduce
 
 import pytest
 from app.profit.domain import calcs, pnl
 from app.profit.domain.pnl import Components
 from app.profit.service import report
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 D = Decimal
+money = partial(st.decimals, places=4, allow_nan=False, allow_infinity=False)
 
 
-def _random_components(rng: random.Random, exclusive: bool = False) -> Components:
-    cents = lambda lo, hi: D(rng.randint(lo, hi)) / 100  # noqa: E731
-    tax = cents(0, 50000)
-    refunded_tax = cents(0, 5000)
+@st.composite
+def components(draw, nullable: bool = False) -> Components:
+    """One P&L bucket; `nullable` lets COGS and the profile / expense estimates be unknown."""
+    m = lambda hi: draw(money(min_value=0, max_value=hi))  # noqa: E731
+    maybe = lambda hi: draw(st.none() | money(min_value=0, max_value=hi)) if nullable else m(hi)  # noqa: E731
+    tax, refunded_tax, exclusive = m(50000), m(5000), draw(st.booleans())
     return Components(
-        gross=cents(0, 500000),
-        promo=cents(0, 20000),
-        shipping_charged=cents(0, 3000),
+        gross=m(500000),
+        promo=m(20000),
+        shipping_charged=m(3000),
         output_tax=tax,
-        refunded=cents(0, 30000),
+        refunded=m(30000),
         refunded_tax=refunded_tax,
-        payment_fees=-cents(0, 9000),
-        unclassified_fees=-cents(0, 500),
-        other_fees=-cents(0, 300),
-        ad_spend=cents(0, 40000),
-        cogs=cents(0, 200000),
-        orders=rng.randint(0, 50),
-        units=rng.randint(0, 90),
-        returned_units=rng.randint(0, 5),
-        ad_expenses=cents(0, 4000),
-        variable_expenses=cents(0, 6000),
-        indirect_expenses=cents(0, 9000),
+        payment_fees=-m(9000),
+        unclassified_fees=-m(500),
+        other_fees=-m(300),
+        ad_spend=m(40000),
+        shipping_costs=maybe(3000),
+        pick_pack=maybe(1000),
+        return_costs=maybe(2000),
+        cogs=maybe(200000),
+        orders=draw(st.integers(0, 50)),
+        units=draw(st.integers(0, 90)),
+        returned_units=draw(st.integers(0, 5)),
+        ad_expenses=m(4000),
+        variable_expenses=maybe(6000),
+        indirect_expenses=m(9000),
         tax_exclusive_sales=tax if exclusive else D(0),
         tax_exclusive_refunds=refunded_tax if exclusive else D(0),
     )
 
 
-def test_invariant_compat_equals_cm_net_profit():
-    rng = random.Random(1)
-    for i in range(300):
-        c = _random_components(rng, exclusive=i % 2 == 0)
-        assert pnl.compat_lines(c)["net_profit"] == pnl.cm_lines(c)["net_profit"]
-        assert "PL_MODE_MISMATCH" not in pnl.metrics(c)["flags"]
+@given(components(nullable=True))
+def test_invariant_compat_equals_cm_net_profit(c):
+    """GV-074: the compat and CM stacks regroup the same lines; net profit is identical."""
+    assert pnl.compat_lines(c)["net_profit"] == pnl.cm_lines(c)["net_profit"]
+    assert "PL_MODE_MISMATCH" not in pnl.metrics(c)["flags"]
 
 
-def test_invariant_null_propagation():
-    c = Components(gross=D("100"), output_tax=D("18"), ad_spend=D("10"), cogs=None, units=1)
+@given(components(nullable=True), components(nullable=True))
+def test_invariant_null_propagation(c, other):
+    """GV-018: missing COGS is null + COGS_MISSING through every dependent metric, never 0."""
+    c.cogs = None
     m = pnl.metrics(c)
     assert m["cogs"] is None and m["gross_profit"] is None and m["net_profit"] is None
     assert m["np_margin"] is None and m["roi"] is None and m["poas"] is None
-    assert m["sales"] == D("100") and m["roas"] == D("10")  # still known
+    assert m["sales"] == pnl.sales(c)  # still known
+    assert m["roas"] == calcs.roas(m["sales"], m["ad_cost"])
     assert "COGS_MISSING" in m["flags"] and m["status"] == "incomplete"
-    assert (c + Components(cogs=D("5"))).cogs is None  # unknown stays unknown
+    assert (c + other).cogs is None and (other + c).cogs is None  # unknown stays unknown
 
 
-def test_invariant_ratio_of_sums():
-    rng = random.Random(2)
-    a, b = _random_components(rng), _random_components(rng)
-    combined = pnl.metrics(a + b)
+@given(components(nullable=True), components(nullable=True))
+def test_invariant_ratio_of_sums(a, b):
+    """GV-017: the combined margin is the ratio of summed profit to summed net sales."""
     ma, mb = pnl.metrics(a), pnl.metrics(b)
-    expected = calcs.ratio(ma["net_profit"] + mb["net_profit"], ma["net_sales"] + mb["net_sales"])
-    assert combined["np_margin"] == expected
+    expected = calcs.ratio(
+        calcs.total([ma["net_profit"], mb["net_profit"]]), ma["net_sales"] + mb["net_sales"]
+    )
+    assert pnl.metrics(a + b)["np_margin"] == expected
 
 
-def test_invariant_allocation_conservation():
-    rng = random.Random(3)
-    for _ in range(300):
-        amount = D(rng.randint(-10_000_000, 10_000_000)) / 10000
-        weights = [D(rng.randint(0, 100000)) / 100 for _ in range(rng.randint(1, 12))]
-        parts = calcs.allocate(amount, weights, D("0.0001"))
-        if sum(weights) == 0:
-            assert parts == []
-        else:
-            assert sum(parts) == amount and len(parts) == len(weights)
+@given(
+    money(min_value=-1000, max_value=1000),
+    st.lists(st.decimals(min_value=0, max_value=1000, places=2), min_size=1, max_size=12),
+)
+def test_invariant_allocation_conservation(amount, weights):
+    """CALC-023: the quantized parts always sum back to the amount."""
+    parts = calcs.allocate(amount, weights, D("0.0001"))
+    if sum(weights) == 0:
+        assert parts == []
+    else:
+        assert sum(parts) == amount and len(parts) == len(weights)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="BUG: calcs.allocate gives the rounding remainder to the largest part, so with a "
+    "negative amount a zero-weight row gets -0.0001 (allocate(-1, [1, 1, 1, 0]) -> last part "
+    "-0.0001); remainder should go to the largest weight, as b2b.documents.allocate does",
+)
+@example(D("-1"), [D(1), D(1), D(1), D(0)])
+@given(
+    money(min_value=-1000, max_value=1000),
+    st.lists(st.decimals(min_value=0, max_value=1000, places=2), min_size=2, max_size=12),
+)
+def test_invariant_allocation_zero_weight_gets_nothing(amount, weights):
+    """CALC-023: a row with zero weight receives no share of the amount."""
+    parts = calcs.allocate(amount, weights, D("0.0001"))
+    assert all(p == 0 for p, w in zip(parts, weights, strict=False) if w == 0)
+
+
+@given(st.lists(components(nullable=True), min_size=1, max_size=6))
+def test_invariant_channel_sum_equals_account(channels):
+    """Channel buckets add up to the account: every stack line of the sum is the sum of lines."""
+    account = reduce(operator.add, channels)
+    for stack in (pnl.compat_lines, pnl.cm_lines):
+        whole = stack(account)
+        for line, value in whole.items():
+            assert value == calcs.total(stack(c)[line] for c in channels), line
+
+
+@given(components(nullable=True), money(min_value=0, max_value=30000))
+def test_invariant_refund_single_count(c, extra):
+    """Rule 12 (GV-074, GV-090): refunded principal is deducted exactly once, in both stacks."""
+    more = replace(c, refunded=c.refunded + extra)
+    assert pnl.sales(c) - pnl.sales(more) == extra
+    for stack in (pnl.compat_lines, pnl.cm_lines):
+        before, after = stack(c)["net_profit"], stack(more)["net_profit"]
+        assert before is None and after is None or before - after == extra
+
+
+@given(
+    st.lists(st.tuples(st.sampled_from("ABCDE"), money(min_value=-5000, max_value=5000))),
+    st.sets(st.sampled_from("ABCDE")),
+    components(),
+    money(min_value=-500, max_value=0),
+)
+def test_invariant_unclassified_included_in_totals(fees, known, c, unclassified):
+    """GV-011: unknown fee codes are Unclassified and stay in the totals."""
+    fee_total, unclassified_total = calcs.fees_by_taxonomy(fees, known)
+    assert fee_total == sum((a for _, a in fees), D(0))
+    assert unclassified_total == sum((a for code, a in fees if code not in known), D(0))
+    with_fee = replace(c, unclassified_fees=c.unclassified_fees + unclassified)
+    for stack in (pnl.compat_lines, pnl.cm_lines):
+        assert stack(with_fee)["net_profit"] - stack(c)["net_profit"] == unclassified
+    assert ("UNCLASSIFIED_FEE" in pnl.metrics(with_fee)["flags"]) == bool(
+        with_fee.unclassified_fees
+    )
+
+
+@given(
+    money(min_value=-(10**12), max_value=10**12),
+    st.decimals(min_value=D("0.0001"), max_value=10**6, places=10),
+)
+def test_invariant_fx_round_trip(amount, rate):
+    """CALC-026: converting with a rate and back with its inverse is the identity at 4 dp."""
+    back = calcs.fx(calcs.fx(amount, rate), D(1) / rate)
+    assert back.quantize(D("0.0001")) == amount
+    assert calcs.fx(None, rate) is None and calcs.fx(amount, None) is None
+
+
+@given(
+    st.none() | money(min_value=0, max_value=10**6), st.none() | money(min_value=0, max_value=10**6)
+)
+def test_invariant_actual_xor_estimate(actual, estimate):
+    """Rule 15 (CALC-022 / CALC-105): an actual replaces its estimate, never both."""
+    value, source = calcs.actual_or_estimate(actual, estimate)
+    assert (value, source) == ((actual, "actual") if actual is not None else (estimate, "estimate"))
+
+
+@given(
+    money(min_value=0, max_value=10**6),
+    st.lists(
+        st.tuples(
+            st.sampled_from(["ads", "fba", "refund", "mystery"]),
+            money(min_value=-(10**5), max_value=10**5),
+        )
+    ),
+    st.sampled_from(["connector", "settlement"]),
+)
+def test_invariant_ad_spend_single_source(connector_spend, settlement, spend_source):
+    """CALC-079 / GV-155: each ad account's spend counts from exactly one source; the other is
+    an excluded memo; every other settlement amount is kept (unmapped -> unclassified)."""
+    mapping = {"ads": "advertising", "fba": "fees", "refund": "refunds"}  # "mystery" unmapped
+    out = calcs.split_ad_spend(connector_spend, settlement, mapping, spend_source)
+    settled_ads = sum((a for code, a in settlement if code == "ads"), D(0))
+    counted, memo = (
+        (connector_spend, settled_ads)
+        if spend_source == "connector"
+        else (settled_ads, connector_spend)
+    )
+    assert out["advertising"] == counted and out["excluded"] == memo
+    others = sum((v for k, v in out.items() if k not in ("advertising", "excluded")), D(0))
+    assert others == sum((a for code, a in settlement if code != "ads"), D(0))
+    assert sum((a for code, a in settlement if code == "mystery"), D(0)) == out.get(
+        "unclassified", D(0)
+    )
+
+
+@given(
+    st.dictionaries(
+        st.sampled_from(["IN", "UK", "US"]),
+        st.dictionaries(
+            st.sampled_from(["amazon", "shopify", "b2b", "b2b_intercompany"]),
+            money(min_value=-(10**6), max_value=10**6),
+            min_size=1,
+        ),
+        min_size=1,
+    )
+)
+def test_invariant_intercompany_eliminated_once(entities):
+    """CALC-100 / CALC-101 (GV-114): entity totals keep their intercompany sales; the
+    consolidated view removes them exactly once."""
+    out = calcs.consolidate(entities)
+    for name, channels in entities.items():
+        assert out["entity_totals"][name] == sum(channels.values(), D(0))
+    intercompany = sum((ch.get("b2b_intercompany", D(0)) for ch in entities.values()), D(0))
+    external = sum(
+        (v for ch in entities.values() for k, v in ch.items() if k != "b2b_intercompany"), D(0)
+    )
+    assert out["eliminated"] == intercompany and out["consolidated"] == external
 
 
 def test_zero_denominators_are_null_not_zero():
@@ -177,26 +321,16 @@ def test_tiles_compare_same_elapsed_days_and_forecast_scales():
     assert tiles["last_month"]["prior"] is None
 
 
-def test_fx_converted_amounts_do_not_raise_a_false_mode_mismatch():
+@given(components())
+def test_fx_converted_amounts_do_not_raise_a_false_mode_mismatch(c):
     """Regression (M4 browser check): GBP view of INR amounts via 1/106.5 made compat and CM
     sums differ in the 28th digit; the identity holds at storage precision (4 dp)."""
     inverse = D(1) / D("106.5")
-    rng = random.Random(4)
-    for _ in range(200):
-        c = _random_components(rng)
-        for name in (
-            "gross",
-            "promo",
-            "output_tax",
-            "refunded",
-            "refunded_tax",
-            "ad_spend",
-            "cogs",
-        ):
-            setattr(c, name, getattr(c, name) * inverse)
-        c.payment_fees *= inverse
-        c.unclassified_fees *= inverse
-        assert "PL_MODE_MISMATCH" not in pnl.metrics(c)["flags"]
+    for name in ("gross", "promo", "output_tax", "refunded", "refunded_tax", "ad_spend", "cogs"):
+        setattr(c, name, getattr(c, name) * inverse)
+    c.payment_fees *= inverse
+    c.unclassified_fees *= inverse
+    assert "PL_MODE_MISMATCH" not in pnl.metrics(c)["flags"]
     assert not pnl.same_at_storage_precision(D("1.0000"), D("1.0001"))
     assert pnl.same_at_storage_precision(None, None) and not pnl.same_at_storage_precision(
         D(1), None

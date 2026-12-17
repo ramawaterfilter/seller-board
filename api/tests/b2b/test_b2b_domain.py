@@ -1,10 +1,10 @@
 # ruff: noqa: E501
-"""Pure B2B / GST rules (WP-31; CALC-093, CALC-094, CALC-100, CALC-102). Invariants run over a
-seeded random sample (Hypothesis is not an approved dependency yet)."""
+"""Pure B2B / GST rules (WP-31; CALC-093, CALC-094, CALC-100, CALC-102). Invariants are
+Hypothesis properties (money as Decimals, never floats)."""
 
-import random
 from datetime import date
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from app.b2b.domain.documents import (
@@ -26,55 +26,80 @@ from app.tax.domain.gst import (
     resolve_rate,
     supply_type,
 )
+from hypothesis import given
+from hypothesis import strategies as st
 
-RNG = random.Random(31)
 SUPPLIES = ("intra_state", "inter_state", "sez_lut", "sez_igst")
+CENT = Decimal("0.01")
+money = partial(st.decimals, places=4, allow_nan=False, allow_infinity=False)
 
-
-def _lines(n):
-    return [
-        LineIn(
-            Decimal(RNG.randint(1, 50)),
-            Decimal(RNG.randint(1, 999999)) / 100,
-            Decimal(RNG.choice((0, 5, 10, 12.5))) / 100,
-            Decimal(RNG.choice((0, 5, 12, 18, 28))) / 100,
-            RNG.random() < 0.1,
-        )
-        for _ in range(n)
-    ]
+lines_st = st.lists(
+    st.builds(
+        LineIn,
+        st.integers(1, 50).map(Decimal),
+        money(min_value=CENT, max_value=Decimal("9999.99")),
+        st.sampled_from([Decimal(0), Decimal("0.05"), Decimal("0.10"), Decimal("0.125")]),
+        st.sampled_from([Decimal(r) / 100 for r in (0, 5, 12, 18, 28)]),
+        st.booleans(),
+    ),
+    min_size=1,
+    max_size=6,
+)
 
 
 @pytest.mark.req("REQ-107")
-def test_invariant_cgst_equals_sgst():
-    for _ in range(300):
-        lines = _lines(RNG.randint(1, 6))
-        values = sum(
-            (ln.qty * ln.list_price * (1 - ln.disc_pct) for ln in lines if not ln.foc), Decimal(0)
-        )
-        discount = (values * Decimal(RNG.randint(0, 30)) / 100).quantize(Decimal("0.01"))
-        freight = Decimal(RNG.randint(0, 2000))
-        supply = RNG.choice(SUPPLIES)
-        for posting in (False, True):
-            t = compute(lines, discount, freight, supply, posting)
-            assert t.cgst_total == t.sgst_total
-            assert all(o.cgst == o.sgst for o in t.lines)
-            assert all(o.igst == 0 or (o.cgst == 0 and o.sgst == 0) for o in t.lines)
-            assert t.grand_total == t.taxable_total + t.cgst_total + t.sgst_total + t.igst_total
-            if supply == "sez_lut":
-                assert t.cgst_total == t.igst_total == 0
-            if posting:  # the legal document foots: every stored amount is in whole paise
-                assert all(o.taxable == o.taxable.quantize(Decimal("0.01")) for o in t.lines)
+@given(
+    lines_st,
+    st.integers(0, 30),
+    money(min_value=0, max_value=2000),
+    st.sampled_from(SUPPLIES),
+)
+def test_invariant_cgst_equals_sgst(lines, discount_pct, freight, supply):
+    values = sum(
+        (ln.qty * ln.list_price * (1 - ln.disc_pct) for ln in lines if not ln.foc), Decimal(0)
+    )
+    discount = (values * discount_pct / 100).quantize(CENT)
+    for posting in (False, True):
+        t = compute(lines, discount, freight, supply, posting)
+        assert t.cgst_total == t.sgst_total
+        assert all(o.cgst == o.sgst for o in t.lines)
+        assert all(o.igst == 0 or (o.cgst == 0 and o.sgst == 0) for o in t.lines)
+        assert t.grand_total == t.taxable_total + t.cgst_total + t.sgst_total + t.igst_total
+        if supply == "sez_lut":
+            assert t.cgst_total == t.igst_total == 0
+        if posting:  # the legal document foots: every stored amount is in whole paise
+            assert all(o.taxable == o.taxable.quantize(CENT) for o in t.lines)
 
 
-def test_invariant_allocation_conservation():
-    for _ in range(300):
-        weights = [Decimal(RNG.randint(0, 10_000)) for _ in range(RNG.randint(1, 8))]
-        amount = Decimal(RNG.randint(0, 99_999)) / 100
-        parts = allocate(amount, weights)
-        if sum(weights) == 0:
-            assert parts == [0] * len(weights)
-        else:
-            assert sum(parts) == amount
+@given(
+    money(min_value=0, max_value=Decimal("999.99")),
+    st.lists(st.integers(0, 10_000).map(Decimal), min_size=1, max_size=8),
+)
+def test_invariant_allocation_conservation(amount, weights):
+    parts = allocate(amount, weights)
+    if sum(weights) == 0:
+        assert parts == [0] * len(weights)
+    else:
+        assert sum(parts) == amount
+
+
+@given(
+    st.text(alphabet="AB12-/ ", min_size=1, max_size=12),
+    st.sets(st.text(alphabet="AB12-/", min_size=1, max_size=12), max_size=5),
+    st.booleans(),
+    st.booleans(),
+)
+def test_invariant_b2b_sale_counted_once(ref, others, on_shopify, case_and_spacing):
+    """CALC-100 (GV-113): a B2B document whose reference is already a Shopify draft order or an
+    Amazon Business order is blocked, whatever its case or spacing, so the sale counts once."""
+    norm = normalise_ref(ref)
+    variant = " ".join(ref.lower()) if case_and_spacing else ref
+    existing = others | {variant}
+    shopify, amazon = (existing, set()) if on_shopify else (set(), existing)
+    expected_blocked = norm is not None
+    assert (dedup_status(ref, shopify, amazon) == "BLOCKED_DUPLICATE") == expected_blocked
+    unrelated = {r for r in others if normalise_ref(r) != norm}
+    assert dedup_status(ref, unrelated, set()) == "CLEAR"
 
 
 def test_taxable_rules_and_freight_principal_rate():
