@@ -356,6 +356,9 @@ fetches Order.name (ledger.order_header.order_name, migration 0028; refunds, Ord
 matching) and ProductVariant.barcode (-> cost.sku_map ean / upc); the next Shopify API bump must
 switch barcode -> barcodes { type value } (deprecated in newer versions; see the contract).
 Products: Hide / Show hidden shipped (display filter; test orders leave totals via Order rules).
+Products: Merge into... (2026-12-17, migration 0034_variant_merge): a duplicate Shopify variant counts
+under its target with the target's COGS in open months (cost.effective_variant, read-time; closed
+months frozen). Manual ad spend tab on Expenses (0033). Migrations to apply locally: up to 0034.
 Follow-ups: cost forms now default to the store / reporting currency (never a silent INR);
 refunds and Order items show the Shopify order name (#1001; '#<number>' from the gid for
 orders synced before names were fetched); '*' grant on user.finance in Phoenix Water UK (05:00 UTC, 2026-12-16) confirmed as intended
