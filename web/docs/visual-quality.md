@@ -42,7 +42,7 @@ atom, molecule and migrated screen is drawn.
    trailing periods on labels or buttons. A change says what it compares to (`+12% vs last month`).
    No hype words. Short labels (`Search`). Never invent data. Use plausible synthetic data in demos.
 5. **Type.** Interface weights 400 and 500, 600 at most for rare emphasis; never 700+. Hierarchy from
-   size and colour. Sentence case: no uppercase tracked labels. No negative tracking under 16 px.
+   size and colour. Sentence case: no uppercase tracked labels (exception: the `Eyebrow` atom, owner decision 2026-12-17). No negative tracking under 16 px.
    All figures `tabular-nums` in one format (`<Money>` already formats; keep it one format per table).
    No italic for emphasis.
 6. **Layout.** App proportions: sidebar 240–280, content fluid to about 1440–1600, page padding 24–32.
@@ -61,18 +61,18 @@ atom, molecule and migrated screen is drawn.
 
 Signs found in the legacy stylesheet and screens before the migration. Status after phase 6
 (2026-12-16, legacy stylesheet deleted): weights 650–750, negative tracking, off-scale radii and
-the gradient are gone (components use weights 400–600, radius 4/8/12/16). Still open as owner
-decisions: the uppercase eyebrow text on sign-in / workspace picker / sidebar captions (kept as
-literal text), "Welcome back", colour-coded period tiles.
+the gradient are gone (components use weights 400–600, radius 4/8/12/16). Owner decisions
+2026-12-17: the uppercase eyebrows are kept (one `Eyebrow` atom, no tracking), the sign-in headline is
+"Sign in", the five period-tile colours are kept.
 
 | Sign | Where | Fix at migration |
 |---|---|---|
-| Uppercase tracked labels (letter-spacing 1.4–1.6 px, one at 9 px) | sidebar group labels, login eyebrows ("ONE CLEAR VIEW OF YOUR BUSINESS", "YOUR WORKSPACE AWAITS"), `dq-caption` | sentence case, normal tracking; **owner decision**, because the mockup uses them |
+| Uppercase tracked labels (letter-spacing 1.4–1.6 px, one at 9 px) | sidebar group labels, login eyebrows ("ONE CLEAR VIEW OF YOUR BUSINESS", "YOUR WORKSPACE AWAITS"), `dq-caption` | **decided 2026-12-17: kept** as capitals, normal tracking, 12 px, one `atoms/Eyebrow` (sidebar, sign-in, workspace picker); `dq-caption` was never capitals and stays "Data quality" |
 | Heavy weights 650–750 (5 rules) | headings, tile figures | 500, with 600 max |
 | Negative tracking (−0.4 to −1.9 px) | headings incl. small text | 0 under 16 px; −0.02 em only on large display text |
 | Off-scale radii 6 / 7 px (20 rules) | buttons, chips, inputs | radius scale 4 / 8 / 12 / 16 with nested math |
-| Greeting headline "Welcome back" | `pages/Login.tsx` | "Sign in"; **owner decision**, because the mockup copy |
-| Colour-coded period tiles (5 hues) | `PeriodTiles` | colour only where it means something; **owner decision**, part of the parity profile until M4 (DECISIONS 2026-12-14) |
+| Greeting headline "Welcome back" | `pages/auth/Login` | **decided 2026-12-17: "Sign in"** (product name stays in the lead under it) |
+| Colour-coded period tiles (5 hues) | `molecules/MetricTile` (period tones) | **decided 2026-12-17: kept** (parity profile); colour-blind safe because each tile is named by its period text and forecast is also dashed |
 | One gradient | `app.css` | remove |
 
 Not found: emoji, glows, coloured shadows, looping animation, `transition-all`, hover scaling,

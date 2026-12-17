@@ -17,6 +17,7 @@ Status: `legacy` = old location, not yet moved (none left after phase 6) ·
 | Checkbox | boolean with label; row is the 44 px target | ready | `atoms/Checkbox` |
 | Textarea | multi-line text; `mono` for CSV | ready | `atoms/Textarea` |
 | Text | the only way screens colour or size text: tone (default, muted, semantic), size, mono, tabular, block | ready | `atoms/Text` |
+| Eyebrow | small capitals label over an auth heading (accent) or a sidebar group (muted); capitals from the text, no tracking (owner decision 2026-12-17) | ready | `atoms/Eyebrow` |
 | Badge | status as icon + text + tone | ready | `atoms/Badge` (replaces `ui/StatusBadge` on migrated screens) |
 | Spinner / Skeleton | loading indicators | planned | – |
 | Money / MoneyText | amount from a 4-dp string, HALF_EVEN, tabular; null → "—" | ready | `atoms/Money` (`ui/Money.tsx` re-exports) |
@@ -65,7 +66,8 @@ Status: `legacy` = old location, not yet moved (none left after phase 6) ·
 
 ## Screens migrated (pages/<group>/X/X.Layout.tsx)
 
-All groups migrated 2026-12-16 except Login (owner decisions on its copy pending):
+All groups migrated 2026-12-16; auth (Login, WorkspacePicker) is in `pages/auth/` and its copy was
+decided 2026-12-17 (eyebrows kept as the Eyebrow atom, headline "Sign in"):
 costs (13 screens), profit (Overview, PnL, Chart, OrderItems, Regions, Trends, Mix, Summary, Targets),
 b2b (B2BCustomers, InvoiceEntry, Invoices, B2BImport, TaxMasters, CollectionsList, Performance),
 settings (AccountSettings, Users, MyAccess, Help, Diagnostics), channels (Channels), reports

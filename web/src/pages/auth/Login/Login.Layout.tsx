@@ -8,7 +8,7 @@ import { Field, PasswordInput } from '../../../components/molecules';
 import { AuthLayout, ErrorState } from '../../../components/templates';
 import type { LoginProps } from './Login.Types';
 
-/* SCR-001 Login & MFA. Copy is the mockup's (owner decision pending on eyebrows and greeting). */
+/* SCR-001 Login & MFA. Copy is the mockup's; owner decisions 2026-12-17: eyebrows kept, headline "Sign in". */
 const INTRO = {
   eyebrow: 'ONE CLEAR VIEW OF YOUR BUSINESS', title: 'Know where your', accent: 'profit comes from.',
   lead: 'Bring your channels, costs and operations into one workspace. Make decisions with the full picture.',
@@ -53,7 +53,7 @@ export function Login({ onAuthenticated, preview, theme, toggleTheme, notice }: 
   return <AuthLayout actions={<ThemeButton theme={theme} toggle={toggleTheme} />} banner={notice} intro={INTRO}
     heading={{
       icon: <ShieldCheck size={24} />, eyebrow: 'YOUR WORKSPACE AWAITS',
-      title: challenge ? 'Verify it’s you' : 'Welcome back',
+      title: challenge ? 'Verify it’s you' : 'Sign in',
       lead: challenge ? 'Enter the six-digit code from your authenticator. This request expires after five minutes.'
         : 'Sign in to Rama Commerce Intelligence.',
     }}

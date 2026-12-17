@@ -1,10 +1,11 @@
 /* Layer: organisms > Sidebar. Purpose: main navigation, grouped as in the mockup, each entry with
    its register module tag. Mobile: a horizontal scroller under the brand; sm: an icon rail;
-   lg: the full 232 px sidebar. Group captions keep the mockup's capitals (owner decision pending). */
+   lg: the full 232 px sidebar. Group captions are the Eyebrow atom (capitals kept, owner decision 2026-12-17). */
 import { LayoutGrid } from 'lucide-react';
 import { cx } from '../../../utils/cx';
 import { Brand } from '../../atoms/Brand';
 import { Button } from '../../atoms/Button';
+import { Eyebrow } from '../../atoms/Eyebrow';
 import { moduleTag, NAV_GROUPS, tabsFor } from '../../../config/nav';
 import type { ScreenId } from '../../../routes';
 import type { SidebarProps } from './Sidebar.Types';
@@ -26,7 +27,7 @@ export function Sidebar({ screen, workspaceName, preview, go, onSearch }: Sideba
     </div>
     <nav aria-label="Main navigation" className="flex gap-1 overflow-x-auto pb-2 sm:flex-col sm:gap-0 sm:overflow-visible sm:pb-0">
       {NAV_GROUPS.map(group => <div key={group.label} className="contents sm:flex sm:flex-col sm:gap-1">
-        <span className="hidden px-3 pt-4 pb-1 text-xs text-muted lg:block">{group.label.toUpperCase()}</span>
+        <Eyebrow tone="muted" className="hidden px-3 pt-4 pb-1 lg:block">{group.label}</Eyebrow>
         {group.items.map(({ screen: id, label, icon: Icon }) => {
           // A tab screen without its own nav entry highlights its group's first screen.
           const active = screen === id || (tabs?.[0] === id && !NAV_SCREENS.has(screen as ScreenId));

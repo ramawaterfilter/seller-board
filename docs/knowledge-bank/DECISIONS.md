@@ -234,3 +234,17 @@ WP-31 choices:
 - Map regions use ISO state codes (IN-TG / IN-OD / IN-CG). If Shopify ship-to regions are ever
   requested, their codes (possibly TS / OR / CT) need mapping to these keys, or one state shows
   as two rows. Today Shopify regions are not requested (Level 2).
+
+## 2026-12-17 — owner UI decisions on the sign-in copy and the parity profile
+
+- **Eyebrows kept.** The small capitals labels (sign-in, workspace picker, sidebar group
+  captions) stay as in the mockup: capitals from the text, 12 px, no letter-spacing. They are
+  one atom, `components/atoms/Eyebrow`, the only exception to the sentence-case rule in
+  `web/docs/visual-quality.md`. The data-quality caption was never capitals and stays
+  "Data quality".
+- **Sign-in headline is "Sign in"** (was "Welcome back"); the product name stays in the lead
+  under it.
+- **Period tiles keep their five colours** (parity profile). They stay colour-blind safe: each
+  tile is named by its period text and forecast is also dashed.
+- Login and the workspace picker were already in `pages/auth/<Screen>/` with the atomic
+  layers; the structure guard's allow-list was already empty, so it did not change.

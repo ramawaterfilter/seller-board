@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Download, Trash2, Upload } from 'lucide-react';
-import { Badge, Brand, Button, Checkbox, IconButton, Input, MoneyText, Select, Text, Textarea, When } from '../components/atoms';
+import { Badge, Brand, Button, Checkbox, Eyebrow, IconButton, Input, MoneyText, Select, Text, Textarea, When } from '../components/atoms';
 import { ConfirmDelete, Field, Flags, MorePopover, Notice, Panel, ShareBar, StatCard, Tabs, ThemeToggle, ToggleGroup } from '../components/molecules';
 import { DataQualityBar, DataTable, Dialog } from '../components/organisms';
 import { EmptyState, ErrorState } from '../components/templates';
@@ -83,6 +83,7 @@ export function Catalogue() {
       <div className="flex flex-col gap-1">
         <Text>Gravity filter kit</Text><Text tone="muted" size="xs" mono>PKC2</Text>
         <Text tone="muted" size="xs">since 2026-10-01</Text><Text tone="danger" size="xs">Unit cost is required</Text>
+        <Eyebrow>Your workspace awaits</Eyebrow><Eyebrow tone="muted">Profit</Eyebrow>
       </div>
     </Section>
 
