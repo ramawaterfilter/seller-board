@@ -1492,3 +1492,18 @@ directly.
   - The CON-05 cassette carries `name` and `barcode`, and the contract test asserts raw, ledger
     and SKU-map values and the query text.
   - Also: barcode-length mapping; a courier match by name; refund labels prefer the name.
+
+## 2026-12-17 — WP-07 period close (REQ-174, CALC-024, GV-025)
+
+- Migration `0029_period_close` (additive): `ws.period` (spec DDL + `revision`, workspace RLS,
+  unique NULLS NOT DISTINCT), `ledger.refund_event.recorded_at` / `ledger.fee_event.recorded_at`,
+  SQL `ws.closed_before` / `ws.posted_day`, trigger `cost.cost_batch_period_guard`.
+- API `GET/POST /periods`, `POST /periods/{id}/close` (close_hash = sha256 of every active
+  store's month totals in store currency), `/reopen` (finance.period.reopen, latest closed month
+  only, audited), `GET /periods/{id}/drift`; alert rule `CLOSED_PERIOD_DRIFT`.
+- Profit book buckets orders / refunds / fees on their posted day: facts recorded after their
+  month closed post to the earliest month open at record time (lineage `ORIGINAL:<month>`,
+  listed as `late_postings`). Restatements of closed-month orders are held by the writer.
+  Cost batches and expenses that would change a closed month answer 422 `PERIOD_CLOSED`.
+- Web: Periods tab on SCR-101 Account settings. GV-025 replayed in `test_vectors.py`.
+- Fixed on the way: PATCH /expenses without `amount` nulled the amount (500).

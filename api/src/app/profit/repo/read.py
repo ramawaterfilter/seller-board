@@ -13,6 +13,19 @@ from uuid import UUID
 from sqlalchemy import text
 
 LOCAL_DAY = "(({ts}) AT TIME ZONE s.timezone)::date"
+# REQ-174 / CALC-024 (GV-025): the day a fact posts on - its store-local day, unless that month
+# was closed before the fact was recorded; then the first day of the earliest later month still
+# open at that time (ws.posted_day, migration 0029). Effective dates (COGS) use the local day.
+POSTED = "ws.posted_day(s.workspace_id, {day}, {rec})"
+ORDER_LOCAL = LOCAL_DAY.format(ts="h.order_ts")
+ORDER_DAY = POSTED.format(day=ORDER_LOCAL, rec="h.created_at")
+REFUND_LOCAL = (  # CALC-082 booking day: refund date or, by store setting, the order date
+    f"CASE WHEN s.refund_booking = 'order_date' AND h.id IS NOT NULL THEN {ORDER_LOCAL} "
+    f"ELSE {LOCAL_DAY.format(ts='r.posted_ts')} END"
+)
+REFUND_DAY = POSTED.format(day=REFUND_LOCAL, rec="r.recorded_at")
+RETURN_DAY = POSTED.format(day=LOCAL_DAY.format(ts="r.posted_ts"), rec="r.recorded_at")
+FEE_DAY = POSTED.format(day=LOCAL_DAY.format(ts="f.posted_ts"), rec="f.recorded_at")
 
 
 def _rule(h: str, extra: str = "") -> str:
@@ -145,7 +158,7 @@ def _rows(conn, sql: str, workspace: UUID, stores: list[UUID], start: date, end:
 def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
     """Sales lines per store/day/variant with period-method COGS (CALC-005): the latest batch
     received on or before the order's local date, store-specific before multi-channel."""
-    day = LOCAL_DAY.format(ts="h.order_ts")
+    day, local = ORDER_DAY, ORDER_LOCAL
     return _rows(
         conn,
         f"""
@@ -162,7 +175,7 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
             SELECT b.unit_cost, b.currency FROM cost.cost_batch b
             WHERE b.workspace_id = h.workspace_id AND b.variant_id = l.variant_id
               AND (b.store_id IS NULL OR b.store_id = h.store_id) AND b.deleted_at IS NULL
-              AND b.receipt_date <= {day}
+              AND b.receipt_date <= {local}
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
             LIMIT 1) cb ON true
           WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
@@ -182,7 +195,7 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
 
 
 def order_counts(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
-    day = LOCAL_DAY.format(ts="h.order_ts")
+    day = ORDER_DAY
     return _rows(
         conn,
         f"""
@@ -205,11 +218,8 @@ def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> l
     date) - in full for a sellable (restocked) return or under 'zero_for_all', otherwise only
     the product's recovery percentage; an unknown unit cost leaves the restoration unknown."""
     refund_day = LOCAL_DAY.format(ts="r.posted_ts")
-    order_day = LOCAL_DAY.format(ts="h.order_ts")
-    day = (
-        f"CASE WHEN s.refund_booking = 'order_date' AND h.id IS NOT NULL "
-        f"THEN {order_day} ELSE {refund_day} END"
-    )
+    order_day = ORDER_LOCAL
+    day = REFUND_DAY
     return _rows(
         conn,
         f"""
@@ -247,7 +257,7 @@ def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> l
 
 
 def fee_aggregates(conn, workspace, stores, start, end, grain="variant") -> list[dict]:
-    day = LOCAL_DAY.format(ts="f.posted_ts")
+    day = FEE_DAY
     return _rows(
         conn,
         f"""
@@ -329,7 +339,7 @@ def expenses(conn, workspace: UUID, start: date, end: date) -> list[dict]:
 def daily_store_sales(conn, workspace: UUID, start: date, end: date) -> list[dict]:
     """Gross sales per active store and local day (all stores, regardless of the caller's
     scope) used only as allocation weights for workspace-wide expenses (CALC-023)."""
-    day = LOCAL_DAY.format(ts="h.order_ts")
+    day = ORDER_DAY
     return [
         dict(r)
         for r in conn.execute(
@@ -389,7 +399,7 @@ def payment_fee_rules(conn, workspace: UUID) -> list[dict]:
 
 def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
     """Order lines with what per-order cost estimates need (CALC-020/021/022)."""
-    day = LOCAL_DAY.format(ts="h.order_ts")
+    day = ORDER_DAY
     return _rows(
         conn,
         f"""
@@ -435,7 +445,7 @@ def return_cost_profiles(conn, workspace: UUID) -> list[dict]:
 def return_lines(conn, workspace, stores, start, end) -> list[dict]:
     """Physical returns per order and posted day (CALC-077): returned items and packages
     (distinct refunds); RTO orders are costed through the RTO path instead."""
-    day = LOCAL_DAY.format(ts="r.posted_ts")
+    day = RETURN_DAY
     return _rows(
         conn,
         f"""
@@ -460,7 +470,7 @@ def courier_actuals(conn, workspace, stores) -> list[dict]:
     """CALC-105 actual courier components per matched order and currency (positive costs).
     Shipping = forward + COD + other; returns = return + RTO. GST on charges is input tax,
     treated as recoverable until the entity setting exists (F2)."""
-    day = LOCAL_DAY.format(ts="h.order_ts")
+    day = ORDER_DAY
     return [
         dict(r)
         for r in conn.execute(

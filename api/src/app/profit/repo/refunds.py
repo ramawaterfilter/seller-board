@@ -2,14 +2,14 @@
 """Refunds report read model (WP-07; SCR-034, F-D02): one row per refund line with the booking day
 (CALC-082 store setting), the unit cost used at the sale and what happened to it (CALC-009)."""
 
-from app.profit.repo.read import EXCLUDED, FREE_ITEM_REMOVAL, LOCAL_DAY
+from app.profit.repo.read import EXCLUDED, FREE_ITEM_REMOVAL, LOCAL_DAY, ORDER_DAY, REFUND_DAY
 from sqlalchemy import text
 
 
 def refund_rows(conn, workspace, stores, start, end) -> list[dict]:
     refund_day = LOCAL_DAY.format(ts="r.posted_ts")
     order_day = LOCAL_DAY.format(ts="h.order_ts")
-    day = f"CASE WHEN s.refund_booking = 'order_date' AND h.id IS NOT NULL THEN {order_day} ELSE {refund_day} END"
+    day = REFUND_DAY  # posted booking day, as the book (REQ-174)
     return [
         dict(r)
         for r in conn.execute(
@@ -39,7 +39,7 @@ def refund_rows(conn, workspace, stores, start, end) -> list[dict]:
 
 
 def units_sold(conn, workspace, stores, start, end) -> int:
-    day = LOCAL_DAY.format(ts="h.order_ts")
+    day = ORDER_DAY
     return int(
         conn.execute(
             text(f"""SELECT coalesce(sum(l.qty_ordered), 0) FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id

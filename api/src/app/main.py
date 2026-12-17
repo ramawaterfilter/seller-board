@@ -31,6 +31,7 @@ from app.reporting.api.routes import router as reporting_router
 from app.settings import Settings, get_settings
 from app.tax.api.routes import router as tax_router
 from app.workspace.api.auth import router as auth_router
+from app.workspace.api.periods import router as periods_router
 from app.workspace.api.settings import router as settings_router
 from app.workspace.api.users import router as users_router
 from app.workspace.service.email_otp import NullEmailSender
@@ -92,6 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(webhook_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(settings_router, prefix="/api/v1")
+    app.include_router(periods_router, prefix="/api/v1")
     app.include_router(profit_router, prefix="/api/v1")
     app.include_router(costing_router, prefix="/api/v1")
     app.include_router(costs_router, prefix="/api/v1")

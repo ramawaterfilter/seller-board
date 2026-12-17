@@ -6,6 +6,8 @@ unsellable loss) and CALC-082 refund booking period. Decimal only; None means un
 from datetime import date
 from decimal import Decimal
 
+from app.profit.domain.calcs import recognized_on
+
 ZERO = Decimal(0)
 IDENTIFIERS = (
     "variant_gid",
@@ -97,3 +99,45 @@ def barcode_keys(barcode: str | None) -> tuple[str | None, str | None]:
     if len(value) in (8, 13, 14):
         return value, None
     return None, None
+
+
+def _expense_effect(e: dict | None, day: date):
+    """What an expense contributes on `day` (None: nothing): indirect -> its recognized amount
+    (CALC-024); variable -> the active rule's terms (its amount depends on that day's sales)."""
+    if e is None or day < e["starts_on"] or (e.get("ends_on") and day > e["ends_on"]):
+        return None
+    if e["kind"] == "indirect":
+        amount = recognized_on(
+            e["frequency"], Decimal(e["amount"]), e["starts_on"], e.get("ends_on"), day
+        )
+        return (_str(e.get("store_id")), e["currency"], amount) if amount else None
+    return (
+        _str(e.get("store_id")),
+        e["calc_basis"],
+        _dec(e.get("rate")),
+        _dec(e.get("amount")),
+        e.get("currency"),
+        bool(e.get("show_under_advertising")),
+    )
+
+
+def _str(v):
+    return None if v is None else str(v)
+
+
+def _dec(v):
+    return None if v is None else Decimal(v)
+
+
+def expense_changes_closed(old: dict | None, new: dict | None, closed: list[str]) -> str | None:
+    """REQ-174: the first closed month ('YYYY-MM') whose expense lines would change when `old`
+    becomes `new` (None = absent / deleted), else None. Ending or starting an expense after the
+    last closed month is allowed."""
+    for key in closed:
+        start = date(int(key[:4]), int(key[5:7]), 1)
+        day = start
+        while day.month == start.month:
+            if _expense_effect(old, day) != _expense_effect(new, day):
+                return key
+            day = date.fromordinal(day.toordinal() + 1)
+    return None

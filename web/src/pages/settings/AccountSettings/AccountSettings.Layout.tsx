@@ -9,11 +9,12 @@ import { EmptyState, ErrorState } from '../../../components/templates';
 import {
   ACCOUNT_TABS, CalcTab, HistoryTab, PrivacyTab, RetentionTab, TaxTab, type AccountTab, type Write,
 } from './Parts/AccountTabs';
+import { PeriodsTab } from './Parts/PeriodsTab';
 import type {
   AccountSettingsProps, DirectoryEntry, DirectoryStore, EntryKind, WorkspaceSettings,
 } from './AccountSettings.Types';
 
-/* SCR-101 Account settings (REQ-008, REQ-040, REQ-160): workspace defaults, legal entity and brand
+/* SCR-101 Account settings (REQ-008, REQ-040, REQ-160, REQ-174 periods): workspace defaults, legal entity and brand
    directories, the store directory, and the Tax / Calculation logic / Retention / Privacy / History tabs.
    Every write carries the row revision; a 409 reloads the latest values. */
 const CHANNELS = ['amazon', 'shopify', 'b2b', 'walmart', 'ebay', 'tiktok_shop', 'other'];
@@ -49,6 +50,8 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
     grants.some(g => ['*', code].includes(g.function_code) && g.product_scope === '*');
   const canManage = granted('users.manage');
   const canCost = granted('costing.write');
+  const canClose = granted('finance.period.close');
+  const canReopen = granted('finance.period.reopen');
   const headers = { 'X-Workspace-Id': workspace, 'X-CSRF-Token': csrf };
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -284,6 +287,8 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
             disabled={settings.demo_mode || !canManage || !!busy} />}
           {tab === 'calc' && <CalcTab stores={stores} write={write}
             disabled={settings.demo_mode || !canCost || !!busy} />}
+          {tab === 'periods' && <PeriodsTab workspace={workspace} tz={settings.timezone} write={write} fail={failure}
+            canClose={canClose} canReopen={canReopen} disabled={settings.demo_mode || !!busy} />}
           {tab === 'retention' && <RetentionTab revision={settings.revision} months={settings.retention_months}
             write={write} disabled={settings.demo_mode || !canManage || !!busy} />}
           {tab === 'privacy' && <PrivacyTab workspace={workspace} tz={settings.timezone} write={write} fail={failure}

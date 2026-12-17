@@ -26,6 +26,24 @@ def find_header(conn, params: dict):
     ).one_or_none()
 
 
+def in_closed_period(conn, params: dict) -> bool:
+    """REQ-174: the existing order posts in a closed month (by its stored date, or by the restated
+    date :ts) - a restatement would change that month (ws.posted_day, migration 0029)."""
+    month = (
+        "to_char(ws.posted_day(h.workspace_id, ({ts} AT TIME ZONE s.timezone)::date,"
+        " h.created_at), 'YYYY-MM')"
+    )
+    closed = "ws.closed_before(h.workspace_id, {m}, 'infinity')"
+    return conn.execute(
+        text(f"""
+        SELECT {closed.format(m=month.format(ts="h.order_ts"))}
+            OR {closed.format(m=month.format(ts="CAST(:ts AS timestamptz)"))}
+        FROM ledger.order_header h JOIN ws.store s ON s.id = h.store_id
+        WHERE h.id = :id AND h.workspace_id = :ws"""),
+        params,
+    ).scalar_one()
+
+
 def insert_header(conn, params: dict) -> None:
     conn.execute(
         text("""
