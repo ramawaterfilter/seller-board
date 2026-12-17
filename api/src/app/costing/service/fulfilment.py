@@ -12,7 +12,7 @@ RULE_DECIMALS = ("platform_pct", "gateway_pct", "fixed_fee")
 
 def check_profile(p: dict) -> None:
     def bad(message):
-        raise AppError(422, "VALIDATION_ERROR", message)
+        raise AppError(400, "VALIDATION_ERROR", message)
 
     if p["kind"] not in ("shipping", "pick_pack"):
         bad("Kind must be shipping or pick_pack.")
@@ -38,7 +38,7 @@ def check_profile(p: dict) -> None:
 
 def check_rule(r: dict) -> None:
     if r["payment_method"] not in ("any", "prepaid", "cod") or r["mode"] not in ("rule", "auto"):
-        raise AppError(422, "VALIDATION_ERROR", "Unknown payment method or mode.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown payment method or mode.")
     records.check_dates(r)
 
 

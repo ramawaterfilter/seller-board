@@ -257,7 +257,7 @@ def test_actual_replaces_estimate_and_rto_and_unmatched(env):
         f"/courier/charges/{open_row['id']}",
         json={"revision": open_row["revision"], "action": "match", "order_ref": "NOPE-1"},
     )
-    assert wrong.status_code == 422
+    assert wrong.status_code == 400
     matched = call(
         env,
         "PATCH",
@@ -297,7 +297,7 @@ def test_unbalanced_invoice_is_held_duplicates_and_pii(env):
     again = upload(env, india["id"], lines, "synth-unbalanced-copy.csv")
     assert again.status_code == 409 and again.json()["error"]["code"] == "FILE_ALREADY_IMPORTED"
     bad = upload(env, india["id"], ["X1,,SYNTH-INV-8,2026-14-01,1,0,0,0,delivered,,,\n"], "bad.csv")
-    assert bad.status_code == 422 and "Line 2" in bad.json()["error"]["message"]
+    assert bad.status_code == 400 and "Line 2" in bad.json()["error"]["message"]
     with env["engine"].connect() as conn:
         stored = (
             conn.execute(

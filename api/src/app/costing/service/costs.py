@@ -177,7 +177,7 @@ def set_bundle(conn, workspace, user_id, bundle_variant, components: list[dict])
     if str(bundle_variant) in ids:
         raise AppError(422, "BUNDLE_SELF_REFERENCE", "A bundle cannot contain itself.")
     if len(ids) != len(components):
-        raise AppError(422, "VALIDATION_ERROR", "List each component once.")
+        raise AppError(400, "VALIDATION_ERROR", "List each component once.")
     known = set(
         map(
             str,
@@ -266,6 +266,10 @@ def run_import(
         raise AppError(
             422, "IMPORT_COLUMNS", "Columns must include sku, receipt_date, unit_cost and currency."
         )
+    if mode != "validate_only":
+        # One commit at a time per workspace, so a concurrent commit of the same file sees
+        # already_applied and two files cannot both add a batch on the same product and date.
+        import_repo.lock_commits(conn, workspace)
     ids = _variants(conn, workspace)
     errors, good, read = [], [], 0
     for n, raw in enumerate(reader, start=2):

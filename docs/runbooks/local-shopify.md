@@ -133,7 +133,7 @@ is revoked. Do not use a Storefront API token.
 For each store:
 
 1. Click **Add store** on Stores & data sources.
-2. Enter its domain, for example `example-store.myshopify.com`, without a scheme or
+2. Enter its domain, for example `synth-store.myshopify.com`, without a scheme or
    path. Enter the store's two-letter country code and choose its authentication method.
 3. Click **Save store**. This stores metadata only, with status pending auth.
 4. Copy that store card's setup command into a terminal at the project root:

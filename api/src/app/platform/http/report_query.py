@@ -30,11 +30,11 @@ class Filters:
         currency: str = "",
     ):
         if period not in PERIODS:
-            raise AppError(422, "VALIDATION_ERROR", "Unknown period.")
+            raise AppError(400, "VALIDATION_ERROR", "Unknown period.")
         if currency and not re.fullmatch(r"[A-Z]{3}", currency):
-            raise AppError(422, "VALIDATION_ERROR", "Currency must be an ISO 4217 code.")
+            raise AppError(400, "VALIDATION_ERROR", "Currency must be an ISO 4217 code.")
         if period == "custom" and (start is None or end is None or start > end):
-            raise AppError(422, "VALIDATION_ERROR", "Custom periods need from <= to.")
+            raise AppError(400, "VALIDATION_ERROR", "Custom periods need from <= to.")
         self.entity, self.channel, self.store = entity, channel, store
         self.period, self.start, self.end, self.currency = period, start, end, currency
 

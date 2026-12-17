@@ -19,6 +19,7 @@ from app.platform.database import Database
 from app.platform.diagnostics import router as diagnostics_router
 from app.platform.health import router
 from app.platform.help import router as help_router
+from app.platform.http.if_match import IfMatchMiddleware
 from app.profit.api.explain import router as explain_router
 from app.profit.api.mix import router as mix_router
 from app.profit.api.refunds import router as refunds_router
@@ -73,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.auth_secrets = None
     app.state.email_sender = NullEmailSender()
+    app.add_middleware(IfMatchMiddleware)  # inside trace_request, so errors carry its trace id
 
     @app.middleware("http")
     async def trace_request(request: Request, call_next):

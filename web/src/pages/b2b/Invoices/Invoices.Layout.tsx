@@ -10,7 +10,8 @@ import { useRunner } from '../../../hooks/useRunner';
 import type { Detail, InvoicesProps, Line, Note, Post, Row, Run, Series } from './Invoices.Types';
 
 /* Invoices & credit notes (SCR-124; REQ-107, REQ-108, REQ-180, REQ-182). Maker != checker: the
-   person who drafted a document never approves or posts it (the API enforces this too). Posted
+   person who drafted a document never approves it (the API enforces this too); once someone else
+   approved it, the maker or the checker may post it (spec §7.4). Posted
    documents are read-only and corrected only by a credit note. No IRN or e-way bill is generated. */
 const TONE: Record<string, BadgeTone> = { draft: 'neutral', approved: 'info', posted: 'success', cancelled: 'danger' };
 const LABEL: Record<string, string> = { draft: 'Draft', approved: 'Approved', posted: 'Posted', cancelled: 'Cancelled' };
@@ -74,8 +75,8 @@ export function Invoices(p: InvoicesProps) {
     { key: 'status', header: 'Status', cell: n => status(n.status) },
     ...amounts<Note>([['taxable_total', 'Taxable'], ['grand_total', 'Total']]),
     { key: 'deadline', header: 'GST deadline', cell: n => <Text size="xs">{n.gst_deadline ?? '—'}</Text> },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: n => p.canApprove && n.maker_id !== me && <>
-      {n.status === 'draft' && <Button variant="secondary" disabled={busy} aria-label={`Approve credit note for ${n.invoice_no}`}
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: n => p.canApprove && <>
+      {n.status === 'draft' && n.maker_id !== me && <Button variant="secondary" disabled={busy} aria-label={`Approve credit note for ${n.invoice_no}`}
         onClick={() => void run(() => send('POST', `/b2b/credit-notes/${n.id}/approve`, p.workspace, p.csrf, { revision: n.revision }))}>Approve</Button>}
       {n.status === 'approved' && <Button disabled={busy} aria-label={`Post credit note for ${n.invoice_no}`}
         onClick={() => void run(() => post(`/b2b/credit-notes/${n.id}/post`, n.revision, '', 'credit_note'))}>Post</Button>}</> },
@@ -145,7 +146,7 @@ function InvoiceDetail(p: InvoicesProps & { id: string; me?: string; busy: boole
           Override duplicate block</Button>}
         {inv.status === 'draft' && p.canWrite && <Button variant="secondary" disabled={p.busy}
           onClick={() => void p.run(() => send('DELETE', `/b2b/invoices/${inv.id}?revision=${inv.revision}`, p.workspace, p.csrf))}>Delete draft</Button>}
-        {inv.status === 'approved' && p.canApprove && !mine && <Button disabled={p.busy}
+        {inv.status === 'approved' && p.canApprove && <Button disabled={p.busy}
           onClick={() => void p.run(() => p.post(`/b2b/invoices/${inv.id}/post`, inv.revision, inv.legal_entity_id, 'invoice'))}>Post invoice</Button>}
         {inv.status === 'approved' && (p.canWrite || p.canApprove) &&
           <Button variant="secondary" disabled={p.busy} onClick={act('reopen', { revision: inv.revision })}>Reopen</Button>}

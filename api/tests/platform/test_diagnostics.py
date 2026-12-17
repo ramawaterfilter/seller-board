@@ -193,7 +193,7 @@ def test_jobs_list_redacts_provider_errors(env):
     assert other == []
     mine = call(env, "GET", f"/diagnostics/jobs?connector_id={env['connector']}").json()["items"]
     assert len(mine) == 2
-    assert call(env, "GET", "/diagnostics/jobs?days=181").status_code == 422
+    assert call(env, "GET", "/diagnostics/jobs?days=181").status_code == 400
     assert code(call(env, "GET", "/diagnostics/jobs?state=bogus")) == "VALIDATION_ERROR"
 
 
@@ -224,7 +224,7 @@ def test_freshness_stale_missing_fresh(env):
     assert fx["source"] == "fx_rates" and fx["status"] in {"STALE", "FRESH", "MISSING"}
     if fx["last"] is not None:
         assert datetime.fromisoformat(fx["last"]).utcoffset() == timedelta(0)
-    assert call(env, "GET", "/diagnostics/freshness?max_age_hours=0").status_code == 422
+    assert call(env, "GET", "/diagnostics/freshness?max_age_hours=0").status_code == 400
 
 
 @pytest.mark.req("REQ-156")
@@ -270,7 +270,7 @@ def test_audit_log_lists_settings_change(env):
     older = call(env, "GET", f"/audit-log?limit=200&before_id={page['next_before_id']}").json()
     assert older["next_before_id"] is None
     assert all(i["id"] < page["next_before_id"] for i in older["items"])
-    assert call(env, "GET", "/audit-log?limit=201").status_code == 422
+    assert call(env, "GET", "/audit-log?limit=201").status_code == 400
 
 
 @pytest.mark.req("REQ-160")
@@ -293,9 +293,9 @@ def test_privacy_requests_create_and_list(env):
 
     bad = call(env, "POST", "/privacy-requests", json={"kind": "export", "note": "line\nbreak"})
     assert code(bad) == "VALIDATION_ERROR"
-    assert call(env, "POST", "/privacy-requests", json={"kind": "erase"}).status_code == 422
+    assert call(env, "POST", "/privacy-requests", json={"kind": "erase"}).status_code == 400
     long = call(env, "POST", "/privacy-requests", json={"kind": "export", "note": "x" * 501})
-    assert long.status_code == 422
+    assert long.status_code == 400
 
 
 @pytest.mark.req("REQ-156")

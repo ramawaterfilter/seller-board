@@ -239,10 +239,6 @@ def test_maker_checker_gst_and_internal_numbering(env):
     ).json()
     assert detail(env, inv["id"])["checker"] == "SYNTH checker"
     r = call(
-        env, "maker", "POST", f"/b2b/invoices/{inv['id']}/post", json={"revision": a["revision"]}
-    )
-    assert r.status_code == 403 and code(r) == "MAKER_CHECKER_VIOLATION"
-    r = call(
         env,
         "checker",
         "POST",
@@ -250,9 +246,9 @@ def test_maker_checker_gst_and_internal_numbering(env):
         json={"revision": a["revision"], "doc_no": "X1"},
     )
     assert r.status_code == 422 and code(r) == "DOC_NO_NOT_ALLOWED"
-    first = call(
+    first = call(  # spec §7.4: once someone else approved it, the maker may post it
         env,
-        "checker",
+        "maker",
         "POST",
         f"/b2b/invoices/{inv['id']}/post",
         200,
@@ -476,6 +472,16 @@ def test_credit_notes_bounds_external_numbers_and_cancellation(env):
         },
     )
     assert detail(env, other["id"])["status"] == "cancelled"
+    done = detail(env, other["id"])
+    r = call(  # a second cancel never overwrites who cancelled, when and why
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{other['id']}/cancel",
+        json={"revision": done["revision"], "reason": "again", "credit_note_id": full["id"]},
+    )
+    assert r.status_code == 409 and code(r) == "INVALID_STATE_TRANSITION"
+    assert detail(env, other["id"]) == done
     with env["engine"].connect() as c:  # the sales fact nets the cancelled invoice to zero
         net = c.execute(
             text("""SELECT sum(taxable) FROM b2b.v_posted_sales_fact
@@ -918,7 +924,7 @@ def test_masters_drafts_lut_and_settings_paths(env):
             "valid_to": "2026-03-31",
         },
     )
-    assert r.status_code == 422
+    assert r.status_code == 400
     call(
         env,
         "maker",

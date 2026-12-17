@@ -264,7 +264,7 @@ def test_invalid_amounts_are_rejected(env, cost):
         f"/variants/{item['variant_id']}/cost-batches",
         json={"receipt_date": "2026-01-01", "unit_cost": cost, "currency": "INR"},
     )
-    assert bad.status_code == 422 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_reader_demo_and_missing_csrf_cannot_write(env):
@@ -295,7 +295,7 @@ def test_reclassifying_a_fee_moves_the_line_but_never_the_total(env):
         f"/fee-taxonomy/{unknown['id']}",
         json={"revision": unknown["revision"], "pnl_line": "magic"},
     )
-    assert invalid.status_code == 422
+    assert invalid.status_code == 400
     stale = call(
         env,
         "writer",

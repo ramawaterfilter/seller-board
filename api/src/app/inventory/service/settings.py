@@ -22,12 +22,12 @@ async def save(db, workspace, actor, trace_id, variant_id, data: dict):
     revision = data.pop("revision")
     weights = [Decimal(w) for w in data["weights"]]
     if any(w < 0 for w in weights) or sum(weights) != 1:
-        raise AppError(422, "VALIDATION_ERROR", "Velocity weights must be >= 0 and add up to 1.")
+        raise AppError(400, "VALIDATION_ERROR", "Velocity weights must be >= 0 and add up to 1.")
     data.update(
         growth_pct=Decimal(data["growth_pct"]), season=Decimal(data["season"]), weights=weights
     )
     if data["season"] <= 0:
-        raise AppError(422, "VALIDATION_ERROR", "Seasonality must be above zero.")
+        raise AppError(400, "VALIDATION_ERROR", "Seasonality must be above zero.")
     async with db.transaction(workspace) as session:
         if not await repo.variant_exists(session, workspace, variant_id):
             raise AppError(404, "NOT_FOUND", "Product was not found.")

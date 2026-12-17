@@ -104,7 +104,7 @@ def reopen(conn, workspace, user_id, invoice_id, revision: int) -> dict:
 
 def post(conn, workspace, user_id, invoice_id, revision: int, doc_no: str | None) -> dict:
     inv = load(conn, workspace, "invoice", invoice_id, revision)
-    _not_maker(inv, user_id, "post")
+    # Spec §7.4: maker or checker may post, only after a different person approved it.
     if inv["status"] != "approved":
         raise AppError(409, "INVALID_STATE_TRANSITION", "Only approved invoices can be posted.")
     lines = repo.stored_lines(conn, invoice_id)
@@ -135,6 +135,8 @@ def cancel(
     conn, workspace, user_id, invoice_id, revision: int, reason: str, credit_note_id=None
 ) -> dict:
     inv = load(conn, workspace, "invoice", invoice_id, revision)
+    if inv["status"] == "cancelled":
+        raise AppError(409, "INVALID_STATE_TRANSITION", "This invoice is already cancelled.")
     if inv["status"] == "posted" and credit_note_id is None:
         raise AppError(
             422,

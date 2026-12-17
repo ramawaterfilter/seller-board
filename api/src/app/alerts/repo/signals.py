@@ -48,3 +48,18 @@ def unmatched_courier_before(conn, workspace, before) -> int:
               AND match_status IN ('unmatched', 'ambiguous') AND invoice_date < :d"""),
         {"ws": workspace, "d": before},
     ).scalar_one()
+
+
+def dead_syncs(conn, workspace):
+    """(connector id, shop domain, last provider error, finished_at) of connectors whose latest
+    sync job is dead (RB-02). A later successful or manual sync clears it."""
+    return conn.execute(
+        text("""
+            SELECT c.id, c.config->>'shop_domain', j.params->>'last_error', j.finished_at
+            FROM ing.connector c
+            CROSS JOIN LATERAL (SELECT state, error_code, params, finished_at FROM ing.sync_job
+                                WHERE connector_id = c.id ORDER BY queued_at DESC LIMIT 1) j
+            WHERE c.workspace_id = :ws AND j.state = 'failed' AND j.error_code = 'SYNC_DEAD'
+            ORDER BY c.id"""),
+        {"ws": workspace},
+    ).all()

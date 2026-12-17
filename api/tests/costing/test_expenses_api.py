@@ -252,7 +252,7 @@ def test_variable_rules_pct_of_sales_and_ad_flag(env):
 )
 def test_invalid_expenses_are_rejected(env, body):
     response = call(env, "POST", "/expenses", json=body)
-    assert response.status_code == 422 and response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.status_code == 400 and response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_updates_need_the_current_revision(env):
@@ -280,7 +280,7 @@ def test_updates_need_the_current_revision(env):
         f"/expenses/{expense['id']}",
         json={"revision": ok.json()["revision"], "rate": "0.1"},
     )
-    assert bad.status_code == 422  # indirect expenses never take a rate
+    assert bad.status_code == 400  # indirect expenses never take a rate
     listed = call(env, "GET", "/expenses", params={"kind": "indirect"}).json()["items"]
     assert any(e["id"] == expense["id"] and e["revision"] == 2 for e in listed)
     remove(env, ok.json())

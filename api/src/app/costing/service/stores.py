@@ -19,7 +19,7 @@ async def workspace_today(session, workspace) -> date:
 
 async def set_shipping_policy(db, workspace, actor, trace_id, store_id, revision, policy) -> dict:
     if policy not in SHIPPING_POLICIES:
-        raise AppError(422, "VALIDATION_ERROR", "Shipping policy must be sum or highest.")
+        raise AppError(400, "VALIDATION_ERROR", "Shipping policy must be sum or highest.")
     async with db.transaction(workspace) as session:
         row = await stores.lock_policy(session, workspace, store_id)
         if row is None:

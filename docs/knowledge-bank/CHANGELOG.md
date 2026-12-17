@@ -1349,3 +1349,93 @@ not; non-unique index; COGS lookup ORDER BY receipt_date DESC LIMIT 1 without ti
 - Tests:
   - Costing: same-date import cases, and latest-entered batch wins.
   - Profit: FX-missing ratios in metrics and in the drawer; tile change unit test.
+
+## 2026-12-16 — fix the five Medium LLD findings
+
+- Expense allocation (WP-10): a workspace-wide indirect expense split on a day when any target
+  store's sales lack an FX rate is flagged FX_MISSING (null money), not re-weighted silently.
+- Lineage sources (WP-34): the refund count applies FREE_ITEM_REMOVAL, as the report does.
+- Sync (WP-12): `sync_jobs.finish` only touches queued / running jobs. A manual insert uses
+  ON CONFLICT DO NOTHING; a race with the scheduler answers 409 SHOPIFY_SYNC_ACTIVE.
+- B2B (WP-31): a second cancel answers 409 INVALID_STATE_TRANSITION and keeps the cancel fields.
+- Cost import (WP-09): commits take `pg_advisory_xact_lock` per workspace; a concurrent commit of
+  the same file answers already_applied.
+- Tests:
+  - New file `profit/test_expense_allocation_fx.py`.
+  - New tests: lineage vs refund report; late finish after the sweep; scheduler race 409;
+    second cancel; concurrent commits.
+  - Each new test was checked to fail on the previous code.
+
+## 2026-12-16 — WP-15 warehouses, location mapping and scheduled stock feeds
+
+Owner request: map the 4 unmapped Shopify locations and pull location stock from a Google Sheet
+on a schedule. Migration 0025_stock_feeds (additive). Inventory API: warehouses CRUD (no delete),
+location mapping with "not stock", stock feeds with validate / run now; worker runs due feeds
+(interval per feed, default 6 h). Stock source per warehouse prevents double counting. Web tabs on
+SCR-064 and a "Map locations to warehouses" button in the Shopify reporting summary. Rebased onto
+wp-03/architecture-phase-1 at the start of the web port (costing untouched; feed_fetch copied to
+app/platform).
+Checks: see the commit message (API full suite on a throwaway Postgres 16 / Redis 7, ruff,
+architecture guard, tsc -b, vitest, build, check_register, reference_calcs).
+
+## 2026-12-17 — fix the Low LLD findings (owner decisions)
+
+- Error codes (WP-03):
+  - `app.errors.ERROR_CODES` lists 137 envelope codes.
+  - The OpenAPI `ErrorDetail.code` enum is built from it.
+  - `tests/platform/test_error_codes.py` scans the source for raised codes and checks the enum.
+- Validation: `VALIDATION_ERROR` is 400 everywhere (FastAPI handler, 44 service raises, courier
+  file errors); a test guards it. Domain rules stay 422.
+- B2B (WP-31):
+  - The maker may post an approved document (spec §7.4); approval is still maker != checker.
+  - Web: Post shows for anyone with `b2b.approve`.
+- If-Match (spec §6.3): new middleware `platform/http/if_match.py` accepts `If-Match: "rev-N"` on
+  every revisioned write. The body / query `revision` still works; a mismatch is 400.
+- Sync retries (WP-12, spec §5.3 / §7.1):
+  - Migration `0026_sync_retry` adds `attempt` and `next_retry_at`, and the claim waits for the
+    retry time.
+  - Backoff 30 s -> 24 h, 8 attempts, then dead (failed + `SYNC_DEAD`, last error kept).
+  - New alert rule `SYNC_DEAD` (RB-02).
+  - Sync now cancels a waiting retry.
+  - Channels shows "retrying" with its time, and "dead".
+
+## 2026-12-17 — cover the LLD test gaps
+
+Four parallel agents, each in its own worktree with its own Postgres, wrote tests only. The work
+was then cherry-picked here:
+
+| Area | Tests added |
+|---|---|
+| Sync job | 9 gaps |
+| Cost import | 9 gaps |
+| Profit book | 3 tests |
+| B2B post | 6 gaps |
+
+New infrastructure:
+- `api/tests/contract/CON-05/`: a synthetic cassette replayed through the real `ShopifyClient`.
+- `api/tests/contract/scan_cassettes.py`, with its own test.
+
+Bugs the tests found, fixed here:
+- WP-08: `book.add_b2b` set an unknown free-of-charge cost to 0. `Components.variable_expenses`
+  can now be null, and expenses, net profit and ROI go out null (GV-018). Cashflow treats an
+  unknown cost as 0 cash, as it already does for shipping.
+- WP-12: `run_sync` let a revoke between the probe and the config write be overwritten to
+  `connected`; it now stops on any status other than `connected`.
+
+Docs:
+- LLD "Gaps" sections replaced by the tests that close them.
+- `b2b-post.md` updated for the maker-post rule.
+- `profit-book-build.md` updated for 400 validation.
+- Open items:
+  - the cost import code gaps;
+  - the scanner flags three doc placeholders;
+  - Today / MTD need a clock seam to be tested.
+- Follow-up the same day: three doc placeholders reworded to allow-listed values, so
+  `scan_cassettes.py` runs clean on its default targets:
+  - `supplier-alpha@example.test` in the UI atlas;
+  - `synth-in.myshopify.com` in spec §2;
+  - `synth-store.myshopify.com` in the local Shopify runbook.
+- `scan_cassettes.py` added as the `scan-cassettes` pre-commit hook. It runs on changes under
+  `api/tests/`, `web/tests/`, `docs/` and `prompts/`, and CI runs it through
+  `pre-commit run --all-files`. A probe file with a real-looking e-mail was blocked, with only
+  `file:line: kind` printed.

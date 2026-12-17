@@ -241,7 +241,7 @@ def test_signed_link_schedule_lifecycle(env):
         "/report-schedules",
         json={"name": "x", "report_code": "pnl", "destination": "email"},
     )
-    assert bad.status_code == 422
+    assert bad.status_code == 400
     mail = call(
         env,
         "POST",
@@ -363,7 +363,7 @@ def test_journal_export_balances_with_mapped_accounts(env):
         next(a for a in mapped.json()["items"] if a["pnl_line"] == "sales")["account"]
         == "4000 Sales"
     )
-    assert call(env, "PUT", "/finance/accounts", json={"accounts": {"ppc": "x"}}).status_code == 422
+    assert call(env, "PUT", "/finance/accounts", json={"accounts": {"ppc": "x"}}).status_code == 400
     lines = rows(
         call(env, "GET", "/finance/accounting-export", params={**WINDOW, "from": "2026-10-01"})
     )

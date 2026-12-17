@@ -55,6 +55,21 @@ describe('REQ-123 Shopify sync in the background worker (SCR-100)', () => {
     expect((await axe.run(container)).violations.map(v => v.id)).toEqual([]);
   });
 
+  it('shows a waiting retry and keeps Sync now available (spec §7.1)', async () => {
+    jobs = [job({ state: 'retrying', attempt: 2, next_retry_at: '2026-12-16T20:05:00+05:30', error_code: 'SHOPIFY_UNAVAILABLE', trigger: 'schedule' })];
+    const { container } = view();
+    await screen.findByText('Latest sync (Scheduled): Failed; the worker will retry it automatically');
+    expect(screen.getByText(/Retry 3 at/).querySelector('time')?.getAttribute('dateTime')).toBe('2026-12-16T20:05:00+05:30');
+    expect(screen.getByRole('button', { name: 'Sync now' }).hasAttribute('disabled')).toBe(false);
+    expect((await axe.run(container)).violations.map(v => v.id)).toEqual([]);
+  });
+
+  it('says when a sync stopped after its retries', async () => {
+    jobs = [job({ state: 'dead', error_code: 'SYNC_DEAD', trigger: 'schedule' })];
+    view();
+    await screen.findByText('Latest sync (Scheduled): Stopped after its automatic retries — check the connection, then Sync now');
+  });
+
   it('keeps inline mode text unchanged', async () => {
     conn = { ...CONN, sync_runner: 'inline' };
     jobs = [job({ queued_at: '2026-01-01T00:00:00+00:00' })];

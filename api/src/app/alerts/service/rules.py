@@ -29,7 +29,7 @@ async def update_rule(db, workspace, user_id, trace_id, rule_type, patch: dict) 
         allowed = set(engine.RULES[rule_type][2])
         if set(changes["params"]) - allowed:
             raise AppError(
-                422,
+                400,
                 "VALIDATION_ERROR",
                 f"Allowed parameters: {', '.join(sorted(allowed)) or 'none'}.",
             )

@@ -27,6 +27,15 @@ def identifiers(conn, workspace):
     ).all()
 
 
+def lock_commits(conn, workspace) -> None:
+    """Transaction-scoped lock serialising cost import commits of one workspace."""
+    # ponytail: per-workspace lock; imports are rare, per-variant locks if that ever queues.
+    conn.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended('cost.import:' || :ws, 0))"),
+        {"ws": str(workspace)},
+    )
+
+
 def applied_batches(conn, workspace, sha: str):
     return conn.execute(
         text("SELECT batches FROM cost.import_batch WHERE workspace_id = :ws AND file_sha256 = :s"),

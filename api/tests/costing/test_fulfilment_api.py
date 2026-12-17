@@ -270,7 +270,7 @@ def test_profile_validation_revision_and_audit(env):
             "starts_on": "2026-01-01",
         },
     )
-    assert bad.status_code == 422 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
     missing = call(
         env,
         "POST",
@@ -341,7 +341,7 @@ def test_actual_payment_fees_beat_rule_estimates(env):
         f"{RULES}/{rule['id']}",
         json={"revision": rule["revision"], "payment_method": "card"},
     )
-    assert bad.status_code == 422
+    assert bad.status_code == 400
     patched = call(
         env, "PATCH", f"{RULES}/{rule['id']}", json={"revision": rule["revision"], "mode": "auto"}
     )

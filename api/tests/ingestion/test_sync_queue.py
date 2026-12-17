@@ -1,6 +1,7 @@
 """WP-12 Shopify sync runner (REQ-123): inline runs the job in-request; worker mode only queues it
 for the separate sync worker. PostgreSQL 16, synthetic data only; the Shopify client is faked."""
 
+import asyncio
 import json
 import os
 from datetime import UTC, datetime, timedelta
@@ -194,6 +195,48 @@ def test_worker_mode_only_queues_and_blocks_a_second_request(env, probes, monkey
     assert probes == []
 
 
+def test_scheduler_race_answers_409_not_500(env, probes, monkeypatch):
+    from app.ingestion.repo import sync_jobs
+
+    cid = connector(env)
+    with env["engine"].begin() as c:  # the scheduler queued after the active-job check
+        c.execute(
+            text("""INSERT INTO ing.sync_job(workspace_id,connector_id,job_type,trace_id)
+                    VALUES (:ws,:c,'shopify.scheduled','synthetic-trace')"""),
+            {"ws": env["ws"], "c": cid},
+        )
+
+    async def not_yet(session, connector_id):
+        return False
+
+    monkeypatch.setattr(sync_jobs, "has_active", not_yet)
+    r = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SHOPIFY_SYNC_ACTIVE", r.text
+    assert probes == []
+
+
+def test_sync_now_supersedes_a_waiting_retry(env, probes, monkeypatch):
+    """Spec §7.1: a retrying job is reported as such; Sync now cancels it and queues a fresh one."""
+    monkeypatch.setattr(env["settings"], "sync_runner", "worker")
+    cid = connector(env)
+    with env["engine"].begin() as c:
+        waiting = c.execute(
+            text("""INSERT INTO ing.sync_job(workspace_id,connector_id,trace_id,attempt,error_code,
+                      next_retry_at) VALUES (:ws,:c,'synthetic-trace',2,'SHOPIFY_UNAVAILABLE',
+                      now() + interval '1 hour') RETURNING id"""),
+            {"ws": env["ws"], "c": cid},
+        ).scalar_one()
+    jobs = call(env, "GET", f"/connectors/shopify/{cid}/jobs").json()["jobs"]
+    assert (jobs[0]["state"], jobs[0]["attempt"]) == ("retrying", 2) and jobs[0]["next_retry_at"]
+    r = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert r.status_code == 202, r.text
+    states = {
+        j["id"]: j["state"]
+        for j in call(env, "GET", f"/connectors/shopify/{cid}/jobs").json()["jobs"]
+    }
+    assert states[str(waiting)] == "cancelled" and states[r.json()["job_id"]] == "queued"
+
+
 def test_jobs_without_trigger_report_null(env):
     cid = connector(env)
     with env["engine"].begin() as c:
@@ -229,3 +272,291 @@ def test_list_shows_runner_and_next_sync_at(env, monkeypatch):
     assert worker[str(never)]["next_sync_at"] is None  # UI: after the first manual sync
     due_at = datetime.fromisoformat(worker[str(due)]["next_sync_at"])
     assert due_at.utcoffset() is not None and due_at >= before - timedelta(seconds=5)
+
+
+# ---- LLD gaps (docs/lld/shopify-sync-job.md §7): failure paths of run_sync and the route -----
+def shop_is(monkeypatch, client, on_probe=None):
+    """The (faked) probe succeeds and hands `client` to run_sync; `on_probe` runs inside it."""
+
+    async def fake_probe(settings, row):
+        if on_probe:
+            on_probe()
+        return client, {"shop_name": "SYNTH", "currency": "INR", "scopes": ["read_orders"]}
+
+    monkeypatch.setattr(svc, "probe", fake_probe)
+
+
+def sql(env, statement, **params):
+    with env["engine"].begin() as c:
+        return c.execute(text(statement), params)
+
+
+def job_row(env, job_id):
+    return sql(env, "SELECT * FROM ing.sync_job WHERE id=:id", id=job_id).mappings().one()
+
+
+def connector_row(env, cid):
+    return sql(env, "SELECT * FROM ing.connector WHERE id=:id", id=cid).mappings().one()
+
+
+def run_directly(env, cid, runner="inline", drive=None, **overrides):
+    """Queue a job and run `run_sync` the way the inline runner or the sync worker does."""
+    from app.platform.database import Database
+
+    settings = env["settings"].model_copy(update={"sync_runner": runner, **overrides})
+    job_id = sql(
+        env,
+        """INSERT INTO ing.sync_job(workspace_id,connector_id,trace_id,state,started_at)
+           VALUES (:ws,:c,'synthetic-trace','running',now()) RETURNING id""",
+        ws=env["ws"],
+        c=cid,
+    ).scalar_one()
+
+    async def go():
+        database = Database(settings.database_url.get_secret_value())
+        try:
+            work = svc.run_sync(
+                database, settings, env["ws"], env["user"], cid, job_id, "synthetic-trace"
+            )
+            await (drive(work) if drive else work)
+        finally:
+            await database.close()
+
+    asyncio.run(go())
+    return job_row(env, job_id)
+
+
+class HangingShop:
+    """The first provider read never answers."""
+
+    def __init__(self):
+        self.started = asyncio.Event()
+
+    async def query(self, operation, variables):
+        self.started.set()
+        await asyncio.sleep(3600)
+
+
+@pytest.mark.parametrize("how", ["timeout", "cancel"])
+@pytest.mark.parametrize(("runner", "state"), [("inline", "failed"), ("worker", "retrying")])
+def test_interrupted_sync_records_sync_interrupted(env, monkeypatch, how, runner, state):
+    """Gap 1: a sync that times out or is cancelled ends SYNC_INTERRUPTED: failed inline (no
+    worker to retry it), retrying (attempt 1) under the worker."""
+    cid, shop = connector(env), HangingShop()
+    shop_is(monkeypatch, shop)
+
+    async def cancel_mid_read(work):
+        task = asyncio.create_task(work)
+        await shop.started.wait()
+        task.cancel()
+        await task  # run_sync records the interruption and returns
+
+    if how == "timeout":
+        row = run_directly(env, cid, runner, sync_timeout_seconds=0.2)
+    else:
+        row = run_directly(env, cid, runner, drive=cancel_mid_read)
+    assert row["error_code"] == "SYNC_INTERRUPTED"
+    if state == "failed":
+        assert (row["state"], row["attempt"], row["next_retry_at"]) == ("failed", 0, None)
+    else:
+        assert (row["state"], row["attempt"]) == ("queued", 1) and row["next_retry_at"]
+        listed = call(env, "GET", f"/connectors/shopify/{cid}/jobs").json()["jobs"]
+        assert listed[0]["state"] == "retrying"
+    assert connector_row(env, cid)["last_error"] == "SYNC_INTERRUPTED"
+
+
+class PausingShop(EmptyShop):
+    def __init__(self, pause):
+        self.pause = pause
+
+    async def query(self, operation, variables):
+        self.pause()
+        return await super().query(operation, variables)
+
+
+@pytest.mark.parametrize(
+    ("when", "change"),
+    [
+        ("probe", "status='paused'"),
+        ("probe", "status='killed'"),
+        ("probe", "status='disconnected'"),
+        ("probe", "kill_switch=true"),
+        ("query", "status='paused'"),
+        ("probe", "status='revoked'"),  # an uninstall webhook between probe and write
+        ("probe", "status='pending_auth'"),
+    ],
+)
+def test_connection_paused_mid_sync_stops_it(env, monkeypatch, when, change):
+    """Gap 2: the connection changes after the probe (before the config write) or between pages
+    (before a raw write): CONNECTOR_PAUSED, nothing recorded, the change kept."""
+    cid = connector(env)
+
+    def pause():
+        sql(env, f"UPDATE ing.connector SET {change} WHERE id=:id", id=cid)
+
+    if when == "probe":
+        shop_is(monkeypatch, EmptyShop(), on_probe=pause)
+    else:
+        shop_is(monkeypatch, PausingShop(pause))
+    row = run_directly(env, cid)
+    assert (row["state"], row["error_code"], row["produced_raw_count"]) == (
+        "failed",
+        "CONNECTOR_PAUSED",
+        0,
+    )
+    after = connector_row(env, cid)
+    column, value = change.split("=")
+    assert str(after[column]).lower() == value.strip("'")  # not resurrected to 'connected'
+    assert after["sync_cursor"] is None and after["last_error"] == "CONNECTOR_PAUSED"
+    count = sql(env, "SELECT count(*) FROM ing.raw_payload WHERE connector_id=:c", c=cid)
+    assert count.scalar_one() == 0
+
+
+class StuckOrders(EmptyShop):
+    """One page of orders (newer than the cursor), then pagination that does not advance."""
+
+    async def query(self, operation, variables):
+        from app.ingestion.connectors.shopify import queries
+
+        stuck = {"hasNextPage": True, "endCursor": "synth-c1"}
+        if operation == queries.ORDERS:
+            order = {
+                "id": "gid://shopify/Order/9301",
+                "createdAt": "2026-12-12T09:00:00Z",
+                "updatedAt": "2026-12-12T09:00:00Z",
+            }
+            nodes = [order] if variables["after"] is None else []
+            return {"orders": {"nodes": nodes, "pageInfo": stuck}}
+        if operation == queries.LINES:
+            done = {"hasNextPage": False, "endCursor": None}
+            return {"order": {"lineItems": {"nodes": [], "pageInfo": done}}}
+        return await super().query(operation, variables)
+
+
+@pytest.mark.parametrize("runner", ["inline", "worker"])
+def test_failed_sync_keeps_the_cursor(env, monkeypatch, runner):
+    """Gaps 4 and 5: SHOPIFY_CURSOR_INVALID mid-orders fails the job; the newer order already
+    seen is in raw, but the cursor and sync_due stay put so the next run reads it again."""
+    cid = connector(env, sync_due=True)
+    cursor = datetime(2026, 12, 1, tzinfo=UTC)
+    sql(env, "UPDATE ing.connector SET sync_cursor=:c WHERE id=:id", c=cursor, id=cid)
+    shop_is(monkeypatch, StuckOrders())
+    row = run_directly(env, cid, runner)
+    assert (row["state"], row["error_code"]) == ("failed", "SHOPIFY_CURSOR_INVALID")
+    assert row["produced_raw_count"] == 1  # the order on the first page
+    after = connector_row(env, cid)
+    assert (after["sync_cursor"], after["sync_due"]) == (cursor, True)
+    assert after["last_error"] == "SHOPIFY_CURSOR_INVALID" and after["normalized_at"] is None
+
+
+def test_revoked_access_mid_sync_revokes_the_connection(env, monkeypatch):
+    """Gap 6: Shopify answers 401 to a read after the probe; the real client maps it to
+    CONNECTOR_REVOKED, record_sync_error marks the connection revoked, the worker does not retry
+    and Sync now is refused until it is reconnected."""
+    from email.message import Message
+    from urllib.error import HTTPError
+
+    from app.ingestion.connectors.shopify import client as client_mod
+    from app.ingestion.connectors.shopify.client import ShopifyClient
+
+    class Refused:
+        def open(self, request, timeout):
+            raise HTTPError(request.full_url, 401, "synthetic", Message(), None)
+
+    monkeypatch.setattr(client_mod, "build_opener", lambda *handlers: Refused())
+    cid = connector(env)
+    domain = connector_row(env, cid)["config"]["shop_domain"]
+    creds = {"auth_mode": "offline_token", "access_token": "synthetic-not-a-token"}
+    shop_is(monkeypatch, ShopifyClient(domain, creds))
+    row = run_directly(env, cid, "worker")
+    assert (row["state"], row["error_code"], row["attempt"]) == ("failed", "CONNECTOR_REVOKED", 0)
+    assert row["next_retry_at"] is None
+    after = connector_row(env, cid)
+    assert (after["status"], after["last_error"]) == ("revoked", "CONNECTOR_REVOKED")
+    assert after["revoked_at"] is not None and after["sync_cursor"] is None
+    again = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert again.status_code == 409 and again.json()["error"]["code"] == "SHOPIFY_NOT_CONNECTED"
+
+
+@pytest.mark.parametrize("state", ["queued", "running"])
+def test_sync_now_fails_a_stale_job_and_queues_a_new_one(env, probes, state):
+    """Gap 7: start_sync -> fail_interrupted: a job older than the deadline (15 min with the
+    default 600 s timeout) is failed SYNC_INTERRUPTED and no longer blocks Sync now."""
+    cid = connector(env)
+    stale = sql(
+        env,
+        """INSERT INTO ing.sync_job(workspace_id,connector_id,trace_id,state,queued_at)
+           VALUES (:ws,:c,'synthetic-trace',:st,now() - interval '16 minutes') RETURNING id""",
+        ws=env["ws"],
+        c=cid,
+        st=state,
+    ).scalar_one()
+    r = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert r.status_code == 202, r.text
+    old = job_row(env, stale)
+    assert (old["state"], old["error_code"]) == ("failed", "SYNC_INTERRUPTED")
+    assert old["finished_at"] is not None
+    assert job_row(env, r.json()["job_id"])["state"] == "succeeded"
+
+
+def test_sync_now_keeps_a_job_inside_its_deadline(env, probes):
+    cid = connector(env)
+    live = sql(
+        env,
+        """INSERT INTO ing.sync_job(workspace_id,connector_id,trace_id,queued_at)
+           VALUES (:ws,:c,'synthetic-trace',now() - interval '14 minutes') RETURNING id""",
+        ws=env["ws"],
+        c=cid,
+    ).scalar_one()
+    r = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "SHOPIFY_SYNC_ACTIVE"
+    assert job_row(env, live)["state"] == "queued" and probes == []
+
+
+def assert_envelope(response, status, code):
+    assert response.status_code == status, response.text
+    error = response.json()["error"]
+    assert error["code"] == code and set(error) == {"code", "message", "details", "trace_id"}
+
+
+def test_sync_route_hides_unknown_and_other_workspace_connections(env, probes):
+    """Gap 8: an unknown connector and another workspace's connector are both 404 NOT_FOUND."""
+    other_ws, other = uuid4(), uuid4()
+    sql(
+        env,
+        "INSERT INTO ws.workspace(id,name,demo_mode) VALUES (:id,'SYNTH other',false)",
+        id=other_ws,
+    )
+    sql(
+        env,
+        """INSERT INTO ing.connector(id,workspace_id,connector_code,status,api_version,config,
+             credential_ref) VALUES (:id,:ws,'CON-05','connected','2026-07',CAST(:cfg AS jsonb),
+             :ref)""",
+        id=other,
+        ws=other_ws,
+        ref=f"devfile:shopify/{other}",
+        cfg=json.dumps(
+            {
+                "shop_domain": "synth-other.myshopify.com",
+                "country": "IN",
+                "auth_mode": "offline_token",
+            }
+        ),
+    )
+    for cid in (uuid4(), other):
+        assert_envelope(call(env, "POST", f"/connectors/shopify/{cid}/sync"), 404, "NOT_FOUND")
+    jobs = sql(env, "SELECT count(*) FROM ing.sync_job WHERE connector_id=:c", c=other)
+    assert jobs.scalar_one() == 0 and probes == []
+
+
+def test_sync_route_is_read_only_in_a_demo_workspace(env, probes):
+    """Gap 8: a demo workspace answers 403 DEMO_READ_ONLY and queues nothing."""
+    cid = connector(env)
+    sql(env, "UPDATE ws.workspace SET demo_mode=true WHERE id=:id", id=env["ws"])
+    try:
+        r = call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    finally:
+        sql(env, "UPDATE ws.workspace SET demo_mode=false WHERE id=:id", id=env["ws"])
+    assert_envelope(r, 403, "DEMO_READ_ONLY")
+    jobs = sql(env, "SELECT count(*) FROM ing.sync_job WHERE connector_id=:c", c=cid)
+    assert jobs.scalar_one() == 0 and probes == []

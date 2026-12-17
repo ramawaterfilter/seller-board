@@ -65,9 +65,9 @@ def scope_of(entity: str | None, channel: str | None) -> dict:
     try:
         entity = str(UUID(entity)) if entity else ""
     except ValueError:
-        raise AppError(422, "VALIDATION_ERROR", "Entity must be a legal entity id.") from None
+        raise AppError(400, "VALIDATION_ERROR", "Entity must be a legal entity id.") from None
     if channel and not CHANNEL.fullmatch(channel):
-        raise AppError(422, "VALIDATION_ERROR", "Unknown channel.")
+        raise AppError(400, "VALIDATION_ERROR", "Unknown channel.")
     kind = "channel" if channel else "entity" if entity else "consolidated"
     return {"type": kind, "legal_entity_id": entity or None, "channel_code": channel or None}
 
@@ -299,11 +299,11 @@ def _upsert(conn, workspace, user_id, scope, metric, pk, version, value, currenc
 def put(conn, workspace, user_id, body: dict) -> dict:
     scope = scope_of(body["legal_entity_id"], body["channel_code"])
     if scope["type"] != body["scope_type"]:
-        raise AppError(422, "VALIDATION_ERROR", "scope_type does not match the entity / channel.")
+        raise AppError(400, "VALIDATION_ERROR", "scope_type does not match the entity / channel.")
     metric, pk, version = body["metric_code"], body["period_key"], body["version"]
     value = parse_value(body["target_value"], metric)
     if value is None:
-        raise AppError(422, "VALIDATION_ERROR", "Target must be a number >= 0 (counts whole).")
+        raise AppError(400, "VALIDATION_ERROR", "Target must be a number >= 0 (counts whole).")
     _check_scope(conn, workspace, scope)
     _ensure_open(conn, workspace, fiscal_year(pk, fiscal_start(conn, workspace)), version)
     stores, currency, today = _context(conn, workspace, user_id, scope)

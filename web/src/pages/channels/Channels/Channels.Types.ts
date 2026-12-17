@@ -16,7 +16,7 @@ export interface Connection extends LinkedConnection {
 }
 
 export interface Job {
-  id: string; state: string; queued_at: string; produced_raw_count: number; error_code: string | null;
+  id: string; state: string; queued_at: string; produced_raw_count: number; error_code: string | null; attempt?: number; next_retry_at?: string | null;
   params: { stream?: string }; trigger?: 'manual' | 'schedule' | null;
 }
 

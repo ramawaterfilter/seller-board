@@ -269,7 +269,7 @@ def test_errors_use_the_envelope(api):
         params={"period": "forever"},
         headers={"X-Workspace-Id": str(api["workspace"])},
     )
-    assert bad.status_code == 422 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
     client.cookies.clear()
     anon = client.get("/api/v1/profit/summary", headers={"X-Workspace-Id": str(api["workspace"])})
     assert anon.status_code == 401 and "trace_id" in anon.json()["error"]
@@ -359,7 +359,7 @@ def test_trends_months_totals_and_previous_period(api):
         params={"metric": "nope"},
         headers={"X-Workspace-Id": str(api["workspace"])},
     )
-    assert bad.status_code in (401, 422)
+    assert bad.status_code in (401, 400)
 
 
 @pytest.mark.req("REQ-013")

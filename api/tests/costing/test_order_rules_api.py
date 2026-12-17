@@ -223,7 +223,7 @@ def test_rto_rule_excludes_sale_and_costs_return_leg(env):
         RULES,
         json={"rule_type": "tag", "value": "RTO", "retain_costs": False, "treat_as_rto": True},
     )
-    assert bad.status_code == 422
+    assert bad.status_code == 400
     before = pnl_body(env, store=india["id"])
     rule = create(env, RULES, rule_type="tag", value="RTO", treat_as_rto=True)
     profile = create(
@@ -293,7 +293,7 @@ def test_rule_validation_duplicates_and_observed_values(env):
         "COD_CANCELLED" in listing["observed"]["tags"]
         and "fulfilled" in listing["observed"]["statuses"]
     )
-    assert call(env, "POST", RULES, json={"rule_type": "sku", "value": "x"}).status_code == 422
+    assert call(env, "POST", RULES, json={"rule_type": "sku", "value": "x"}).status_code == 400
     rule = create(env, RULES, rule_type="status", value="cancelled")
     again = call(env, "POST", RULES, json={"rule_type": "status", "value": "cancelled"})
     assert again.status_code == 409 and again.json()["error"]["code"] == "RULE_EXISTS"
@@ -315,6 +315,6 @@ def test_rule_validation_duplicates_and_observed_values(env):
             "surcharges": [{"country": "DE", "amount": "1"}, {"country": "DE", "amount": "2"}],
         },
     )
-    assert twice.status_code == 422
+    assert twice.status_code == 400
     remove(env, RULES, rule)
     assert call(env, "GET", RULES).json()["items"] == []

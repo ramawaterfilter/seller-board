@@ -196,6 +196,26 @@ def test_stale_running_job_swept_to_interrupted(env, db):
     assert call(db, "SELECT ing.fail_stale_sync_jobs(interval '0') AS n")[0]["n"] == 0
 
 
+def test_finish_keeps_a_job_already_swept_as_interrupted(env, db):
+    from app.ingestion.repo import sync_jobs
+
+    swept = job(
+        env, connector(env), state="running", started_at=datetime.now(UTC) - timedelta(minutes=30)
+    )
+    call(db, "SELECT ing.fail_stale_sync_jobs(make_interval(secs => 900)) AS n")
+
+    async def late_finish():
+        try:
+            async with db.transaction(env["ws"]) as session:
+                await sync_jobs.finish(session, env["ws"], swept, "succeeded", None)
+        finally:
+            await db.engine.dispose()
+
+    asyncio.run(late_finish())  # the run that outlived its deadline reports in late
+    row = job_row(env, swept)
+    assert (row["state"], row["error_code"]) == ("failed", "SYNC_INTERRUPTED")
+
+
 def test_scheduler_picks_only_due_connectors(env, db):
     now = datetime.now(UTC)
     old = now - timedelta(hours=7)
@@ -308,3 +328,81 @@ def test_functions_are_app_rw_only_and_rls_untouched(env, db):
     assert call(db, "SELECT count(*) AS n FROM ing.sync_job")[0]["n"] == 0
     assert call(db, "SELECT count(*) AS n FROM ing.connector")[0]["n"] == 0
     assert len(call(db, "SELECT * FROM ing.claim_sync_job()")) == 1
+
+
+def test_failed_sync_retries_with_backoff_then_goes_dead(env, db, monkeypatch):
+    """Spec §5.3 / §7.1 (RB-02): a provider outage requeues the job with a backoff the claim
+    respects; after the last attempt the job is dead (failed + SYNC_DEAD) and alerts."""
+    from app.alerts.repo import signals
+    from app.errors import AppError
+
+    settings = env["settings"].model_copy(update={"sync_runner": "worker"})
+    cid = connector(env)
+    jid = job(env, cid, state="running", started_at=datetime.now(UTC))
+
+    async def known(session, workspace, user, connector_id, **kw):
+        return {"id": connector_id}
+
+    async def outage(settings, row):
+        raise AppError(503, "SHOPIFY_UNAVAILABLE", "Shopify is unavailable.")
+
+    monkeypatch.setattr(svc, "connection", known)
+    monkeypatch.setattr(svc, "probe", outage)
+
+    def run_once():
+        async def go():
+            try:
+                await svc.run_sync(db, settings, env["ws"], env["user"], cid, jid, "synth-trace")
+            finally:
+                await db.engine.dispose()
+
+        asyncio.run(go())
+
+    run_once()
+    row = job_row(env, jid)
+    assert (row["state"], row["attempt"], row["error_code"]) == ("queued", 1, "SHOPIFY_UNAVAILABLE")
+    wait = row["next_retry_at"] - datetime.now(UTC)
+    assert timedelta(seconds=20) <= wait <= timedelta(seconds=40)  # 30 s +- 20 %
+    assert call(db, "SELECT * FROM ing.claim_sync_job()") == []  # not before its retry time
+    q(
+        env,
+        "UPDATE ing.sync_job SET next_retry_at = now() - interval '1 second' WHERE id=:id",
+        id=jid,
+    )
+    assert [r["id"] for r in call(db, "SELECT * FROM ing.claim_sync_job()")] == [jid]
+
+    q(env, "UPDATE ing.sync_job SET attempt = 7 WHERE id=:id", id=jid)
+    run_once()
+    row = job_row(env, jid)
+    assert (row["state"], row["attempt"], row["error_code"]) == ("failed", 8, "SYNC_DEAD")
+    assert row["params"]["last_error"] == "SHOPIFY_UNAVAILABLE" and row["next_retry_at"] is None
+    with env["engine"].connect() as c:
+        dead = {r[0]: r[2] for r in signals.dead_syncs(c, env["ws"])}
+    assert dead[cid] == "SHOPIFY_UNAVAILABLE"
+
+
+def test_errors_a_person_must_fix_fail_without_retry(env, db, monkeypatch):
+    from app.errors import AppError
+
+    settings = env["settings"].model_copy(update={"sync_runner": "worker"})
+    cid = connector(env)
+    jid = job(env, cid, state="running", started_at=datetime.now(UTC))
+
+    async def known(session, workspace, user, connector_id, **kw):
+        return {"id": connector_id}
+
+    async def revoked(settings, row):
+        raise AppError(401, "CONNECTOR_REVOKED", "Access was revoked.")
+
+    monkeypatch.setattr(svc, "connection", known)
+    monkeypatch.setattr(svc, "probe", revoked)
+
+    async def go():
+        try:
+            await svc.run_sync(db, settings, env["ws"], env["user"], cid, jid, "synth-trace")
+        finally:
+            await db.engine.dispose()
+
+    asyncio.run(go())
+    row = job_row(env, jid)
+    assert (row["state"], row["attempt"], row["error_code"]) == ("failed", 0, "CONNECTOR_REVOKED")

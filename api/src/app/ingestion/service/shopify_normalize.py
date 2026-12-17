@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from app.errors import AppError
 from app.ingestion.domain.shopify_map import map_order
 from app.ingestion.repo import normalize as repo
+from app.inventory.service import stock_feeds as stock_sources
 from app.ledger.service.writer import StoreRef, WriteResult, write_order, write_refund
 
 
@@ -78,16 +79,19 @@ def inventory(conn, workspace, connector_id, store: StoreRef, day) -> dict:
         if item:
             variant_of_item[item] = r["external_id"]
     sku_map = repo.variants_by_shopify_gid(conn, workspace, store.id)
-    locations = repo.shopify_locations(conn, workspace)
+    locations = repo.shopify_locations(conn, workspace)  # name -> warehouse | None (not stock)
+    feed_counts = stock_sources.feed_owned(conn, workspace)  # these count from a stock feed
     totals: dict = defaultdict(lambda: [0, 0])
     unmapped_locations, unmapped_items = set(), 0
     for r in repo.latest(conn, workspace, connector_id, "inventory_level"):
         body = r["body"]
-        warehouse = locations.get(body["location"]["name"])
-        variant = sku_map.get(variant_of_item.get(body.get("parent_id")))
-        if warehouse is None:
+        if body["location"]["name"] not in locations:
             unmapped_locations.add(body["location"]["name"])
             continue
+        warehouse = locations[body["location"]["name"]]
+        if warehouse is None or warehouse in feed_counts:
+            continue  # "not stock", or the warehouse counts from a feed (never both)
+        variant = sku_map.get(variant_of_item.get(body.get("parent_id")))
         if variant is None:
             unmapped_items += 1
             continue

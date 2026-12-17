@@ -171,6 +171,17 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                         store=sid,
                     )
                 )
+    if "SYNC_DEAD" in active:
+        for cid, shop, last_error, at in signals.dead_syncs(conn, workspace):
+            out.append(
+                _finding(
+                    "SYNC_DEAD",
+                    {"connector": str(cid)},
+                    f"{shop}: sync stopped after its automatic retries"
+                    f" (last error {last_error or 'unknown'}); see runbook RB-02",
+                    condition=str(at),
+                )
+            )
     if "COURIER_UNMATCHED" in active:
         days = int(active["COURIER_UNMATCHED"]["params"].get("days", 30))
         n = signals.unmatched_courier_before(conn, workspace, today - timedelta(days=days))

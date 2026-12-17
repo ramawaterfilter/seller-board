@@ -136,9 +136,9 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
     )
     fx = dec(body.get("fx_rate") or 1)
     if amount + tds + charges <= 0:
-        raise AppError(422, "VALIDATION_ERROR", "Enter the amount received, TDS or bank charges.")
+        raise AppError(400, "VALIDATION_ERROR", "Enter the amount received, TDS or bank charges.")
     if body["currency"] == "INR" and fx != 1:
-        raise AppError(422, "VALIDATION_ERROR", "INR receipts have a rate of 1.")
+        raise AppError(400, "VALIDATION_ERROR", "INR receipts have a rate of 1.")
     invoices = {str(i["id"]): i for i in open_invoices(conn, workspace, customer["id"])}
     receipt_id = repo.insert_receipt(
         conn,
@@ -268,6 +268,6 @@ def ecl_matrix_json(matrix: dict) -> str:
             raise InvalidOperation
     except InvalidOperation as exc:
         raise AppError(
-            422, "VALIDATION_ERROR", "Provision rates are fractions between 0 and 1."
+            400, "VALIDATION_ERROR", "Provision rates are fractions between 0 and 1."
         ) from exc
     return json.dumps(matrix)

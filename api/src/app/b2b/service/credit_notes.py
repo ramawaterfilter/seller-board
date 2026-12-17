@@ -16,7 +16,7 @@ def create(conn, workspace, user_id, body: dict) -> dict:
     if inv["status"] != "posted":
         raise AppError(409, "INVALID_STATE_TRANSITION", "Credit notes need a posted invoice.")
     if body["doc_date"] < inv["doc_date"]:
-        raise AppError(422, "VALIDATION_ERROR", "A credit note cannot be dated before its invoice.")
+        raise AppError(400, "VALIDATION_ERROR", "A credit note cannot be dated before its invoice.")
     known = repo.invoice_lines(conn, inv["id"])
     full = body["reason"] == "invoice_cancellation"
     wanted = (
@@ -31,7 +31,7 @@ def create(conn, workspace, user_id, body: dict) -> dict:
     for raw in wanted:
         line = known.get(str(raw["invoice_line_id"]))
         if line is None:
-            raise AppError(422, "VALIDATION_ERROR", "A line does not belong to this invoice.")
+            raise AppError(400, "VALIDATION_ERROR", "A line does not belong to this invoice.")
         qty = dec(raw.get("qty") or 0)
         taxable = (
             quantise(dec(raw["taxable"]))
@@ -122,8 +122,7 @@ def approve(conn, workspace, user_id, note_id, revision: int) -> dict:
 
 def post(conn, workspace, user_id, note_id, revision: int, doc_no: str | None) -> dict:
     note = load(conn, workspace, "credit_note", note_id, revision)
-    if note["maker_id"] == user_id:
-        raise AppError(403, "MAKER_CHECKER_VIOLATION", "The maker of a document cannot post it.")
+    # Spec §7.4: maker or checker may post, only after a different person approved it.
     if note["status"] != "approved":
         raise AppError(409, "INVALID_STATE_TRANSITION", "Only approved credit notes can be posted.")
     number, mode = attach_number(

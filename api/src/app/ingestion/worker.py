@@ -1,7 +1,8 @@
 """WP-12 Shopify sync worker (REQ-123, CON-05): runs queued ing.sync_job rows outside the API
 process and queues scheduled syncs. Postgres is the queue (jobs mirrored in Postgres, ADR-001);
 the cross-workspace reads go through the SECURITY DEFINER functions of migration 0024, every
-other statement runs as app_rw under RLS in the job's workspace.
+other statement runs as app_rw under RLS in the job's workspace. Due stock feeds (WP-15,
+inv.claim_due_stock_feed) run on the same schedule tick.
 
 A scheduled sync runs with the permissions of the person who last asked for a sync on that
 connector (params.requested_by); a connector nobody has synced manually is never scheduled.
@@ -20,6 +21,7 @@ from uuid import UUID, uuid4
 from app.ingestion.repo import sync_jobs
 from app.ingestion.repo.sync_jobs import queue_call as _call  # noqa: F401  (tests call it)
 from app.ingestion.service import shopify
+from app.inventory.service import stock_feeds
 from app.platform.audit import append_audit
 from app.platform.database import Database
 from app.settings import Settings, get_settings
@@ -116,6 +118,7 @@ async def run(settings: Settings, *, once: bool = False, poll_seconds: float = 5
                     log.warning("sync stale jobs failed=%s error=SYNC_INTERRUPTED", swept)
                 if once or time.monotonic() >= next_schedule:
                     await schedule(database, settings)
+                    await stock_feeds.run_due(database)  # WP-15 stock feeds, interval per feed
                     next_schedule = time.monotonic() + SCHEDULE_EVERY_SECONDS
                 claimed = await sync_jobs.claim(database)
                 job = claimed[0] if claimed else None

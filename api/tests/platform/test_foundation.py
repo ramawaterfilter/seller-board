@@ -43,7 +43,7 @@ def test_validation_does_not_echo_input(client):
         return {"count": count}
 
     response = client.get("/test-validation", params={"count": "synthetic-secret"})
-    assert response.status_code == 422
+    assert response.status_code == 400  # errors.md: 400 validation
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert "synthetic-secret" not in response.text
 

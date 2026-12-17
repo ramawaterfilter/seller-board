@@ -136,7 +136,7 @@ def list_luts(conn, workspace) -> list[dict]:
 
 def add_lut(conn, workspace, user_id, body: dict) -> dict:
     if body["valid_to"] < body["valid_from"]:
-        raise AppError(422, "VALIDATION_ERROR", "Valid to must be on or after valid from.")
+        raise AppError(400, "VALIDATION_ERROR", "Valid to must be on or after valid from.")
     fy = india_fy(body["valid_from"])
     try:
         with conn.begin_nested():

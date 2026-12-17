@@ -34,6 +34,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^engineering/
+      - id: scan-cassettes
+        name: cassette / fixture / docs PII and secret scan
+        entry: python -X utf8 api/tests/contract/scan_cassettes.py
+        language: system
+        pass_filenames: false          # scans its default targets (tests.md)
+        files: ^(api/tests/|web/tests/|docs/|prompts/)
       - id: web-typecheck
         name: web typecheck (tsc strict)
         entry: npm --prefix web run typecheck

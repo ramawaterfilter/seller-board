@@ -228,7 +228,7 @@ def test_grid_actuals_match_pnl_and_variance(env):
     # PUT a target: variance = actual - target, pct = variance / target (GV-120 shape).
     actual = Decimal(sales["amount"])
     target = actual + Decimal("1000")
-    assert _put(env, "sales", prev, "-1").status_code == 422
+    assert _put(env, "sales", prev, "-1").status_code == 400
     assert code(_put(env, "orders", prev, "2.5")) == "VALIDATION_ERROR"
     assert _put(env, "sales", prev, "1", who="viewer").status_code in (403, 404)
     assert code(_put(env, "sales", prev, "1", who="demo")) == "DEMO_READ_ONLY"

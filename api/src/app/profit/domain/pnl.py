@@ -35,7 +35,8 @@ class Components:
     pick_pack: Decimal | None = ZERO  # positive; CALC-021
     return_costs: Decimal | None = ZERO  # positive; CALC-077 / CALC-104 return leg
     ad_expenses: Decimal = ZERO  # positive; variable rules shown under advertising (CALC-079)
-    variable_expenses: Decimal = ZERO  # positive; CALC-011 / CALC-091
+    variable_expenses: Decimal | None = ZERO  # positive; CALC-011 / CALC-091; None = unknown
+    # free-goods cost (B2B FOC line without a cost, COGS_MISSING; GV-018 null, never 0)
     indirect_expenses: Decimal = ZERO  # positive; CALC-024 recognized amounts
     cogs: Decimal | None = ZERO  # positive cost; None = COGS_MISSING (GV-018)
     orders: int = 0
@@ -102,7 +103,7 @@ def compat_lines(c: Components) -> dict[str, Decimal | None]:
         "tax": tax_line(c),
     }
     lines["gross_profit"] = calcs.gross_profit(*lines.values())
-    lines["expenses"] = -(c.indirect_expenses + c.variable_expenses)
+    lines["expenses"] = calcs.total([neg(c.indirect_expenses), neg(c.variable_expenses)])
     lines["net_profit"] = calcs.total([lines["gross_profit"], lines["expenses"]])
     return lines
 
@@ -130,7 +131,7 @@ def cm_lines(c: Components) -> dict[str, Decimal | None]:
         "other_fees": c.other_fees,
         "cogs": neg(c.cogs),
         "gross_profit": gp,
-        "variable_expenses": -c.variable_expenses,
+        "variable_expenses": neg(c.variable_expenses),
         "contribution_before_ads": chain["contribution_before_ads"],
         "advertising": -advertising(c),
         "contribution_after_ads": chain["contribution_after_ads"],
@@ -175,7 +176,7 @@ def metrics(c: Components) -> dict:
         "units": c.units,
         "returned_units": c.returned_units,
         "ad_cost": advertising(c),
-        "expenses": c.indirect_expenses + c.variable_expenses,
+        "expenses": calcs.total([c.indirect_expenses, c.variable_expenses]),
         "cogs": c.cogs,
         "gross_profit": compat["gross_profit"],
         "net_profit": np,

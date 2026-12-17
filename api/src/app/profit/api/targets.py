@@ -107,7 +107,7 @@ async def copy_last_year(
 ):
     uplift = Decimal(body.uplift_pct)
     if uplift <= -1:
-        raise AppError(422, "VALIDATION_ERROR", "Uplift must be greater than -100 %.")
+        raise AppError(400, "VALIDATION_ERROR", "Uplift must be greater than -100 %.")
     return await _write(
         request,
         workspace,

@@ -16,7 +16,7 @@ def check_expense(e: dict) -> None:
     """Mirror of the cost.expense CHECKs with readable 422s."""
 
     def bad(message):
-        raise AppError(422, "VALIDATION_ERROR", message)
+        raise AppError(400, "VALIDATION_ERROR", message)
 
     if e["kind"] not in ("indirect", "variable"):
         bad("Kind must be indirect or variable.")

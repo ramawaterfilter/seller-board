@@ -233,6 +233,18 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   RCI_SYNC_TIMEOUT_SECONDS (600; 3600 recommended for a first 60-day sync); store cards show
   queued / running / next sync. First real store (UK) connected read-only with client
   credentials; its first full sync had not yet completed when this was recorded.
+- WP-15 warehouses, location mapping and stock feeds (branch claude/relaxed-wozniak-a7f11a, on top
+  of wp-03/architecture-phase-1; not pushed): migration 0025_stock_feeds (location_map revision +
+  nullable warehouse = "not stock"; warehouse revision + stock_source shopify|feed|auto;
+  inv.stock_feed / inv.stock_feed_run; inv.claim_due_stock_feed()). API /inventory/locations,
+  /warehouses, /stock-feeds (+ validate / run). Feeds read a published CSV (sku, location,
+  on_hand, as_of), all-or-nothing, through app/platform/feed_fetch.py (SSRF-checked; follows up
+  to 3 re-checked redirects because Google Sheets publish links redirect). Due feeds run on the
+  sync worker tick as the feed's creator. A warehouse counts stock from Shopify or a feed, never
+  both (Shopify normalize skips feed-owned warehouses and not-stock locations). Web: tabs
+  "Warehouses & locations" and "Stock feeds" on SCR-064 (?tab=locations|feeds; no register SCR
+  id fits). Feed locations are stored with the existing location_map source '3pl_file'.
+  Owner step: create warehouses, map the 4 Shopify locations, add the published Sheet CSV link.
 
 ## Verification
 
@@ -313,7 +325,10 @@ ingestion connector registry; the API architecture allow-list is EMPTY (same as 
 B4 DONE: docs/lld/{shopify-sync-job,cost-import,profit-book-build,b2b-post}.md + findings table in
 docs/lld/README.md. Both High findings FIXED 2026-12-16 (cost import one batch per product and date:
 DUPLICATE_ROW / BATCH_EXISTS / unchanged; latest-batch tie-break created_at, id; FX_MISSING money
-ratios null). Medium findings in docs/lld/README.md are next.
+ratios null). All five Medium findings FIXED 2026-12-16 too; both Low findings FIXED 2026-12-17 (owner
+decisions in DECISIONS.md). All LLD test gaps covered 2026-12-17 (two bugs found and fixed:
+B2B FOC unknown cost now null; mid-sync revoke no longer reset to connected). CON-05 contract
+cassette + api/tests/contract/scan_cassettes.py exist (scanner clean; pre-commit hook scan-cassettes, so CI too).
 Cross-context table
 writes still to move behind owning services (costing repo -> ws.store / ledger.fee_taxonomy;
 ingestion normalize -> cost.* / inv.stock_snapshot; courier -> ledger.fulfilment_tracking); per-route lazy loading

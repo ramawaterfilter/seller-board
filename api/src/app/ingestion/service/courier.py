@@ -157,7 +157,7 @@ async def upload(db, workspace, actor, trace_id, store_id, provider, file_name, 
                 session, workspace, dict(store), provider, file_name, content, actor
             )
         except ImportRejected as rejected:
-            status = 409 if rejected.code == "FILE_ALREADY_IMPORTED" else 422
+            status = {"FILE_ALREADY_IMPORTED": 409, "VALIDATION_ERROR": 400}.get(rejected.code, 422)
             raise AppError(status, rejected.code, rejected.message) from None
         await append_audit(
             session,
@@ -206,11 +206,11 @@ async def review(db, workspace, actor, trace_id, charge_id, revision, action, or
         if action == "match":
             ref = courier.normalise_ref(order_ref)
             if not ref:
-                raise AppError(422, "VALIDATION_ERROR", "Give the order reference to match.")
+                raise AppError(400, "VALIDATION_ERROR", "Give the order reference to match.")
             _, found = await candidates(session, workspace, row["store_id"], None, ref)
             if len(found) != 1:
                 raise AppError(
-                    422,
+                    400,
                     "VALIDATION_ERROR",
                     "That reference does not name exactly one order of this store.",
                 )

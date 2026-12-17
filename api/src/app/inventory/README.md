@@ -14,14 +14,15 @@ Schema `inv`. Every business table carries `workspace_id`.
 
 | Table | Purpose | Written by (module) | Mutability |
 |---|---|---|---|
-| `inv.warehouse`, `inv.fulfilment_source`, `inv.location_map` | warehouses, store -> warehouse, location pools (CALC-092) | `repo/demo.py` (synthetic seed) | mutable |
-| `inv.stock_snapshot` | units per warehouse, product and day | `ingestion` (Shopify normalize), `repo/demo.py` | append per day |
+| `inv.warehouse`, `inv.fulfilment_source`, `inv.location_map` | warehouses (+ `stock_source`), store -> warehouse, location pools (CALC-092; NULL warehouse = not stock; feed locations use source `3pl_file`) | `repo/stock.py`, `repo/demo.py` | revisioned |
+| `inv.stock_feed`, `inv.stock_feed_run` | published CSV stock feeds and their run history | `repo/stock.py` | feed revisioned; runs append-only |
+| `inv.stock_snapshot` | units per warehouse, product and day | `ingestion` (Shopify normalize), `repo/stock.py` (feeds), `repo/demo.py` | append per day |
 | `inv.stock_movement` | received / removed / adjust units | `repo/purchase_orders.py`, `repo/movements.py`, `repo/demo.py` | append-only |
 | `inv.product_setting` | planning settings per product (SCR-137) | `repo/settings.py` | revisioned |
 | `inv.supplier` | suppliers (SCR-062) | `repo/suppliers.py` | revisioned, soft-deleted |
 | `inv.purchase_order`, `inv.purchase_order_line` | purchase orders (SCR-061, SCR-063) | `repo/purchase_orders.py` | revisioned; closed / cancelled orders are locked |
 
-Migrations: `api/alembic/versions/0015_inventory.py`.
+Migrations: `api/alembic/versions/0015_inventory.py`, `0025_stock_feeds.py` (feeds, revisions, `inv.claim_due_stock_feed()` for the worker).
 
 ## Layout
 | Layer | Modules | Notes |
@@ -51,6 +52,12 @@ All under `/api/v1/inventory`. Reads need `profit.read`, writes `inventory.write
 | PATCH | `/purchase-orders/{order_id}` | `purchase_orders.update` | `NO_CHANGES`, `REVISION_CONFLICT`, `PO_LOCKED`, `PO_TRANSITION` |
 | POST | `/purchase-orders/{order_id}/receive` | `purchase_orders.receive` | `PO_TRANSITION`, `NOT_FOUND` |
 | POST | `/purchase-orders/{order_id}/close` | `purchase_orders.close` | `PO_TRANSITION`, `PO_NOTHING_RECEIVED` |
+| GET, PUT | `/locations` | `stock_feeds.warehouses` + `locations`, `stock_feeds.map_location` | `WAREHOUSE_UNKNOWN`, `REVISION_CONFLICT` |
+| POST | `/warehouses` | `stock_feeds.create_warehouse` | `WAREHOUSE_CODE_TAKEN` |
+| PATCH | `/warehouses/{warehouse_id}` | `stock_feeds.update_warehouse` | `NO_CHANGES`, `NOT_FOUND`, `REVISION_CONFLICT` |
+| GET, POST | `/stock-feeds` | `stock_feeds.feeds`, `stock_feeds.create_feed` | `FEED_URL_INVALID`, `FEED_URL_BLOCKED`, `FEED_UNREACHABLE` |
+| PATCH | `/stock-feeds/{feed_id}` | `stock_feeds.update_feed` | `NO_CHANGES`, `NOT_FOUND`, `REVISION_CONFLICT` |
+| POST | `/stock-feeds/{feed_id}/validate`, `/run` | `stock_feeds.run_feed` (result status `ok`, `INVALID_ROWS` or a fetch code) | `NOT_FOUND`, `FEED_PAUSED` |
 
 ## Invariants
 - Units are integers; money is `Decimal` and leaves as a 4-dp string with its currency
@@ -63,6 +70,10 @@ All under `/api/v1/inventory`. Reads need `profit.read`, writes `inventory.write
 - Every write is revision-checked (409 `REVISION_CONFLICT`) and appends `platform.audit_log` in
   the same transaction.
 - Purchase-order and receipt dates are the workspace's local business day.
+- Each warehouse counts stock from one source: Shopify or a stock feed (`repo/stock.py::FEED_OWNED`;
+  automatic = feed when an active feed's location maps to it). Shopify normalize skips feed-owned
+  warehouses and "not stock" locations. A feed run writes all rows or none.
+- Due feeds run from the sync worker tick (`service/stock_feeds.py::run_due`) as the feed's creator.
 
 ## Register IDs implemented
 | ID | Kind | Where | Test |
