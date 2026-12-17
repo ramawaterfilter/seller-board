@@ -1559,3 +1559,12 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   CSV import (validate then commit), writing `csv_upload` spend through the ledger writer
   (`app/advertising`, `/api/v1/ad-spend/*`, migration `0033_manual_ad_spend`), and a "Manual ad
   spend" tab on SCR-030. Design in DECISIONS.md.
+
+## 2026-12-17 — WP-09 merge a duplicate product into the real product
+
+- Owner request: £0 subscription duplicates blanked net profit through missing COGS. Added
+  `cost.variant_merge` + `cost.effective_variant()` (migration `0034_variant_merge`), the
+  merge / unmerge API (`/products/variants/{id}/merge`, `MERGE_INVALID`), the effective variant in
+  every profit line / refund / restatement reader, inventory velocity and data quality, and the
+  "Merge into…" / "Undo merge" / "Show merged products" controls on SCR-020. Open months only;
+  closed months and their close hash are unchanged. Design in DECISIONS.md.

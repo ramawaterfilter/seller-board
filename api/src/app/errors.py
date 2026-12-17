@@ -101,6 +101,7 @@ ERROR_CODES = frozenset(
         "LUT_EXISTS",
         "LUT_MISSING",
         "MAKER_CHECKER_VIOLATION",
+        "MERGE_INVALID",
         "METHOD_NOT_ALLOWED",
         "MFA_NOT_ENROLLED",
         "NOT_CLAIMABLE",

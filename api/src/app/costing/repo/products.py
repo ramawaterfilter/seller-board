@@ -15,7 +15,11 @@ async def list_with_cogs(session, workspace, today):
                    (SELECT count(*) FROM cost.cost_batch b
                      WHERE b.variant_id = v.id AND b.deleted_at IS NULL) AS batches,
                    coalesce(u.units_sold, 0) AS units_sold, coalesce(u.units_missing,
-                     0) AS units_missing
+                     0) AS units_missing,
+                   m.id AS merge_id, m.revision AS merge_revision, m.effective_from,
+                   m.to_variant_id, tv.variant_sku AS to_sku, tp.title AS to_title,
+                   (SELECT count(*) FROM cost.variant_merge x
+                     WHERE x.to_variant_id = v.id AND x.deleted_at IS NULL) AS merged_from
             FROM cost.product p
             JOIN cost.product_variant v ON v.product_id = p.id
             LEFT JOIN LATERAL (
@@ -23,18 +27,26 @@ async def list_with_cogs(session, workspace, today):
               WHERE b.variant_id = v.id AND b.deleted_at IS NULL AND b.store_id IS NULL
                 AND b.receipt_date <= :today
               ORDER BY b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON true
+            LEFT JOIN cost.variant_merge m ON m.from_variant_id = v.id AND m.deleted_at IS NULL
+            LEFT JOIN cost.product_variant tv ON tv.id = m.to_variant_id
+            LEFT JOIN cost.product tp ON tp.id = tv.product_id
             LEFT JOIN LATERAL (
               SELECT sum(l.qty_ordered) AS units_sold,
                      sum(l.qty_ordered) FILTER (WHERE NOT EXISTS (
                        SELECT 1 FROM cost.cost_batch b
-                       WHERE b.variant_id = l.variant_id AND b.deleted_at IS NULL
+                       WHERE b.variant_id = v.id AND b.deleted_at IS NULL
                          AND (b.store_id IS NULL OR b.store_id = h.store_id)
                          AND b.receipt_date <= (h.order_ts AT TIME ZONE s.timezone)::date
                      )) AS units_missing
               FROM ledger.order_line l
               JOIN ledger.order_header h ON h.id = l.order_id
               JOIN ws.store s ON s.id = h.store_id
-              WHERE l.variant_id = v.id) u ON true
+              -- a merged duplicate's lines count under its target (owner decision 2026-12-17)
+              WHERE (l.variant_id = v.id OR l.variant_id IN (
+                      SELECT x.from_variant_id FROM cost.variant_merge x
+                      WHERE x.to_variant_id = v.id AND x.deleted_at IS NULL))
+                AND cost.effective_variant(h.workspace_id, l.variant_id,
+                      (h.order_ts AT TIME ZONE s.timezone)::date) = v.id) u ON true
             WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND v.deleted_at IS NULL
             ORDER BY p.title, v.variant_sku"""),
                 {"ws": workspace, "today": today},

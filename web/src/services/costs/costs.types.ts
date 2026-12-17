@@ -10,6 +10,11 @@ export interface ProductItem {
   cogs_method: string; current_unit_cost: MoneyValue | null; current_since: string | null;
   batches: number; units_sold: number; units_without_cogs: number;
   cogs_status: 'present' | 'partial' | 'missing';
+  /** Merged duplicate (owner decision 2026-12-17): its sales count under this target with the
+      target's COGS from effective_from (closed months unchanged); revision undoes the merge. */
+  merged_into: { variant_id: string; sku: string; title: string; effective_from: string; revision: number } | null;
+  /** How many duplicates are merged into this variant. */
+  merged_from: number;
 }
 export interface Batch {
   id: string; variant_id: string; store_id: string | null; method: string; receipt_date: string;

@@ -1,6 +1,7 @@
 # ruff: noqa: E501
 """B2B read model for profit (WP-31): only b2b.v_posted_sales_fact, never the B2B tables."""
 
+from app.profit.repo.read import EFFECTIVE
 from sqlalchemy import text
 
 
@@ -19,20 +20,21 @@ def b2b_aggregates(
     rows = (
         conn.execute(
             text(f"""
-        SELECT f.store_id, f.day, f.variant_id, f.doc_kind, f.foc, {detail} AS detail,
+        SELECT f.store_id, f.day, ev.v AS variant_id, f.doc_kind, f.foc, {detail} AS detail,
                count(DISTINCT f.doc_id) AS docs, sum(f.qty) AS qty,
                sum(f.taxable * f.fx_rate) AS taxable, sum((f.cgst + f.sgst + f.igst) * f.fx_rate) AS tax,
                sum(f.freight_borne * f.fx_rate) AS freight_borne,
                sum(f.qty * cb.unit_cost) AS cost, count(*) FILTER (WHERE f.variant_id IS NOT NULL AND cb.unit_cost IS NULL) AS cost_missing
         FROM b2b.v_posted_sales_fact f
+        CROSS JOIN LATERAL (SELECT {EFFECTIVE.format(ws="f.workspace_id", v="f.variant_id", day="f.day")} AS v) ev
         LEFT JOIN LATERAL (
             SELECT b.unit_cost FROM cost.cost_batch b
-            WHERE b.workspace_id = f.workspace_id AND b.variant_id = f.variant_id AND b.currency = 'INR'
+            WHERE b.workspace_id = f.workspace_id AND b.variant_id = ev.v AND b.currency = 'INR'
               AND (b.store_id IS NULL OR b.store_id = f.store_id) AND b.deleted_at IS NULL AND b.receipt_date <= f.day
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON f.variant_id IS NOT NULL
         WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND f.day BETWEEN :from AND :to
           AND NOT (CAST(:elim AS boolean) AND f.counterparty_legal_entity_id IS NOT NULL)
-        GROUP BY f.store_id, f.day, f.variant_id, f.doc_kind, f.foc, 6"""),
+        GROUP BY f.store_id, f.day, ev.v, f.doc_kind, f.foc, 6"""),
             {"ws": workspace, "stores": stores, "from": start, "to": end, "elim": eliminate},
         )
         .mappings()

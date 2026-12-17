@@ -4,7 +4,8 @@ Profit figures are computed on read, so a change applies to the next report requ
 from uuid import UUID
 
 from app.costing.api.common import READ, WRITE, money
-from app.costing.api.schemas import BatchBody, BatchPatch, ProductPatch
+from app.costing.api.schemas import BatchBody, BatchPatch, MergeBody, ProductPatch
+from app.costing.service import merges
 from app.costing.service import products as service
 from app.platform.http.deps import database, selected_workspace
 from fastapi import APIRouter, Depends, Query, Request
@@ -51,6 +52,15 @@ async def products(request: Request, workspace=Depends(selected_workspace), user
             "units_sold": int(r["units_sold"]),
             "units_without_cogs": int(r["units_missing"]),
             "cogs_status": service.cogs_status(r),
+            "merged_into": r["merge_id"]
+            and {
+                "variant_id": r["to_variant_id"],
+                "sku": r["to_sku"],
+                "title": r["to_title"],
+                "effective_from": r["effective_from"],
+                "revision": r["merge_revision"],
+            },
+            "merged_from": int(r["merged_from"]),
         }
         for r in rows
     ]
@@ -76,6 +86,40 @@ async def update_product(
         body.hidden,
     )
     return {"product_id": row["id"], "hidden": row["hidden"], "revision": row["revision"]}
+
+
+@router.post("/products/variants/{from_variant_id}/merge", status_code=201)
+async def merge_variant(
+    from_variant_id: UUID,
+    body: MergeBody,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    """Count a duplicate's sales under the target with the target's COGS, open months only
+    (owner decision 2026-12-17; CALC-087, REQ-174). effective_from is set by the server."""
+    return await merges.merge(
+        database(request),
+        workspace,
+        user["id"],
+        request.state.trace_id,
+        from_variant_id,
+        body.to_variant_id,
+    )
+
+
+@router.delete("/products/variants/{from_variant_id}/merge", status_code=204)
+async def unmerge_variant(
+    from_variant_id: UUID,
+    request: Request,
+    revision: int = Query(...),
+    workspace=Depends(selected_workspace),
+    user=Depends(WRITE),
+):
+    """Undo a merge (soft delete); 422 PERIOD_CLOSED once a month it reaches is closed."""
+    await merges.unmerge(
+        database(request), workspace, user["id"], request.state.trace_id, from_variant_id, revision
+    )
 
 
 @router.get("/variants/{variant_id}/cost-batches")

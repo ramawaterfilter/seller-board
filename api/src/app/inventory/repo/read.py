@@ -56,10 +56,12 @@ def oos_days(conn, workspace: UUID, warehouse_ids: list, since: date, until: dat
 
 
 def units_sold(conn, workspace: UUID, warehouse_ids: list, since: date, until: date) -> list[dict]:
-    """Physical units shipped: every order line of stores fulfilled by the warehouse."""
+    """Physical units shipped: every order line of stores fulfilled by the warehouse. A merged
+    duplicate's units count under its target (cost.effective_variant, owner decision 2026-12-17)."""
     return _all(
         conn,
-        f"""SELECT f.warehouse_id, l.variant_id, {LOCAL_DAY} AS day, sum(l.qty_ordered) AS units
+        f"""SELECT f.warehouse_id, cost.effective_variant(h.workspace_id, l.variant_id, {LOCAL_DAY})
+                    AS variant_id, {LOCAL_DAY} AS day, sum(l.qty_ordered) AS units
             FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
             JOIN ws.store s ON s.id = h.store_id
             JOIN inv.fulfilment_source f ON f.store_id = h.store_id

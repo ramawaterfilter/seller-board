@@ -11,6 +11,7 @@ but are not an issue (a store with no data yet is not an error).
 from datetime import date
 from decimal import Decimal
 
+from app.costing.service.merges import merged_variant_ids
 from app.costing.service.products import hidden_variant_ids
 from app.platform.diagnostics import STORE_SOURCES, _source
 from app.profit.domain import calcs
@@ -110,8 +111,10 @@ def quality(conn, workspace, stores: list[dict], currency: str, start: date, end
         for c in cells
         if c.variant and ("COGS_MISSING" in c.c.flags or (c.c.cogs is None and c.c.units))
     }
-    # Hidden products (SCR-020 display filter) leave data-quality checks; totals keep them.
-    no_cogs -= hidden_variant_ids(conn, workspace)
+    # Hidden products (SCR-020 display filter) leave data-quality checks; totals keep them. A
+    # merged duplicate's closed-month lines keep their own (missing) COGS, but it is not reported:
+    # its open-month sales use the target's cost (owner decision 2026-12-17).
+    no_cogs -= hidden_variant_ids(conn, workspace) | merged_variant_ids(conn, workspace)
     if no_cogs:
         checks.append(
             _check(

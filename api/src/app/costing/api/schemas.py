@@ -38,6 +38,12 @@ class ProductPatch(Strict):
     hidden: bool
 
 
+class MergeBody(Strict):
+    """Merge a duplicate variant into this target (owner decision 2026-12-17; CALC-087)."""
+
+    to_variant_id: UUID
+
+
 class BatchPatch(Strict):
     revision: int
     receipt_date: date | None = None
