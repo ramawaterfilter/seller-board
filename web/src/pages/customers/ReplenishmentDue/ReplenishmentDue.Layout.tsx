@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { Badge, Button, Input, Select, Text } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { send } from '../../../services/http';
@@ -61,9 +61,8 @@ export function ReplenishmentDue({ workspace, csrf, preview, readOnly, onSession
     { key: 'rate', header: 'Repurchase rate', align: 'right', cell: p => percent(p.repurchase_rate) },
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: p => {
       const c = data?.cycles.find(x => x.variant_id === p.variant_id);
-      return !readOnly && c && <Button variant="secondary" disabled={busy} aria-label={`Remove cycle for ${p.sku}`}
-        onClick={() => void run(() => send('DELETE', `/customers/replenishment-cycles/${c.id}?revision=${c.revision}`, workspace, csrf))}>
-        Remove</Button>;
+      return !readOnly && c && <ConfirmDelete name={`cycle for ${p.sku}`} busy={busy}
+        onConfirm={() => void run(() => send('DELETE', `/customers/replenishment-cycles/${c.id}?revision=${c.revision}`, workspace, csrf))} />;
     } },
   ];
 
@@ -81,19 +80,20 @@ export function ReplenishmentDue({ workspace, csrf, preview, readOnly, onSession
           value={draft.cycle_days} onChange={e => setDraft({ ...draft, cycle_days: e.target.value.trim() })} />}</Field>
         <Field label="Grace days">{c => <Input {...c} required inputMode="numeric" pattern="^\d{1,3}$"
           value={draft.grace_days} onChange={e => setDraft({ ...draft, grace_days: e.target.value.trim() })} />}</Field>
-        <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add</Button></div>
+        <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add cycle</Button></div>
       </div>
     </Panel>}
-    {data && <Panel title="Cycles and repurchase" flush>
-      <DataTable caption="Replenishment cycles and repurchase rates" columns={cycles} rows={data.products} rowKey={p => p.variant_id}
+    {(data || body.loading) && <Panel title="Cycles and repurchase" flush>
+      <DataTable caption="Replenishment cycles and repurchase rates" columns={cycles} rows={data?.products ?? []} rowKey={p => p.variant_id}
+        loading={body.loading && !data}
         empty={{ title: 'No cycles configured', detail: 'Add a cycle for consumables such as cartridges or candles to see who is due' }} />
     </Panel>}
     {data && data.products.length > 0 && <Panel title="Due list" flush
       actions={<>
         <Field label="Due within">{c => <Select {...c} value={horizon} onChange={e => setHorizon(e.target.value)}>
           {['7', '14', '30', '60', '90'].map(d => <option key={d} value={d}>{d} days</option>)}</Select>}</Field>
-        {(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data.due.length}
-          icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}
+        <div className="flex gap-2">{(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data.due.length}
+          icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}</div>
       </>}
       footer={data.due.length > 500 && `Showing 500 of ${data.due.length}; exports include all.`}>
       <DataTable caption={`Buyers due for replenishment as of ${data.as_of}`} columns={DUE} rows={data.due.slice(0, 500)}

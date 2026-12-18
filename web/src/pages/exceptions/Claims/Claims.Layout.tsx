@@ -31,7 +31,7 @@ export function Claims({ workspace, preview, onSessionExpired, csrf, readOnly }:
   const nameOf = (c: Claim) => c.case_reference ?? c.reference ?? c.order_external_id ?? c.id;
   const columns: DataColumn<Claim>[] = [
     { key: 'claim', header: 'Claim', rowHeader: true, cell: c => <>{TYPE_LABELS[c.candidate_type] ?? c.candidate_type} · {nameOf(c)}
-      <Text block tone="muted" size="xs">filed {c.filed_on} · {c.age_days} days · deadline {c.deadline ?? '—'}</Text>
+      <Text block tone="muted" size="xs">Filed {c.filed_on} · {c.age_days} days · deadline {c.deadline ?? '—'}</Text>
       {c.policy_version && <Text block size="xs">{c.policy_version}</Text>}</> },
     { key: 'counterparty', header: 'Counterparty', cell: c => <Text size="xs">{c.counterparty}</Text> },
     { key: 'claimed', header: 'Claimed', align: 'right', cell: c => <MoneyText value={c.claimed_amount} /> },
@@ -44,7 +44,7 @@ export function Claims({ workspace, preview, onSessionExpired, csrf, readOnly }:
       const draft = credit[c.id] ?? { amount: '', day: '' };
       const name = nameOf(c);
       return <div className="flex flex-wrap items-center gap-2">
-        <div className="w-28"><Input aria-label={`Credit amount for ${name}`} inputMode="decimal" pattern={AMOUNT_PATTERN}
+        <div className="w-28"><Input aria-label={`Credit amount for ${name}`} placeholder="Amount" inputMode="decimal" pattern={AMOUNT_PATTERN}
           value={draft.amount} onChange={e => setCredit({ ...credit, [c.id]: { ...draft, amount: e.target.value.trim() } })} /></div>
         <div className="w-40"><Input aria-label={`Credit date for ${name}`} type="date" value={draft.day}
           onChange={e => setCredit({ ...credit, [c.id]: { ...draft, day: e.target.value } })} /></div>
@@ -54,7 +54,7 @@ export function Claims({ workspace, preview, onSessionExpired, csrf, readOnly }:
           Record credit</Button>
         {c.status === 'rejected'
           ? <Button variant="ghost" disabled={busy} aria-label={`Appeal ${name}`} onClick={() => patch(c, 'appealed')}>Appeal</Button>
-          : <Button variant="ghost" disabled={busy} aria-label={`Mark ${name} rejected`} onClick={() => patch(c, 'rejected')}>Rejected</Button>}
+          : <Button variant="ghost" disabled={busy} aria-label={`Mark ${name} rejected`} onClick={() => patch(c, 'rejected')}>Mark rejected</Button>}
       </div>;
     } },
   ];

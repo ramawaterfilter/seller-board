@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Badge, Button, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
@@ -20,7 +21,8 @@ export function Warehouses(p: ScreenProps) {
   const data = useApiGet<LocationsReply>(p.preview || !p.workspace ? null : '/inventory/locations', p.workspace, p.onSessionExpired);
   const { busy, error, run } = useRunner(p.onSessionExpired, data.retry);
   const [draft, setDraft] = useState({ code: '', name: '', kind: '3pl' as Kind });
-  if (p.preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to manage warehouses." />;
+  if (p.preview) return <Panel title="Warehouses & locations"><EmptyState title="Preview shows the layout only"
+    detail="Sign in to a workspace to manage warehouses" /></Panel>;
   const warehouses = data.data?.warehouses ?? [];
   const locations = data.data?.locations ?? [];
   const unmapped = locations.filter(l => !l.mapped).length;
@@ -50,27 +52,28 @@ export function Warehouses(p: ScreenProps) {
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || data.error) && <ErrorState message={error || data.error!} />}
-    {p.readOnly && <Notice tone="info">Read only: this workspace is a demo or your role cannot change inventory.</Notice>}
+    {p.readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot change inventory</Notice>}
+    {(error || data.error) && <ErrorState message={error || data.error!} retry={data.error ? data.retry : undefined} />}
     <Panel title="Locations" flush
       description={unmapped ? `${unmapped} location${unmapped === 1 ? '' : 's'} not mapped. Their stock is not counted until you choose a warehouse or mark them not stock.` : undefined}
       footer="Several locations may share one warehouse; their stock is added together. Shopify locations update on the next sync after mapping.">
-      <DataTable caption="Seen locations" columns={locationColumns} rows={locations} rowKey={l => `${l.source}:${l.location}`}
-        loading={data.loading && !data.data}
-        empty={{ title: 'No locations yet', detail: 'Locations appear after a Shopify sync or a stock feed check.' }} />
+      {(data.data || !data.error) && <DataTable caption="Seen locations" columns={locationColumns} rows={locations}
+        rowKey={l => `${l.source}:${l.location}`} loading={data.loading && !data.data}
+        empty={{ title: 'No locations yet', detail: 'Locations appear after a Shopify sync or a stock feed check' }} />}
     </Panel>
     <Panel title="Warehouses" flush
       footer="Automatic: a warehouse counts from a stock feed when an active feed's location maps to it, otherwise from Shopify. Never both.">
-      <DataTable caption="Warehouses" columns={warehouseColumns} rows={warehouses} rowKey={w => w.id}
-        loading={data.loading && !data.data} empty={{ title: 'No warehouses', detail: 'Add the places where you hold stock.' }} />
-      {!p.readOnly && <form aria-label="Add warehouse" className="grid items-end gap-4 p-4 sm:grid-cols-4 sm:p-5" onSubmit={e => { e.preventDefault();
+      {(data.data || !data.error) && <DataTable caption="Warehouses" columns={warehouseColumns} rows={warehouses} rowKey={w => w.id}
+        loading={data.loading && !data.data} empty={{ title: 'No warehouses', detail: 'Add the places where you hold stock' }} />}
+      {!p.readOnly && <form aria-label="Add warehouse" className="grid items-start gap-4 p-4 sm:grid-cols-3 sm:p-5" onSubmit={e => { e.preventDefault();
         void run(() => send('POST', '/inventory/warehouses', p.workspace, p.csrf, draft)).then(ok => { if (ok) setDraft({ code: '', name: '', kind: '3pl' }); }); }}>
         <Field label="Code" hint="Capitals, digits and dashes">{c => <Input {...c} required pattern="[A-Z0-9][A-Z0-9\-]{1,39}" maxLength={40}
           value={draft.code} onChange={e => setDraft({ ...draft, code: e.target.value.toUpperCase() })} />}</Field>
         <Field label="Name">{c => <Input {...c} required maxLength={120} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} />}</Field>
         <Field label="Kind">{c => <Select {...c} value={draft.kind} onChange={e => setDraft({ ...draft, kind: e.target.value as Kind })}>
           {Object.entries(KINDS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</Select>}</Field>
-        <div><Button type="submit" variant="secondary" disabled={busy}>Add warehouse</Button></div>
+        {/* own row: the Code hint would push a button beside it off the input line */}
+        <div className="sm:col-span-3"><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add warehouse</Button></div>
       </form>}
     </Panel>
   </div>;

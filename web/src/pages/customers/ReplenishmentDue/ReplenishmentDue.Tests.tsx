@@ -64,4 +64,13 @@ describe('REQ-101 Replenishment due (SCR-132)', () => {
     const results = await axe.run(container);
     expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
   });
+
+  it('removes a cycle only after Confirm delete', async () => {
+    withFilter(<ReplenishmentDue {...props} csrf="csrf-1" readOnly={false} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete cycle for SKU-CARBON-4' }));
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === 'DELETE')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => i?.method === 'DELETE'
+      && String(u).includes('/customers/replenishment-cycles/c1?revision=2'))).toBe(true));
+  });
 });

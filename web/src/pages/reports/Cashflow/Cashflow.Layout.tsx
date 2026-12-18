@@ -30,7 +30,7 @@ export function Cashflow({ workspace, preview, onSessionExpired, csrf, readOnly 
   const { busy, error, run } = useRunner(onSessionExpired, body.retry);
   const [draft, setDraft] = useState({ day: '', kind: 'opening', amount: '', currency: '', note: '' });
   const currency = useFormCurrency(draft.currency);
-  if (preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to export reports." />;
+  if (preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to see cashflow." />;
   const data = body.data;
   function submit(e: FormEvent) {
     e.preventDefault();

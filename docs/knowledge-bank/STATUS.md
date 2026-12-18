@@ -265,6 +265,8 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   Courier / Payment fees / Other) over `GET /data-quality/items`, with the existing cost and
   courier imports in place; COURIER_PARTIAL is a bar check and is no longer raised by a
   payment-fee rule alone.
+- UI/UX pass (2026-12-18): shared alignment / table / channel-label fixes plus five per-area
+  audits (84 files); see CHANGELOG for the list and the items left for later.
 
 ## Verification
 

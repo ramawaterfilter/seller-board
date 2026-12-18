@@ -17,7 +17,6 @@ import type { Fields, ProductOption, Profile, ShippingProfilesProps, StorePolicy
    from a later date. Every figure is an estimate until an actual (courier invoice) replaces it
    (CALC-105). Amounts go out as decimal strings. */
 
-// ponytail: confirm-before-delete is copied per screen (no cross-screen imports); a shared molecule replaces it.
 export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSessionExpired, renderCourier }: ShippingProfilesProps) {
   const list = useApiGet<{ items: Profile[]; stores: StorePolicy[] }>(preview || !workspace ? null : '/fulfilment-profiles',
     workspace, onSessionExpired);
@@ -116,7 +115,7 @@ export function ShippingProfiles({ workspace, csrf, preview, readOnly, onSession
         <Field label="Ends on (optional)">{p => <Input {...p} type="date" value={f.ends_on ?? ''}
           min={f.starts_on || undefined} onChange={e => set({ ends_on: e.target.value })} />}</Field>
         <div className="flex items-end">
-          <Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add</Button>
+          <Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add profile</Button>
         </div>
       </form>
     </Panel>}

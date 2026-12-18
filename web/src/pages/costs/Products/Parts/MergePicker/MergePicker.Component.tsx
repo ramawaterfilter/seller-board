@@ -21,8 +21,8 @@ export function MergePicker({ source, products, busy, error, onPick, onClose }: 
         <Input {...control} value={search} onChange={e => setSearch(e.target.value)} />}</Field>
       {targets.length === 0 ? <Text tone="muted">No product matches</Text>
         : <div className="flex flex-col gap-1">{targets.map(t =>
-          <Button key={t.variant_id} variant="ghost" disabled={busy} onClick={() => onPick(t)}>
-            {t.sku} · {t.title}</Button>)}</div>}
+          <Button key={t.variant_id} variant="ghost" disabled={busy} className="justify-start py-2 text-left" onClick={() => onPick(t)}>
+            <span className="min-w-0 whitespace-normal">{t.sku} · {t.title}</span></Button>)}</div>}
     </div>
   </Dialog>;
 }

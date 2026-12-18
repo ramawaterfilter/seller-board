@@ -60,6 +60,7 @@ export function CourierActuals({ workspace, csrf, preview, readOnly, onSessionEx
   const patch = (c: Charge, body: Record<string, string>) =>
     void run(() => send('PATCH', `/courier/charges/${c.id}`, workspace, csrf, { revision: c.revision, ...body }));
 
+  if (status.error) return <ErrorState message={status.error} retry={status.retry} />;
   if (preview || !status.data) return null;
   if (!enabled) return <Panel title="Courier invoices" description={<>Importing actual courier and 3PL charges is switched
     off until the provider file layouts are confirmed. Shipping and return costs use the profiles above, labelled as estimates.</>} />;
@@ -69,8 +70,8 @@ export function CourierActuals({ workspace, csrf, preview, readOnly, onSessionEx
       <Text>{c.invoice_no}</Text><Text tone="muted" size="xs">{c.invoice_date}</Text></span> },
     { key: 'ref', header: 'AWB / reference', cell: c => <span className="flex flex-col">
       <Text>{c.awb ?? '—'}</Text><Text tone="muted" size="xs">{c.order_ref ?? '—'}</Text></span> },
-    { key: 'charges', header: 'Charges', align: 'right', cell: c => <span className="flex flex-col items-end">
-      {charges(c).map((m, i) => <MoneyText key={i} value={m} />)}</span> },
+    { key: 'charges', header: 'Charges', align: 'right', cell: c => (charges(c).length ? <span className="flex flex-col items-end">
+      {charges(c).map((m, i) => <MoneyText key={i} value={m} />)}</span> : <MoneyText value={c.forward_charge} />) },
     { key: 'status', header: 'Status', cell: c => <Badge tone={STATUS[c.match_status]?.tone ?? 'neutral'}
       label={STATUS[c.match_status]?.label ?? c.match_status} /> },
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: c => !readOnly && <span className="flex flex-wrap items-center gap-2">

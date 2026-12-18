@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import Decimal from 'decimal.js';
 import { Download } from 'lucide-react';
-import { Button, MoneyText, Select, Text } from '../../../components/atoms';
+import { Button, formatMoney, MoneyText, Select, Text } from '../../../components/atoms';
 import { Field, Panel } from '../../../components/molecules';
 import { ToggleGroup } from '../../../components/molecules/ToggleGroup';
 import { RegionTileMap, type MapTile, type TileHeat } from '../../../components/organisms/RegionTileMap';
@@ -66,7 +66,7 @@ export function Regions({ workspace, preview, onSessionExpired }: RegionsProps) 
     const row = byKey.get(key);
     const value = row?.metrics[metric];
     return { key, col: c, row: r, code: key.split('-').pop()!, heat: row ? heatOf(value ?? null, max) : 'empty',
-      label: `${name}: ${row ? (value ? `${value.amount} ${value.currency}` : 'amount unavailable') : 'no matching records'}` };
+      label: `${name}: ${row ? (value ? formatMoney(value.amount, value.currency) ?? 'amount unavailable' : 'amount unavailable') : 'no matching records'}` };
   }) : [];
 
   const d = body.data;
@@ -85,11 +85,11 @@ export function Regions({ workspace, preview, onSessionExpired }: RegionsProps) 
     { key: 'detail', header: 'Geography detail', cell: l => <Text size="xs">{l.region
       ? <>{DETAIL_LABELS[l.region.detail]}{!geoOf(l.key) && ' · not on a map'}</>
       : l.kind === 'unallocated' ? 'Costs of stores without sales' : null}</Text> },
-    { key: 'orders', header: 'Orders', align: 'right', cell: l => l.orders },
-    { key: 'units', header: 'Net units', align: 'right', cell: l => l.units },
+    { key: 'orders', header: 'Orders', align: 'right', cell: l => l.orders ?? '—' },
+    { key: 'units', header: 'Net units', align: 'right', cell: l => l.units ?? '—' },
     { key: 'sales', header: 'Sales incl. tax', align: 'right', cell: l => <MoneyText value={l.sales} /> },
     { key: 'net', header: 'Net profit', align: 'right', cell: l => <MoneyText value={l.net_profit} /> },
-    { key: 'open', header: <span className="sr-only">Orders</span>, cell: l => l.region &&
+    { key: 'open', header: <span className="sr-only">Region orders</span>, cell: l => l.region &&
       <Button variant="secondary" aria-expanded={open === l.key} aria-label={`View orders for ${regionName(l.key)}`}
         onClick={() => toggle(l.key)}>View orders</Button> },
   ];
@@ -101,8 +101,10 @@ export function Regions({ workspace, preview, onSessionExpired }: RegionsProps) 
         {geos.length > 1 && <Field label="Map">{control => <Select {...control} value={shown} onChange={e => setGeo(e.target.value)}>
           {geos.map(g => <option key={g} value={g}>{GEOS[g].label}</option>)}</Select>}</Field>}
         <ToggleGroup label="Map metric" value={metric} onChange={setMetric} options={[['sales', 'Sales incl. tax'], ['net_profit', 'Net profit']]} />
-        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!items.length}>CSV</Button>
-        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!items.length}>XLSX</Button>
+        <div role="group" aria-label="Export" className="flex gap-2">
+          <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!items.length}>CSV</Button>
+          <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!items.length}>XLSX</Button>
+        </div>
       </>}>
       {body.loading && !d && <div role="status"><Text tone="muted">Loading regions…</Text></div>}
       {d && !items.length && <EmptyState title="No records in this period" detail="Missing history is not a confirmed zero" />}

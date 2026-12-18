@@ -55,7 +55,7 @@ export function Login({ onAuthenticated, preview, theme, toggleTheme, notice }: 
       icon: <ShieldCheck size={24} />, eyebrow: 'YOUR WORKSPACE AWAITS',
       title: challenge ? 'Verify it’s you' : 'Sign in',
       lead: challenge ? 'Enter the six-digit code from your authenticator. This request expires after five minutes.'
-        : 'Sign in to Rama Commerce Intelligence.',
+        : 'Enter your email address and password to continue.',
     }}
     footer={{ title: 'Rama Commerce Intelligence', detail: 'Local development · Foundation release' }}
     secondary={<>

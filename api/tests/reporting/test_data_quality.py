@@ -327,6 +327,10 @@ def test_hidden_products_leave_the_missing_cogs_check_but_not_the_totals(env):
     try:
         after = by_code(get(env, query))
         assert "COGS_MISSING" not in after
+        # The missing data panel still explains the figure flag: hidden rows come back apart.
+        panel = items(env, "cogs", query)
+        assert panel["total"] == 0 and panel["items"] == []
+        assert panel["others"] and all(r["note"] == "hidden" for r in panel["others"])
         assert {k: v for k, v in after.items()} == {
             k: v for k, v in before.items() if k != "COGS_MISSING"
         }

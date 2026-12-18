@@ -11,6 +11,7 @@ import { useApiGet } from '../../../hooks/useApiGet';
 import { PERIODS, type ReportFilter } from '../../../utils/reportFilter';
 import { useReportFilter } from '../../../hooks/useReportFilter';
 import { multiple, percent, signedPercent } from '../../../utils/format';
+import { channelLabel } from '../../../utils/channel';
 import { download, type XlsxCell } from '../../../utils/xlsx';
 import type { MetricColumn, OverviewProps } from './Overview.Types';
 
@@ -54,7 +55,7 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
   const [search, setSearch] = useState('');
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
+  const [pageSize, setPageSize] = useState(20);
   const [detail, setDetail] = useState<{ label: string; metrics: Metrics } | null>(null);
   const live = !preview && workspace;
   const summary = useApiGet<Summary>(live ? profitPath('summary', filter) : null, workspace, onSessionExpired);
@@ -110,7 +111,7 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
   return <div className="flex flex-col gap-4">
     {summary.error && <ErrorState message={summary.error} retry={summary.retry} />}
     {summary.data && <Text as="p" tone="muted">
-      {summary.data.from} to {summary.data.to} · {filter.channel || 'All channels'} · {periodLabel} · {currency}
+      {summary.data.from} to {summary.data.to} · {filter.channel ? channelLabel(filter.channel) : 'All channels'} · {periodLabel} · {currency}
       {' '}<Badge tone={m?.status === 'fresh' ? 'success' : 'warning'}
         label={m?.status === 'fresh' ? 'Complete' : 'Incomplete'} /> <Flags flags={m?.flags ?? []} /></Text>}
     {summary.data && !summary.data.stores.length && <EmptyState title="No stores in this view"
@@ -128,6 +129,7 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
     <Panel title="Period tiles" description={tiles.data
       && `Today is ${tiles.data.today} in the store timezone. Forecast is a monthly run rate, not a prediction`}>
       {tiles.error && <ErrorState message={tiles.error} retry={tiles.retry} />}
+      {tiles.loading && !tiles.data && <div role="status"><Text tone="muted">Loading period tiles…</Text></div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">{(tiles.data?.tiles ?? []).map(tile => {
         const t = tile.metrics;
         return <MetricTile key={tile.key} title={TILE_LABELS[tile.key]} tone={TILE_TONES[tile.key]} meta={`${tile.from} – ${tile.to}`}
@@ -166,22 +168,27 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
           onChange={e => { setSearch(e.target.value); setPage(0); }} />}</Field>
         <Field label="Group by">{control => <Select {...control} value={groupBy} onChange={e => { setGroupBy(e.target.value); setPage(0); }}>
           {GROUPS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>}</Field>
-        <MorePopover label="Columns"><div role="group" aria-label="Visible columns" className="flex flex-col">
-          {COLUMNS.map(c => <Checkbox key={c.id} label={c.label} checked={!hidden.has(c.id)} onChange={() => toggleColumn(c.id)} />)}
-        </div></MorePopover>
-        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!rows.length}>CSV</Button>
-        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!rows.length}>XLSX</Button>
+        {/* table tools wrap as one unit so XLSX never drops to a line of its own */}
+        <div className="flex gap-2">
+          <MorePopover label="Columns"><div role="group" aria-label="Visible columns" className="flex flex-col">
+            {COLUMNS.map(c => <Checkbox key={c.id} label={c.label} checked={!hidden.has(c.id)} onChange={() => toggleColumn(c.id)} />)}
+          </div></MorePopover>
+          <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!rows.length}>CSV</Button>
+          <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!rows.length}>XLSX</Button>
+        </div>
       </>}
       footer={<div className="flex flex-wrap items-center justify-between gap-2">
         <span>{rows.length} groups · store-level fees and advertising are allocated by sales share; account-level adjustments stay in
           “Unallocated”</span>
-        <span className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" disabled={shown === 0} onClick={() => setPage(shown - 1)}>Previous</Button>
-          <span>Page {shown + 1} / {pages}</span>
-          <Button variant="secondary" disabled={shown + 1 >= pages} onClick={() => setPage(shown + 1)}>Next</Button>
+        <span className="flex flex-wrap items-end gap-2">
+          <span className="flex items-center gap-2">
+            <Button variant="secondary" disabled={shown === 0} onClick={() => setPage(shown - 1)}>Previous</Button>
+            <span className="whitespace-nowrap">Page {shown + 1} / {pages}</span>
+            <Button variant="secondary" disabled={shown + 1 >= pages} onClick={() => setPage(shown + 1)}>Next</Button>
+          </span>
           <Field label="Rows per page">{control => <Select {...control} value={pageSize}
             onChange={e => { setPageSize(Number(e.target.value)); setPage(0); }}>
-            {[50, 100, 200].map(n => <option key={n} value={n}>{n}</option>)}</Select>}</Field>
+            {[20, 50, 100, 200].map(n => <option key={n} value={n}>{n}</option>)}</Select>}</Field>
         </span></div>}>
       {products.error && <div className="px-4 pb-4"><ErrorState message={products.error} retry={products.retry} /></div>}
       <DataTable caption={`Product performance for ${periodLabel}`} columns={columns} rowKey={r => r.key}

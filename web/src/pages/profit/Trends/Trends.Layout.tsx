@@ -95,8 +95,10 @@ export function Trends({ workspace, preview, onSessionExpired }: TrendsProps) {
       <Field label="Sort by">{control => <Select {...control} value={sort} onChange={e => setSort(e.target.value as TrendSort)}>
         <option value="total">Total</option><option value="label">Product</option></Select>}</Field>
       <Checkbox label="Heatmap" checked={heat} onChange={e => setHeat(e.target.checked)} />
-      <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!data}>CSV</Button>
-      <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!data}>XLSX</Button>
+      <div role="group" aria-label="Export" className="flex gap-2">
+        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!data}>CSV</Button>
+        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!data}>XLSX</Button>
+      </div>
     </>}
     footer={data && <div className="flex flex-wrap justify-between gap-2"><span>{products.length} products · ratios use aggregated totals, not averages</span>
       <span>{data.forecast_month ? 'Forecast is a run rate for the current month (estimate) and is excluded from totals'

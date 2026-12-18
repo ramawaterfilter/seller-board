@@ -9,8 +9,8 @@ import type { RegionOrdersProps } from './RegionOrders.Types';
 
 /* The latest 20 orders shipped to one region, under its row in the regional totals (SCR-014). */
 const COLUMNS: DataColumn<OrderItem>[] = [
-  { key: 'order', header: 'Order', rowHeader: true, cell: o => o.order_ref },
-  { key: 'placed', header: 'Placed', cell: o => (o.timezone ? <When value={o.placed_at} tz={o.timezone} /> : '—') },
+  { key: 'order', header: 'Order', rowHeader: true, cell: o => o.order_ref ?? 'Unknown order' },
+  { key: 'placed', header: 'Placed', cell: o => (o.placed_at && o.timezone ? <When value={o.placed_at} tz={o.timezone} /> : '—') },
   { key: 'sales', header: 'Sales incl. tax', align: 'right', cell: o => <MoneyText value={o.metrics.sales} /> },
   { key: 'net', header: 'Net profit', align: 'right', cell: o => <MoneyText value={o.metrics.net_profit} /> },
 ];

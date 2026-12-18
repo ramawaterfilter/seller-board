@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import Decimal from 'decimal.js';
 import { Plus, Save } from 'lucide-react';
-import { Button, Checkbox, Input, Select, Text } from '../../../components/atoms';
+import { Button, Checkbox, formatMoney, Input, Select, Text } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { ApiError, send } from '../../../services/http';
@@ -14,6 +14,8 @@ import type { CustomerOption, InvoiceEntryProps, LineDraft, Lookups, Quote } fro
    arithmetic is the discount % -> fraction conversion, done in decimal.js. */
 const AMOUNT = '^\\d{1,14}(\\.\\d{1,4})?$';
 const FORM = 'grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4';
+// Line rows top-align: the list-price hint changes height and must not lift that row's inputs.
+const LINE = 'grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4';
 const line = (): LineDraft => ({ variant_id: '', hsn: '', qty: '1', list_price: '', disc_pct: '0', warehouse_id: '', foc: false });
 
 function RecordOnly() {
@@ -31,8 +33,8 @@ function ListPrice(p: InvoiceEntryProps & { line: LineDraft; customerId: string;
     customer_id: p.customerId, variant_id: l.variant_id, qty: l.qty, doc_date: p.docDate })}` : null, p.workspace, p.onSessionExpired);
   const price = ask ? q.data?.price : undefined;
   const hint = !ask ? undefined : q.loading ? 'Looking up the price list…'
-    : q.error ? `Price list unavailable (${q.error}): enter a price` : price
-    ? `From price list ${price.code}: ${price.list_price} ${price.currency} (from qty ${price.min_qty})`
+    : q.error ? 'Price list unavailable: enter a price' : price
+    ? `From price list ${price.code}: ${formatMoney(price.list_price, price.currency) ?? price.list_price} (from qty ${price.min_qty})`
     : 'No price-list price on this date: enter one';
   return <Field label="List price" hint={hint}>{c => <Input {...c} required={!p.fromList} inputMode="decimal" pattern={AMOUNT}
     value={l.list_price} placeholder={price?.list_price} onChange={e => p.onChange(e.target.value.trim())} />}</Field>;
@@ -51,7 +53,7 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
   const [needReason, setNeedReason] = useState(false);
   if (p.preview) return <Panel title="B2B"><EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to work with B2B documents" /></Panel>;
   if (!p.canWrite) return <div className="flex flex-col gap-4">
-    <Notice tone="warning">Read only here: changes on this screen need the B2B maker role (b2b.write), outside demo workspaces</Notice>
+    <Notice tone="warning">Read only: changes on this screen need the B2B maker role and are not available in demo workspaces</Notice>
     <RecordOnly /></div>;
 
   const active = (customers.data?.items ?? []).filter(c => c.status === 'active');
@@ -81,7 +83,8 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
   const defaultPos = customer?.place_of_supply_default ?? customer?.state_code;
 
   return <div className="flex flex-col gap-4">
-    {(error || customers.error || lk.error) && <ErrorState message={error || customers.error || lk.error!} />}
+    {(error || customers.error || lk.error) && <ErrorState message={error || customers.error || lk.error!}
+      retry={error ? undefined : () => { customers.retry(); lk.retry(); }} />}
     <form onSubmit={submit} aria-label="New invoice"><Panel title="New B2B invoice · draft"
       footer="The draft is checked and its GST worked out by the server. Another person approves it and then posts it with its number; freight is taxed at the rate of the main line. Posted invoices can only be corrected by a credit note.">
       <div className="flex flex-col gap-4">
@@ -110,7 +113,8 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
         </div>
         <fieldset className="flex min-w-0 flex-col gap-4">
           <legend className="mb-2"><Text size="xs" tone="muted">Lines (prices before GST)</Text></legend>
-          {lines.map((l, i) => <div key={i} className={FORM}>
+          {lines.map((l, i) => <div key={i} role="group" aria-label={`Line ${i + 1}`} className={LINE}>
+            {lines.length > 1 && <Text weight="medium" className="sm:col-span-2 lg:col-span-4">Line {i + 1}</Text>}
             <Field label="Product" className="sm:col-span-2">{c => <Select {...c} required value={l.variant_id} onChange={e => setLine(i, { variant_id: e.target.value })}>
               <option value="">Choose…</option>{(lk.data?.variants ?? []).map(v => <option key={v.id} value={v.id}>{v.sku} · {v.title}</option>)}</Select>}</Field>
             <Field label="HSN">{c => <Input {...c} required pattern="^\d{4}(\d{2}){0,2}$" value={l.hsn} onChange={e => setLine(i, { hsn: e.target.value.trim() })} />}</Field>
@@ -122,7 +126,7 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
               onChange={e => setLine(i, { disc_pct: e.target.value.trim() })} />}</Field>
             <Field label="Warehouse">{c => <Select {...c} required value={l.warehouse_id} onChange={e => setLine(i, { warehouse_id: e.target.value })}>
               <option value="">Choose…</option>{(lk.data?.warehouses ?? []).map(w => <option key={w.id} value={w.id}>{w.code}</option>)}</Select>}</Field>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
               <Checkbox label="Free of cost" checked={l.foc} onChange={e => setLine(i, { foc: e.target.checked })} />
               {lines.length > 1 && <Button variant="secondary" aria-label={`Remove line ${i + 1}`}
                 onClick={() => setLines(lines.filter((_, j) => j !== i))}>Remove</Button>}
@@ -139,7 +143,7 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
             hint="The checker sees this reason when approving the invoice">{c => <Input {...c} required minLength={3} maxLength={300}
               value={h.discount_reason} onChange={e => setH({ ...h, discount_reason: e.target.value })} />}</Field>}
         </div>
-        <div><Button type="submit" disabled={busy} icon={<Save size={16} aria-hidden="true" />}>Save draft</Button></div>
+        <div><Button type="submit" loading={busy} icon={<Save size={16} aria-hidden="true" />}>Save draft</Button></div>
         <RecordOnly />
       </div>
     </Panel></form>

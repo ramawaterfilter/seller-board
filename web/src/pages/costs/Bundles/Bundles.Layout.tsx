@@ -44,7 +44,8 @@ export function Bundles(p: BundlesProps) {
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || list.error) && <ErrorState message={error || list.error!} />}
+    {(error || list.error || products.error) && <ErrorState message={error || list.error || products.error!}
+      retry={error ? undefined : () => { list.retry(); products.retry(); }} />}
     <Panel title="Bundles and components" flush footer="A bundle's cost is the sum of its components on each date their costs change; if any component has no cost, the bundle's COGS stays unknown.">
       <DataTable caption="Bundles" columns={columns} rows={list.data?.items ?? []} rowKey={b => b.variant_id}
         loading={list.loading && !list.data} empty={{ title: 'No bundles', detail: 'Map a kit or multipack to its single products.' }} />

@@ -19,7 +19,7 @@ const FORM = 'grid items-end gap-4 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4';
 const FLAG: Record<string, string> = { irn_missing: 'IRN not recorded', irn_late: 'IRN past 30 days', ewb_missing: 'E-way bill not recorded', hsn_digits_short: 'HSN digits short' };
 const SERIES: DataColumn<Series>[] = [
   { key: 'entity', header: 'Entity · FY', rowHeader: true, cell: s => `${s.entity} · ${s.fy}` },
-  { key: 'doc', header: 'Document', cell: s => s.doc_type.replace('_', ' ') },
+  { key: 'doc', header: 'Document', cell: s => (s.doc_type === 'credit_note' ? 'Credit note' : 'Invoice') },
   { key: 'mode', header: 'Numbering', cell: s => (s.numbering_mode === 'internal' ? `Automatic, gap-free (${s.prefix}…)` : 'Number from your accounting system') },
   { key: 'next', header: 'Next', cell: s => <Text size="xs">{s.numbering_mode === 'internal'
     ? `${s.prefix}${String(s.next_no).padStart(s.pad_width, '0')}` : 'Entered at posting'}</Text> },
@@ -92,15 +92,18 @@ export function TaxMasters(p: TaxMastersProps) {
     { key: 'people', header: 'Maker · checker', cell: r => <Text size="xs">{r.maker} · {r.checker ?? '—'}</Text> },
     { key: 'status', header: 'Status', cell: r => (r.checker_id ? <Badge tone="success" label="Approved" />
       : p.canTaxApprove && r.maker_id !== d?.user_id
-        ? <Button disabled={busy} aria-label={`Approve rate for HSN ${r.hsn_code}`}
+        ? <Button variant="secondary" disabled={busy} aria-label={`Approve rate for HSN ${r.hsn_code}`}
           onClick={() => void run(() => send('POST', `/tax/hsn-rates/${r.id}/approve`, p.workspace, p.csrf, { revision: r.revision }))}>Approve</Button>
         : <Badge tone="warning" label="Pending approval" />) },
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || m.error) && <ErrorState message={error || m.error!} />}
-    <Panel title="Entity tax settings" description="UNVERIFIED until your CA confirms them">
+    {(error || m.error || flags.error) && <ErrorState message={error || m.error || flags.error!}
+      retry={error ? undefined : () => { m.retry(); flags.retry(); }} />}
+    <Panel title="Entity tax settings" description="Not verified until your CA confirms them">
       <div className="flex flex-col gap-6">
+        {m.loading && !d && <Text as="p" size="sm" tone="muted">Loading…</Text>}
+        {d && !entities.length && <EmptyState title="No Indian selling entity" detail="GST settings apply to entities registered in India." />}
         {entities.map(s => <EntitySetting key={`${s.legal_entity_id}:${s.revision}`} s={s} p={p} run={run} busy={busy} />)}
       </div>
     </Panel>
@@ -115,7 +118,7 @@ export function TaxMasters(p: TaxMastersProps) {
         <Field label="Effective from">{c => <Input {...c} type="date" required value={rate.effective_from} onChange={e => setRate({ ...rate, effective_from: e.target.value })} />}</Field>
         <Field label="Notification / source">{c => <Input {...c} required maxLength={300} value={rate.source_note} onChange={e => setRate({ ...rate, source_note: e.target.value })} />}</Field>
         <div><Button type="submit" variant="secondary" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Propose rate</Button></div>
-        <Text as="p" size="xs" tone="muted" className="sm:col-span-2 lg:col-span-3">A rate is usable only after someone other than its maker approves it. Rates never overlap for one HSN code.</Text>
+        <Text as="p" size="xs" tone="muted" className="lg:col-span-3">A rate is usable only after someone other than its maker approves it. Rates never overlap for one HSN code.</Text>
       </form>}
     </Panel>
     <Panel title="Document number series" flush>
@@ -132,7 +135,7 @@ export function TaxMasters(p: TaxMastersProps) {
           <option value="external">From accounting system</option><option value="internal">Automatic, gap-free</option></Select>}</Field>
         <Field label="Prefix">{c => <Input {...c} pattern="^[A-Za-z0-9/-]{0,15}$" value={series.prefix} onChange={e => setSeries({ ...series, prefix: e.target.value.trim() })} />}</Field>
         <Field label="Digits">{c => <Input {...c} inputMode="numeric" pattern="^([1-9]|10)$" value={series.pad_width} onChange={e => setSeries({ ...series, pad_width: e.target.value.trim() })} />}</Field>
-        <div><Button type="submit" variant="secondary" disabled={busy}>Add series</Button></div>
+        <div><Button type="submit" variant="secondary" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add series</Button></div>
       </form>}
     </Panel>
     <Panel title="LUT references (zero-rated supplies)" flush>
@@ -143,7 +146,7 @@ export function TaxMasters(p: TaxMastersProps) {
         <Field label="LUT reference">{c => <Input {...c} required maxLength={60} pattern="^[A-Za-z0-9/._-]+$" value={lut.lut_ref} onChange={e => setLut({ ...lut, lut_ref: e.target.value.trim() })} />}</Field>
         <Field label="Valid from">{c => <Input {...c} type="date" required value={lut.valid_from} onChange={e => setLut({ ...lut, valid_from: e.target.value })} />}</Field>
         <Field label="Valid to">{c => <Input {...c} type="date" required value={lut.valid_to} onChange={e => setLut({ ...lut, valid_to: e.target.value })} />}</Field>
-        <div><Button type="submit" variant="secondary" disabled={busy}>Add LUT</Button></div>
+        <div><Button type="submit" variant="secondary" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add LUT</Button></div>
       </form>}
     </Panel>
     <Panel title="Compliance reminders" flush>

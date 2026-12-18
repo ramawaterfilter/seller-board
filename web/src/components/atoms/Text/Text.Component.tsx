@@ -10,7 +10,7 @@ const TONE: Record<TextTone, string> = {
 const SIZE: Record<TextSize, string> = { xs: 'text-xs', sm: 'text-sm', md: 'text-md', lg: 'text-lg' };
 
 export function Text({ as: Tag = 'span', tone = 'default', size = 'sm', weight = 'normal', mono = false,
-  tabular = false, block = false, className, children }: TextProps) {
+  tabular = false, block = false, breakAll = false, className, children }: TextProps) {
   return <Tag className={cx('m-0', TONE[tone], SIZE[size], weight === 'medium' ? 'font-medium' : 'font-normal',
-    mono && 'font-code', tabular && 'tabular-nums', block && 'block', className)}>{children}</Tag>;
+    mono && 'font-code', tabular && 'tabular-nums', block && 'block', breakAll && 'break-all', className)}>{children}</Tag>;
 }

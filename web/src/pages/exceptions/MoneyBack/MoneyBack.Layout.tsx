@@ -64,13 +64,14 @@ export function MoneyBack({ workspace, preview, onSessionExpired, csrf, readOnly
     {(error || list.error) && <ErrorState message={error || list.error!} retry={list.error ? list.retry : undefined} />}
     <Panel title={title} description={detail} flush
       actions={<>
-        {totals.length > 0 && <Text>Claimable: {totals.map((t, i) => <MoneyText key={i} value={t} />)}</Text>}
+        {totals.length > 0 && <Text>Claimable: {totals.map((t, i) => <span key={t.currency}>{i > 0 && ' · '}<MoneyText value={t} /></span>)}</Text>}
         {!readOnly && <Button variant="secondary" disabled={busy} icon={<RefreshCw size={16} aria-hidden="true" />}
           onClick={() => void run(() => send('POST', profitPath('scan', filter).replace('/profit/', '/moneyback/'), workspace, csrf))}>
           Scan now</Button>}
       </>}>
-      {claiming && <form aria-label={`File claim for ${claiming.reference ?? claiming.order_external_id ?? claiming.sku}`} onSubmit={file}
+      {claiming && <form aria-label={`File claim for ${nameOf(claiming)}`} onSubmit={file}
         className="grid items-end gap-4 px-4 pb-4 sm:grid-cols-2 sm:px-5 lg:grid-cols-4">
+        <Text weight="medium" className="sm:col-span-2 lg:col-span-4">File claim · {TYPE_LABELS[claiming.candidate_type] ?? claiming.candidate_type} · {nameOf(claiming)}</Text>
         <Field label={`Claimed amount (${claiming.estimated_amount?.currency})`}>{c => <Input {...c} required inputMode="decimal"
           pattern={AMOUNT_PATTERN} value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value.trim() })} />}</Field>
         <Field label="Case reference">{c => <Input {...c} maxLength={120} value={form.case_reference}
@@ -81,7 +82,7 @@ export function MoneyBack({ workspace, preview, onSessionExpired, csrf, readOnly
           onChange={e => setForm({ ...form, evidence_note: e.target.value })} />}</Field>
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={busy}>File claim</Button>
-          <Button variant="secondary" onClick={() => setClaiming(null)}>Cancel</Button>
+          <Button variant="ghost" onClick={() => setClaiming(null)}>Cancel</Button>
         </div>
       </form>}
       <DataTable caption={`${title} candidates`} columns={columns} rows={list.data?.items ?? []} rowKey={c => c.id}

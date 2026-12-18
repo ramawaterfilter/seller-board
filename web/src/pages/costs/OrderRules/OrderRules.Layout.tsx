@@ -14,7 +14,6 @@ import type { InclusionRule, Observed, OrderRulesProps, StoreOption } from './Or
    rules always keep costs and add the return leg from the return cost profile. */
 const TYPE_LABELS = { status: 'Order status', channel: 'Sales channel', tag: 'Order tag' };
 
-// ponytail: confirm-before-delete is copied per screen (no cross-screen imports); a shared molecule replaces it.
 export function OrderRules({ workspace, csrf, preview, readOnly, onSessionExpired }: OrderRulesProps) {
   const list = useApiGet<{ items: InclusionRule[]; observed: Observed }>(
     preview || !workspace ? null : '/order-inclusion-rules', workspace, onSessionExpired);

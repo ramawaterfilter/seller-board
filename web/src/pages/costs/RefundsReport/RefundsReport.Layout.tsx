@@ -50,7 +50,8 @@ export function RefundsReport(p: RefundsReportProps) {
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || data.error) && <ErrorState message={error || data.error!} />}
+    {(error || data.error || stores.error) && <ErrorState message={error || data.error || stores.error!}
+      retry={error ? undefined : () => { data.retry(); stores.retry(); }} />}
     {d && <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Refund rates">
       <StatCard label="% refunds (units)" value={percent(d.units.pct_refunds)} detail={`${d.units.returned} of ${d.units.sold} units`} />
       <StatCard label="Sellable returns" value={percent(d.units.sellable_pct)} detail={`${d.units.sellable} restocked`} />

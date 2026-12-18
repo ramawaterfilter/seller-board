@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { Button, Input, MoneyText, Select, Text } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { Button, formatMoney, Input, MoneyText, Select, Text } from '../../../components/atoms';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { send } from '../../../services/http';
@@ -65,11 +65,11 @@ export function Customers(p: CustomersProps) {
   }
 
   return <div className="flex flex-col gap-4">
-    {!p.canWrite && <Notice tone="warning">Read only here: changes on this screen need the B2B maker role (b2b.write), outside demo workspaces</Notice>}
-    {(error || list.error) && <ErrorState message={error || list.error!} />}
+    {!p.canWrite && <Notice tone="warning">Read only: changes on this screen need the B2B maker role and are not available in demo workspaces</Notice>}
+    {(error || list.error) && <ErrorState message={error || list.error!} retry={error ? undefined : list.retry} />}
     <Panel title="Customers" flush
       description={list.data?.unmasked ? 'GSTIN shown in full' : 'GSTIN and PAN masked (needs tax identifier access)'}
-      footer="Outstanding balances and available credit appear once receipts are recorded (Collections, next slice).">
+      footer="Outstanding balances and available credit are on the Collections screen.">
       <DataTable caption="B2B customer master" columns={COLUMNS} rows={list.data?.items ?? []} rowKey={c => c.id}
         loading={list.loading && !list.data} empty={{ title: 'No B2B customers', detail: 'Add distributors, dealers and institutions you invoice.' }} />
     </Panel>
@@ -109,13 +109,13 @@ export function Customers(p: CustomersProps) {
       <div className={FORM}>
         <Field label="Territory code">{c => <Input {...c} required pattern={CODE} value={terr.code} onChange={e => setTerr({ ...terr, code: e.target.value })} />}</Field>
         <Field label="Territory name" className="sm:col-span-2">{c => <Input {...c} required maxLength={80} value={terr.name} onChange={e => setTerr({ ...terr, name: e.target.value })} />}</Field>
-        <div><Button type="submit" variant="secondary" disabled={busy || !entity}>Add territory</Button></div>
+        <div><Button type="submit" disabled={busy || !entity} icon={<Plus size={16} aria-hidden="true" />}>Add territory</Button></div>
       </div>
     </Panel></form>}
   </div>;
 }
 
-const TIER = (i: PriceItem) => `${i.sku} from ${i.min_qty}: ${i.list_price} ${i.currency}`;
+const TIER = (i: PriceItem) => `${i.sku} from ${i.min_qty}: ${formatMoney(i.list_price, i.currency) ?? '—'}`;
 const item = (i: PriceItem) => ({ variant_id: i.variant_id, min_qty: i.min_qty, list_price: i.list_price, max_disc_pct: i.max_disc_pct,
   valid_from: i.valid_from, valid_to: i.valid_to });
 
@@ -145,9 +145,8 @@ function PriceLists(p: CustomersProps & { entity: string; lists: PriceList[]; lo
       ? <ul className="flex flex-col gap-1">{l.items.map(i => <li key={`${i.variant_id}:${i.min_qty}:${i.valid_from}`}><Text size="xs">{TIER(i)}</Text></li>)}</ul>
       : 'No prices yet') },
     { key: 'customers', header: 'Customers', align: 'right', cell: l => l.customers },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: l => p.canWrite && <Button variant="secondary" disabled={p.busy}
-      aria-label={`Delete price list ${l.code}`} onClick={() => void p.run(() => send('DELETE',
-        `/b2b/price-lists/${l.id}?revision=${l.revision}`, p.workspace, p.csrf))}>Delete</Button> },
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: l => p.canWrite && <ConfirmDelete name={`price list ${l.code}`}
+      busy={p.busy} onConfirm={() => void p.run(() => send('DELETE', `/b2b/price-lists/${l.id}?revision=${l.revision}`, p.workspace, p.csrf))} /> },
   ];
   return <>
     <Panel title="Price lists" flush footer="Invoice entry fills an empty list price from the customer's price list: the highest quantity tier reached on the invoice date. A typed price always wins.">

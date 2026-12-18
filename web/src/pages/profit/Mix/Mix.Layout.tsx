@@ -90,10 +90,14 @@ export function Mix({ workspace, preview, onSessionExpired, onOpenCell, onOpenIn
 
   return <div className="flex flex-col gap-4">
     {mix.error && <ErrorState message={mix.error} retry={mix.retry} />}
-    <div className="flex flex-wrap gap-3">
-      <ToggleGroup label="FX presentation" value={fx} onChange={setFx} options={[['ledger', 'Ledger rates'], ['period_end', 'Period-end rate (compat)']]} />
-      <ToggleGroup label="Sales basis" value={basis} onChange={setBasis} options={[['compat', 'Compat sales'], ['cm', 'Net sales']]} />
-      <span className="lg:hidden"><ToggleGroup label="Section" value={pane} onChange={setPane} options={[['matrix', 'Matrix'], ['side', 'FX & eliminations']]} /></span>
+    {/* a visible name over each toggle group: "Ledger rates" or "Compat sales" alone does not say what it switches */}
+    <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+      <div className="flex flex-col gap-1"><Text weight="medium">FX presentation</Text>
+        <ToggleGroup label="FX presentation" value={fx} onChange={setFx} options={[['ledger', 'Ledger rates'], ['period_end', 'Period-end rate (compat)']]} /></div>
+      <div className="flex flex-col gap-1"><Text weight="medium">Sales basis</Text>
+        <ToggleGroup label="Sales basis" value={basis} onChange={setBasis} options={[['compat', 'Compat sales'], ['cm', 'Net sales']]} /></div>
+      <div className="flex flex-col gap-1 lg:hidden"><Text weight="medium">Section</Text>
+        <ToggleGroup label="Section" value={pane} onChange={setPane} options={[['matrix', 'Matrix'], ['side', 'FX & eliminations']]} /></div>
     </div>
     {d && <Text as="p" tone="muted">{d.from} to {d.to} · {periodLabel} · {d.currency} ·{' '}
       {d.fx === 'ledger' ? 'Ledger FX (line-wise rates)' : 'Period-end rate (presentation only)'}{' '}
@@ -149,10 +153,10 @@ export function Mix({ workspace, preview, onSessionExpired, onOpenCell, onOpenIn
 
         <Panel title="Unrealised profit in closing stock" description="Held in the buyer's closing stock">
           {d.unrealised.status === 'computed' ? <dl className="m-0 grid grid-cols-2 gap-2">
-            <dt><Text tone="muted">Intercompany sales</Text></dt><dd className="m-0"><MoneyText value={d.unrealised.ic_sales} /></dd>
-            <dt><Text tone="muted">Seller cost</Text></dt><dd className="m-0"><MoneyText value={d.unrealised.ic_cost} /></dd>
-            <dt><Text tone="muted">Unsold share</Text></dt><dd className="m-0">{percent(d.unrealised.unsold_share)}</dd>
-            <dt><Text tone="muted">Removed from consolidated gross profit</Text></dt><dd className="m-0"><MoneyText value={d.unrealised.amount} /></dd></dl>
+            <dt><Text tone="muted">Intercompany sales</Text></dt><dd className="m-0 text-right"><MoneyText value={d.unrealised.ic_sales} /></dd>
+            <dt><Text tone="muted">Seller cost</Text></dt><dd className="m-0 text-right"><MoneyText value={d.unrealised.ic_cost} /></dd>
+            <dt><Text tone="muted">Unsold share</Text></dt><dd className="m-0 text-right">{percent(d.unrealised.unsold_share)}</dd>
+            <dt><Text tone="muted">Removed from consolidated gross profit</Text></dt><dd className="m-0 text-right"><MoneyText value={d.unrealised.amount} /></dd></dl>
             : <p className="m-0 flex flex-wrap items-center gap-2"><Badge tone="warning" label="Not yet computed" /><Text>{d.unrealised.detail}</Text></p>}
         </Panel>
 

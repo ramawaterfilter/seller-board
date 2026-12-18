@@ -3,4 +3,6 @@ export interface ConfirmDeleteProps {
   name: string;
   onConfirm: () => void;
   busy?: boolean;
+  /** Visible first-step label (default "Delete"). */
+  label?: string;
 }

@@ -28,7 +28,7 @@ export function Inbound({ workspace, preview, onSessionExpired }: InboundProps) 
     detail="Sign in to a workspace to load inventory" /></Panel>;
   return <Panel title="Inbound shipments" flush>
     {list.error && <div className="px-4 pb-4 sm:px-5"><ErrorState message={list.error} retry={list.retry} /></div>}
-    <DataTable caption="Inbound shipments" columns={COLUMNS} rows={list.data?.items ?? []} rowKey={po => po.id}
-      loading={list.loading && !list.data} empty={{ title: 'Nothing inbound', detail: 'Shipped purchase orders appear here until closed' }} />
+    {(list.data || !list.error) && <DataTable caption="Inbound shipments" columns={COLUMNS} rows={list.data?.items ?? []} rowKey={po => po.id}
+      loading={list.loading && !list.data} empty={{ title: 'Nothing inbound', detail: 'Shipped purchase orders appear here until closed' }} />}
   </Panel>;
 }

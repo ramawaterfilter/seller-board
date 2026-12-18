@@ -5,12 +5,9 @@ import { useReportFilter } from '../../../hooks/useReportFilter';
 import { Button } from '../../atoms/Button';
 import { IconButton } from '../../atoms/IconButton';
 import { Select } from '../../atoms/Select';
+import { channelLabel } from '../../../utils/channel';
 import type { TopBarProps } from './TopBar.Types';
 
-const CHANNEL_LABELS: Record<string, string> = {
-  amazon: 'Amazon', shopify: 'Shopify', b2b: 'B2B', walmart: 'Walmart', ebay: 'eBay',
-  tiktok_shop: 'TikTok Shop', other: 'Other',
-};
 const FIELD = 'flex min-w-35 flex-1 items-center gap-2 text-xs text-muted sm:flex-none';
 
 export function TopBar({ directory, workspaceName, preview, theme, onSearch, onSwitchWorkspace, onMyAccess,
@@ -21,14 +18,14 @@ export function TopBar({ directory, workspaceName, preview, theme, onSearch, onS
   return <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface px-4 py-2 lg:px-7">
     <div className="flex w-full flex-wrap items-center gap-4 sm:w-auto">
       <label className={FIELD}><span>Entity</span>
-        <Select value={filter.entity} onChange={e => setFilter({ entity: e.target.value, store: '' })}>
+        <Select className="min-w-0" value={filter.entity} onChange={e => setFilter({ entity: e.target.value, store: '' })}>
           <option value="consolidated">Consolidated</option>
           {directory.entities.map(e => <option key={e.id} value={e.id}>{e.name}{e.country ? ` · ${e.country}` : ''}</option>)}
         </Select></label>
       <label className={FIELD}><span className="whitespace-nowrap">Reporting data</span>
-        <Select value={filter.channel} onChange={e => setFilter({ channel: e.target.value, store: '' })}>
+        <Select className="min-w-0" value={filter.channel} onChange={e => setFilter({ channel: e.target.value, store: '' })}>
           <option value="">All</option>
-          {channels.map(c => <option key={c} value={c}>{CHANNEL_LABELS[c] ?? c}</option>)}
+          {channels.map(c => <option key={c} value={c}>{channelLabel(c)}</option>)}
         </Select></label>
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-1">
@@ -40,7 +37,8 @@ export function TopBar({ directory, workspaceName, preview, theme, onSearch, onS
         <span aria-hidden="true" className="size-2 rounded-pill bg-success" />
         {preview ? 'Preview' : directory.demo ? 'Demo · read only' : 'Local data'}</span>
       {!preview && <Button variant="ghost" onClick={onSwitchWorkspace}
-        icon={<Building2 size={16} aria-hidden="true" />}><span className="max-w-28 truncate sm:max-w-40">{workspaceName}</span></Button>}
+        icon={<Building2 size={16} aria-hidden="true" />}>{/* phones: icon only (name stays for screen readers) so the icon row fits 375 px */}
+        <span className="sr-only sm:not-sr-only sm:max-w-40 sm:truncate">{workspaceName}</span></Button>}
       {theme}
       <IconButton label="My access" icon={<UserRound size={18} />} onClick={onMyAccess} />
       <IconButton label={preview ? 'Exit preview' : 'Sign out'} icon={<LogOut size={18} />} onClick={onLogout}

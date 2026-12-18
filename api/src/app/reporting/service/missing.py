@@ -11,16 +11,23 @@ from app.reporting.service.quality import is_estimated_shipping, lacks_cogs
 LIMIT = 500  # rows returned per list; `total` is the full count
 
 
-def cogs_rows(cells, excluded: set, labels: dict) -> tuple[int, list[dict]]:
-    """One row per variant sold without COGS: units and first / last sale day."""
+def cogs_rows(cells, excluded: dict, labels: dict) -> tuple[int, list[dict], list[dict]]:
+    """One row per variant sold without COGS: units and first / last sale day. Hidden / merged
+    variants (left out of the bar's count, owner decision 2026-12-17) and order lines without a
+    product match come back separately as `others` (note: hidden | merged | unmapped), so every
+    COGS_MISSING flag on a figure is explained."""
     found: dict = {}
     for c in cells:
-        if not lacks_cogs(c) or c.variant in excluded:
+        unmapped = c.variant is None and (
+            "COGS_MISSING" in c.c.flags or (c.c.cogs is None and c.c.units)
+        )
+        if not (lacks_cogs(c) or unmapped):
             continue
+        key = c.variant or ("unmapped", c.store["id"])
         row = found.setdefault(
-            c.variant,
+            key,
             {
-                "variant_id": str(c.variant),
+                "variant_id": str(c.variant) if c.variant else f"unmapped-{c.store['id']}",
                 "sku": labels.get(c.variant, {}).get("sku"),
                 "title": labels.get(c.variant, {}).get("title"),
                 "store": c.store["name"],
@@ -28,13 +35,18 @@ def cogs_rows(cells, excluded: set, labels: dict) -> tuple[int, list[dict]]:
                 "units": 0,
                 "first_day": c.day,
                 "last_day": c.day,
+                "note": "unmapped" if unmapped else excluded.get(c.variant),
             },
         )
         row["units"] += c.c.units
         row["first_day"] = min(row["first_day"], c.day)
         row["last_day"] = max(row["last_day"], c.day)
-    rows = sorted(found.values(), key=lambda r: (-r["units"], r["sku"] or ""))
-    return len(rows), rows[:LIMIT]
+    ordered = sorted(found.values(), key=lambda r: (-r["units"], r["sku"] or ""))
+    rows = [r for r in ordered if not r["note"]]
+    others = [r for r in ordered if r["note"]]
+    for r in rows:
+        del r["note"]
+    return len(rows), rows[:LIMIT], others[:LIMIT]
 
 
 def order_rows(cells, kind: str) -> tuple[int, list[dict]]:
@@ -70,9 +82,10 @@ def missing_items(conn, workspace, stores: list[dict], currency, start, end, kin
         return {"total": 0, "items": []}
     book = report.build_book(conn, workspace, stores, start, end, currency, "order")
     if kind == "cogs":
-        excluded = hidden_variant_ids(conn, workspace) | merged_variant_ids(conn, workspace)
-        total, rows = cogs_rows(book.cells, excluded, book.labels)
-        return {"total": total, "items": rows}
+        excluded = dict.fromkeys(merged_variant_ids(conn, workspace), "merged")
+        excluded |= dict.fromkeys(hidden_variant_ids(conn, workspace), "hidden")
+        total, rows, others = cogs_rows(book.cells, excluded, book.labels)
+        return {"total": total, "items": rows, "others": others}
     total, rows = order_rows(book.cells, kind)
     heads = report.order_headers(conn, workspace, [r["order_id"] for r in rows])
     for r in rows:

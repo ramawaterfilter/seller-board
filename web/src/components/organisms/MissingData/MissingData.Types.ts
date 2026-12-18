@@ -8,6 +8,8 @@ export type MissingTab = 'cogs' | 'courier' | 'payment_fees' | 'other';
 export interface CogsItem {
   variant_id: string; sku: string | null; title: string | null; store: string; currency: string;
   units: number; first_day: string; last_day: string;
+  /** Only on `others`: why the row is outside the data-quality count. */
+  note?: 'hidden' | 'merged' | 'unmapped';
 }
 export interface OrderItem {
   order_id: string; order_ref: string | null; store: string; day: string;
@@ -18,6 +20,8 @@ export interface StoreRef { id: string; name: string }
 /** GET /api/v1/data-quality/items (first 500 rows; `total` is the full count). */
 export interface MissingItems<T> {
   kind: string; from: string; to: string; currency: string; total: number; items: T[]; stores: StoreRef[];
+  /** COGS only: hidden / merged products and lines without a product match (not in the count). */
+  others?: CogsItem[];
 }
 
 export interface MissingDataProps {

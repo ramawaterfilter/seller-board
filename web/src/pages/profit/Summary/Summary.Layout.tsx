@@ -52,7 +52,7 @@ function TileGroup({ title, detail, pnl, source, onOpen }: {
   const m: Metrics = pnl.metrics;
   const id = useId();
   return <MetricTile title={title} meta={detail} collapsible
-    actions={onOpen && <Button variant="secondary" onClick={onOpen}>Open {title} dashboard</Button>}>
+    actions={onOpen && <Button variant="secondary" aria-label={`Open ${title} dashboard`} onClick={onOpen}>Open dashboard</Button>}>
     {TILES.map(t => {
       const value = m[t.key];
       const src = source && typeof value !== 'number' ? source.metrics[t.key as MoneyKey] : undefined;
@@ -165,7 +165,7 @@ export function SummaryDashboard({ workspace, preview, onSessionExpired, onOpenS
         {data.accounts.map(a => <Checkbox key={a.store.id} label={a.store.name} checked={!hidden.has(a.store.id)}
           onChange={() => toggle(a.store.id)} />)}</div>
       <span className="inline-flex flex-wrap items-center gap-2">
-        <Badge tone={stale.length > 0 ? 'warning' : 'success'} label={stale.length > 0 ? 'STALE' : 'Synced within 24 h'} />
+        <Badge tone={stale.length > 0 ? 'warning' : 'success'} label={stale.length > 0 ? 'Stale data' : 'Synced within 24 h'} />
         {stale.length > 0 && <Text size="xs">Last sync over 24 h ago: {stale.map(a => a.store.name).join(', ')}</Text>}
         <Flags flags={total.metrics.flags} />
       </span>

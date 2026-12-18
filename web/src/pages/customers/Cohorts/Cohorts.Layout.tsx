@@ -55,8 +55,8 @@ export function Cohorts({ workspace, preview, onSessionExpired }: CohortsProps) 
       <Field label="Cohort metric">{c => <Select {...c} value={metric} onChange={e => setMetric(e.target.value)}>
         <option value="retention">Retention</option><option value="sales">Cumulative sales per buyer</option>
         <option value="contribution">Cumulative contribution before ads</option></Select>}</Field>
-      {(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.cohorts.length}
-        icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}
+      <div className="flex gap-2">{(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.cohorts.length}
+        icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}</div>
     </>}
     footer="Month cells stay immature until the calendar month has ended. CAC = all advertising in the cohort month ÷ new buyers (no attribution). Payback counts the acquisition month as month 1, on contribution before ads.">
     {body.error && <div className="px-4 pb-4 sm:px-5"><ErrorState message={body.error} retry={body.retry} /></div>}

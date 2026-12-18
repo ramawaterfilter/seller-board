@@ -57,12 +57,14 @@ export function OrderItems({ workspace, preview, onSessionExpired }: OrderItemsP
     actions={<>
       <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={e => { e.preventDefault(); setQ(text.trim()); }}>
         <Field label="Order or SKU">{control =>
-          <Input {...control} value={text} onChange={e => setText(e.target.value)} placeholder="SYNTH-IN-… or SKU" />}</Field>
+          <Input {...control} value={text} onChange={e => setText(e.target.value)} placeholder="Order reference or SKU" />}</Field>
         <Button type="submit" variant="secondary" icon={<Search size={16} aria-hidden="true" />}>Search</Button></form>
       <Field label="Sort by">{control => <Select {...control} value={sort} onChange={e => setSort(e.target.value as OrderSort)}>
         <option value="date">Newest first</option><option value="sales">Sales</option><option value="net_profit">Net profit</option></Select>}</Field>
-      <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!data?.items.length}>CSV</Button>
-      <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!data?.items.length}>XLSX</Button>
+      <div role="group" aria-label="Export" className="flex gap-2">
+        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('csv')} disabled={!data?.items.length}>CSV</Button>
+        <Button variant="secondary" icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs('xlsx')} disabled={!data?.items.length}>XLSX</Button>
+      </div>
     </>}
     footer={data && <div className="flex flex-wrap items-center justify-between gap-2">
       <span>{data.total} orders · page {Math.floor(offset / PAGE) + 1} of {Math.max(1, Math.ceil(data.total / PAGE))}

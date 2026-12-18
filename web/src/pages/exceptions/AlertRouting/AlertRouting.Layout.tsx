@@ -22,16 +22,16 @@ export function AlertRouting({ workspace, preview, onSessionExpired, csrf, readO
     send('PATCH', `/alert-rules/${r.rule_type}`, workspace, csrf, { revision: r.revision, ...body }));
   const columns: DataColumn<Rule>[] = [
     { key: 'rule', header: 'Rule', rowHeader: true, cell: r => <>{r.label}
-      <Text block tone="muted" size="xs">{r.rule_type} · {CATEGORY_LABELS[r.category]}</Text>
+      <Text block tone="muted" size="xs">{CATEGORY_LABELS[r.category] ?? r.category}</Text>
       {Object.keys(r.params).length > 0 && <Text block size="xs">
-        {Object.entries(r.params).map(([k, v]) => `${k.replace('_', ' ')} ${v}`).join(' · ')}</Text>}</> },
+        {Object.entries(r.params).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ')}</Text>}</> },
     { key: 'on', header: 'On', cell: r => <Checkbox label={<span className="sr-only">Enable {r.label}</span>} checked={r.enabled}
       disabled={readOnly || busy} onChange={e => patch(r, { enabled: e.target.checked })} /> },
     { key: 'priority', header: 'Priority', cell: r => <Select aria-label={`Priority for ${r.label}`} value={r.priority}
       disabled={readOnly || busy} onChange={e => patch(r, { priority: e.target.value })}>
       <option value="major">Major</option><option value="minor">Minor</option></Select> },
-    { key: 'dedup', header: 'Dedup window', cell: r => <>{r.dedup_ttl_hours} h
-      <Text block tone="muted" size="xs">escalate after {r.escalate_after_hours} h</Text></> },
+    { key: 'dedup', header: 'Repeat window', align: 'right', cell: r => <>{r.dedup_ttl_hours} h
+      <Text block tone="muted" size="xs">Escalates after {r.escalate_after_hours} h</Text></> },
     { key: 'email', header: 'E-mail', cell: r => <Checkbox label={<span className="sr-only">E-mail for {r.label}</span>}
       checked={r.channels.includes('email')} disabled={readOnly || busy}
       onChange={e => patch(r, { channels: e.target.checked ? ['in_app', 'email'] : ['in_app'] })} /> },

@@ -6,7 +6,7 @@ import { useApiGet } from '../../../hooks/useApiGet';
 import { useRunner } from '../../../hooks/useRunner';
 import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import { Badge, Button, Input, MoneyText, Select, Textarea } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import type { AdAccount, AdSpendProps, ImportProblem, ImportResult, MonthResult, SpendMonth, StoreRow } from './AdSpend.Types';
@@ -43,7 +43,6 @@ export function AdSpend(p: AdSpendProps) {
   const [file, setFile] = useState({ name: 'ad-spend.csv', content: '' });
   const [result, setResult] = useState<ImportResult | null>(null);
   const [validated, setValidated] = useState('');
-  const [confirming, setConfirming] = useState('');
   const currency = useFormCurrency(account.currency, account.store_id);
   if (p.preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to enter ad spend." />;
 
@@ -70,7 +69,7 @@ export function AdSpend(p: AdSpendProps) {
     { key: 'platform', header: 'Platform', cell: a => PLATFORM_LABELS[a.platform] ?? a.platform },
     { key: 'store', header: 'Store', cell: a => a.store_name },
     { key: 'currency', header: 'Currency', cell: a => a.currency },
-    { key: 'status', header: 'Status', cell: a => <Badge tone={a.status === 'active' ? 'success' : 'warning'} label={a.status} /> },
+    { key: 'status', header: 'Status', cell: a => <Badge tone={a.status === 'active' ? 'success' : 'warning'} label={a.status === 'active' ? 'Active' : 'Paused'} /> },
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: a => !p.readOnly && <Button variant="secondary" disabled={busy}
       aria-label={`${a.status === 'active' ? 'Pause' : 'Resume'} ${a.name}`}
       onClick={() => void run(() => send('PATCH', `/ad-spend/accounts/${a.id}`, p.workspace, p.csrf,
@@ -85,18 +84,16 @@ export function AdSpend(p: AdSpendProps) {
       <MoneyText value={m.total} />{m.estimate && <Badge tone="info" label="est." />}</span> },
     { key: 'days', header: 'Days', align: 'right', cell: m => m.days },
     { key: 'source', header: 'Source', cell: m => (m.estimate ? (m.api_days ? 'Manual + API' : 'Manual (estimate)') : 'API') },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: m => !p.readOnly && m.estimate && (confirming === monthKey(m)
-      ? <Button variant="danger" disabled={busy} onClick={() => void run(() =>
-          send('DELETE', `/ad-spend/accounts/${m.account_id}/months/${m.month}`, p.workspace, p.csrf)).then(() => setConfirming(''))}>
-          Confirm delete</Button>
-      : <Button variant="secondary" onClick={() => setConfirming(monthKey(m))}>
-          Delete<span className="sr-only"> {m.account_name} {m.month}</span></Button>) },
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: m => !p.readOnly && m.estimate && <ConfirmDelete
+      name={`${m.account_name} ${m.month}`} busy={busy}
+      onConfirm={() => void run(() => send('DELETE', `/ad-spend/accounts/${m.account_id}/months/${m.month}`, p.workspace, p.csrf))} /> },
   ];
 
   return <div className="flex flex-col gap-4">
     <Notice tone="warning">If your ad spend is also entered as an indirect expense, delete that expense, or it counts twice.</Notice>
-    {p.readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot edit costs</Notice>}
-    {(error || accounts.error || months.error) && <ErrorState message={error || accounts.error || months.error!} />}
+    {p.readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot edit costs.</Notice>}
+    {(error || accounts.error || months.error || stores.error) && <ErrorState message={error || accounts.error || months.error || stores.error!}
+      retry={error ? undefined : () => { accounts.retry(); months.retry(); stores.retry(); }} />}
 
     <Panel title="Ad accounts" flush footer="Spend only: no ad platform is contacted. Each account feeds one store.">
       <DataTable caption="Manual ad accounts" columns={accountColumns} rows={accounts.data?.items ?? []} rowKey={a => a.id}
@@ -112,7 +109,7 @@ export function AdSpend(p: AdSpendProps) {
           {(stores.data?.stores ?? []).filter(s => s.active).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}</Field>
         <Field label="Account currency">{c => <Select {...c} required value={currency.value} onChange={e => setAccount({ ...account, currency: e.target.value })}>
           {currency.options.map(cur => <option key={cur} value={cur}>{cur || 'Choose currency'}</option>)}</Select>}</Field>
-        <div><Button type="submit" variant="secondary" loading={busy} icon={<Plus size={16} aria-hidden="true" />}>Add account</Button></div>
+        <div><Button type="submit" loading={busy} icon={<Plus size={16} aria-hidden="true" />}>Add account</Button></div>
       </form>}
     </Panel>
 
@@ -126,7 +123,7 @@ export function AdSpend(p: AdSpendProps) {
             onChange={e => setEntry({ ...entry, month: e.target.value })} />}</Field>
           <Field label="Total spend">{c => <Input {...c} required inputMode="decimal" pattern={AMOUNT_PATTERN} value={entry.amount}
             onChange={e => setEntry({ ...entry, amount: e.target.value.trim() })} />}</Field>
-          <div><Button type="submit" loading={busy}>Save</Button></div>
+          <div><Button type="submit" loading={busy}>Save month</Button></div>
         </div>
         {saved && <Notice tone="success" className="mt-4">
           <span className="inline-flex flex-wrap items-center gap-2">{saved.month}: <MoneyText value={saved.total} /><Badge tone="info" label="est." />

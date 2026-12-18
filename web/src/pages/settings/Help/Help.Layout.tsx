@@ -75,8 +75,9 @@ export function Help(p: HelpProps) {
     <div className="flex flex-wrap items-end gap-3">
       {window.history.length > 1 && <Button variant="secondary" icon={<ArrowLeft size={16} aria-hidden="true" />}
         onClick={() => window.history.back()}>Back</Button>}
-      <Input type="search" aria-label="Search help" placeholder="Search terms and calculations" value={query}
-        onChange={e => setQuery(e.target.value)} className="max-w-sm grow" />
+      {/* Labelled like Category beside it, so both controls share one baseline. */}
+      <Field label="Search help" className="max-w-sm grow">{f => <Input {...f} type="search"
+        placeholder="Search terms and calculations" value={query} onChange={e => setQuery(e.target.value)} />}</Field>
       <Field label="Category" className="w-40">{f => <Select {...f} value={category} onChange={e => setCategory(e.target.value)}>
         <option value="all">All</option><option value="terms">Terms</option><option value="calcs">Calculations</option></Select>}</Field>
     </div>

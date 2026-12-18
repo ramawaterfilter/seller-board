@@ -58,17 +58,13 @@ export function LandedCost(p: LandedCostProps) {
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || list.error) && <ErrorState message={error || list.error!} />}
-    <Panel title="Landed cost per batch" flush>
-      <DataTable caption="Cost batches with landed-cost elements" columns={columns} rows={items} rowKey={b => b.id}
-        loading={list.loading && !list.data} empty={{ title: 'No cost batches', detail: 'Add a batch under COGS batches first.' }} />
-    </Panel>
+    {(error || list.error) && <ErrorState message={error || list.error!} retry={list.error ? list.retry : undefined} />}
     {editing && <Panel title={`Elements for ${editing.sku} · ${editing.receipt_date}`}
       footer={<>Unit cost = (purchase + freight + duty + insurance + inbound + other) ÷ units. A negative amount is a supplier credit.
         Duty booked as an expense is left out here so it is never counted twice. Until every amount is final the cost shows as an estimate.</>}>
       <form aria-label={`Landed-cost elements for ${editing.sku}`} onSubmit={e => save(editing, e)} className="flex flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Units received">{c => <Input {...c} required inputMode="decimal" pattern={UNITS}
+          <Field label="Units received">{c => <Input {...c} autoFocus required inputMode="decimal" pattern={UNITS}
             value={draft.units} onChange={e => setDraft({ ...draft, units: e.target.value.trim() })} />}</Field>
           {ELEMENTS.map(([k, l]) => <Field key={k} label={`${l} (${editing.currency})`}>{c => <Input {...c} inputMode="decimal" pattern={SIGNED}
             value={draft.rows[k] ?? ''} onChange={e => setDraft({ ...draft, rows: { ...draft.rows, [k]: e.target.value.trim() } })} />}</Field>)}
@@ -84,5 +80,9 @@ export function LandedCost(p: LandedCostProps) {
         </div>
       </form>
     </Panel>}
+    <Panel title="Landed cost per batch" flush>
+      <DataTable caption="Cost batches with landed-cost elements" columns={columns} rows={items} rowKey={b => b.id}
+        loading={list.loading && !list.data} empty={{ title: 'No cost batches', detail: 'Add a batch under COGS batches first.' }} />
+    </Panel>
   </div>;
 }

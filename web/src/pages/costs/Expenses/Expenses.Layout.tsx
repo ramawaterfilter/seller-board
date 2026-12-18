@@ -7,8 +7,8 @@ import { send } from '../../../services/http';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { useFormCurrency } from '../../../hooks/useWorkspaceDirectory';
 import { percent } from '../../../utils/format';
-import { Badge, Button, Checkbox, Input, MoneyText, Select } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { Badge, Button, Checkbox, Input, MoneyText, Select, Text } from '../../../components/atoms';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import type { Draft, Expense, ExpensesProps, StoreRow } from './Expenses.Types';
@@ -53,7 +53,6 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
   const stores = useApiGet<{ stores: StoreRow[] }>(preview || !workspace ? null : '/stores', workspace, onSessionExpired);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [editing, setEditing] = useState<Expense | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const storeName = (id: string | null) => (id ? stores.data?.stores.find(s => s.id === id)?.name ?? 'One store' : ALL_STORES);
@@ -64,7 +63,7 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
   // ponytail: not useRunner, which neither reloads on 409 nor resets the form.
   async function run(action: () => Promise<unknown>) {
     setBusy(true); setError('');
-    try { await action(); list.retry(); setDraft(EMPTY); setEditing(null); setConfirming(null); }
+    try { await action(); list.retry(); setDraft(EMPTY); setEditing(null); }
     catch (err) {
       if (err instanceof ApiError && err.status === 401) onSessionExpired();
       else setError(err instanceof Error ? err.message : 'The expense could not be saved.');
@@ -86,7 +85,7 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
 
   const columns: DataColumn<Expense>[] = [
     { key: 'name', header: 'Name', rowHeader: true, cell: e => <span className="flex flex-col items-start gap-1">
-      <span>{e.name}</span>{e.category && <span>{e.category}</span>}
+      <span>{e.name}</span>{e.category && <Text tone="muted" size="xs">{e.category}</Text>}
       {e.show_under_advertising && <Badge tone="info" label="Shown under advertising" />}</span> },
     { key: 'store', header: 'Applies to', cell: e => storeName(e.store_id) },
     { key: 'amount', header: kind === 'indirect' ? 'Amount' : 'Rate / amount', align: 'right',
@@ -98,15 +97,13 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: e => !readOnly && <span className="flex flex-wrap gap-2">
       <Button variant="secondary" onClick={() => { setEditing(e); setDraft(fromExpense(e)); }}>
         Edit<span className="sr-only"> {e.name}</span></Button>
-      {confirming === e.id
-        ? <Button variant="danger" disabled={busy}
-            onClick={() => void run(() => send('DELETE', `/expenses/${e.id}?revision=${e.revision}`, workspace, csrf))}>Confirm delete</Button>
-        : <Button variant="secondary" onClick={() => setConfirming(e.id)}>Delete<span className="sr-only"> {e.name}</span></Button>}
+      <ConfirmDelete name={e.name} busy={busy}
+        onConfirm={() => void run(() => send('DELETE', `/expenses/${e.id}?revision=${e.revision}`, workspace, csrf))} />
     </span> },
   ];
 
   return <div className="flex flex-col gap-4">
-    {readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot edit costs</Notice>}
+    {readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot edit costs.</Notice>}
     {(error || list.error) && <ErrorState message={error || list.error!} retry={list.error ? list.retry : undefined} />}
     {!readOnly && <form onSubmit={submit} aria-label={formTitle}>
       <Panel title={formTitle} footer={kind === 'indirect'
@@ -140,7 +137,8 @@ export function Expenses({ kind, workspace, csrf, preview, readOnly, onSessionEx
           {kind === 'variable' && <Checkbox label="Show under advertising" checked={draft.show_under_advertising}
             onChange={e => set({ show_under_advertising: e.target.checked })} />}
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" loading={busy} icon={<Plus size={16} aria-hidden="true" />}>{editing ? 'Save changes' : 'Add'}</Button>
+            <Button type="submit" loading={busy} icon={editing ? undefined : <Plus size={16} aria-hidden="true" />}>
+              {editing ? 'Save changes' : kind === 'indirect' ? 'Add expense' : 'Add rule'}</Button>
             {editing && <Button variant="secondary" onClick={() => { setEditing(null); setDraft(EMPTY); }}>Cancel</Button>}
           </div>
         </div>

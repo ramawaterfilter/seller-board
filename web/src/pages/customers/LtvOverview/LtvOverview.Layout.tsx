@@ -71,8 +71,8 @@ export function LtvOverview({ workspace, preview, onSessionExpired }: LtvOvervie
         <Field label="Product window comparison">{c => <Select {...c} value={products}
           onChange={e => setProducts(e.target.value as 'short' | 'long')}>
           <option value="short">3 / 6 / 12 / 24 months</option><option value="long">12 / 24 / 36 / 48 months</option></Select>}</Field>
-        {(['csv', 'xlsx'] as const).map(x => <Button key={x} variant="secondary" disabled={!data?.buyers.length}
-          icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(x)}>{x.toUpperCase()}</Button>)}
+        <div className="flex gap-2">{(['csv', 'xlsx'] as const).map(x => <Button key={x} variant="secondary" disabled={!data?.buyers.length}
+          icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(x)}>{x.toUpperCase()}</Button>)}</div>
       </>} />
     {body.error && <ErrorState message={body.error} retry={body.retry} />}
     {body.loading && !data && <div role="status"><Text tone="muted">Loading customers…</Text></div>}

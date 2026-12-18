@@ -23,6 +23,13 @@ const COGS: DataColumn<CogsItem>[] = [
   { key: 'units', header: 'Units', align: 'right', cell: r => r.units },
   { key: 'first', header: 'First sale', cell: r => r.first_day },
 ];
+const NOTES = { hidden: 'Hidden product', merged: 'Merged duplicate (closed months)', unmapped: 'No product match' } as const;
+const OTHERS: DataColumn<CogsItem>[] = [
+  { key: 'title', header: 'Product', rowHeader: true, cell: r => <>{r.title ?? 'Order lines without a product'}<Text block tone="muted" size="xs" breakAll>{r.sku ?? ''}</Text></> },
+  { key: 'note', header: 'Why it is not counted', cell: r => (r.note ? NOTES[r.note] : '—') },
+  { key: 'units', header: 'Units', align: 'right', cell: r => r.units },
+  { key: 'first', header: 'First sale', cell: r => r.first_day },
+];
 const order = (r: OrderItem) => r.order_ref ?? '—';
 const COURIER: DataColumn<OrderItem>[] = [
   { key: 'order', header: 'Order', rowHeader: true, cell: order },
@@ -60,7 +67,7 @@ export function MissingData(p: MissingDataProps) {
   const loading = list.loading && !data;
 
   function costCsv() {
-    const rows = (data?.items ?? []).filter(r => r.sku);
+    const rows = [...(data?.items ?? []), ...(data?.others ?? [])].filter(r => r.sku);
     download('csv', 'missing-cogs', 'Missing COGS',
       [COST_COLUMNS, ...rows.map(r => [r.sku, r.first_day, '', r.currency, r.title ?? ''])]);
   }
@@ -73,11 +80,16 @@ export function MissingData(p: MissingDataProps) {
         {tab === 'cogs' && <>
           <Text tone="muted">Products sold in this period without a cost. Download them as a cost CSV, fill in
             unit_cost (receipt_date is the first sale day), then upload it below.</Text>
-          <div><Button variant="secondary" disabled={!data?.items.length} onClick={costCsv}
+          <div><Button variant="secondary" disabled={!data?.items.length && !data?.others?.length} onClick={costCsv}
             icon={<Download size={16} aria-hidden="true" />}>Download as cost CSV</Button></div>
           <DataTable caption="Products without COGS" columns={COGS} rows={data?.items ?? []} rowKey={r => r.variant_id}
             loading={loading} empty={{ title: 'Nothing missing', detail: 'Every product sold in this period has a cost.' }} />
           {shown(data)}
+          {!!data?.others?.length && <>
+            <Text tone="muted">Also sold without a cost, but left out of the data-quality count. Their sales still count in
+              totals with COGS missing: add a cost, or merge a duplicate into the real product on Products &amp; COGS.</Text>
+            <DataTable caption="Other products without COGS" columns={OTHERS} rows={data.others} rowKey={r => r.variant_id} />
+          </>}
           {p.renderCogsUpload && <Suspense fallback={null}>{p.renderCogsUpload(done)}</Suspense>}
         </>}
         {tab === 'courier' && <>

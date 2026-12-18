@@ -82,7 +82,7 @@ export function Products({ workspace, csrf, preview, readOnly, onSessionExpired,
         {p.hidden && <Badge tone="neutral" label="Hidden" />}
         {p.merged_into && <Badge tone="neutral" label={`Merged into ${p.merged_into.sku}`} />}</span>;
     } },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: p => <span className="flex flex-wrap gap-1">
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: p => <span className="flex flex-wrap gap-2">
       <Button variant="secondary" onClick={() => onOpenBatches(p.variant_id)}>
         Cost batches<span className="sr-only"> for {p.title}</span></Button>
       {!readOnly && p.merged_into && <Button variant="ghost" disabled={busy} icon={<Undo2 size={16} aria-hidden="true" />}
@@ -104,17 +104,17 @@ export function Products({ workspace, csrf, preview, readOnly, onSessionExpired,
         onChange={e => setShowHidden(e.target.checked)} />
       <Checkbox label={`Show merged products${mergedCount ? ` (${mergedCount})` : ''}`} checked={showMerged}
         onChange={e => setShowMerged(e.target.checked)} />
-      {!readOnly && chosen.length > 0 && <>
+      {!readOnly && chosen.length > 0 && <span className="flex flex-wrap gap-2">
         <Button variant="secondary" loading={busy} icon={<EyeOff size={16} aria-hidden="true" />} onClick={() => setHidden(true)}>
           Hide selected ({chosen.length})</Button>
         {chosen.some(c => c.hidden) && <Button variant="ghost" disabled={busy} icon={<Eye size={16} aria-hidden="true" />}
-          onClick={() => setHidden(false)}>Show selected</Button>}</>}
+          onClick={() => setHidden(false)}>Show selected</Button>}</span>}
     </>}
     footer={<div className="flex flex-wrap justify-between gap-2">
-      <span>{rows.length} products{hiddenCount && !showHidden ? ` · ${hiddenCount} hidden` : ''} · Hidden products stay in every
-        total; to take test orders out of totals use Order rules · COGS method: cost per period, effective from each batch start date
-        · Sales of a merged product count under its target and use the target's cost; closed months are not changed.</span>
-      <span>As of {products.data?.as_of ?? '—'}</span></div>}>
+      <span>{rows.length} products{hiddenCount && !showHidden ? ` · ${hiddenCount} hidden` : ''}</span>
+      <span>As of {products.data?.as_of ?? '—'}</span>
+      <span className="basis-full">Hidden products still count in every total; use Order rules to leave test orders out.
+        Sales of a merged product count under its target and use the target's cost; closed months are not changed.</span></div>}>
     {(products.error || error) && <div className="px-4 pb-4"><ErrorState message={products.error || error} retry={products.retry} /></div>}
     <DataTable caption="Products and COGS coverage" columns={columns} rows={rows} rowKey={p => p.variant_id}
       loading={products.loading && !products.data}

@@ -44,14 +44,14 @@ describe('REQ-106 B2B customers (SCR-122)', () => {
   it('shows a read-only notice and no forms without the maker role', async () => {
     render(<Customers {...props} canWrite={false} />);
     await screen.findByRole('rowheader', { name: /Distributor 0001/ });
-    expect(screen.getByText(/Read only here/)).toBeDefined();
+    expect(screen.getByText(/Read only: changes on this screen need the B2B maker role/)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Add customer' })).toBeNull();
   });
 
   it('REQ-106 lists price lists, creates one and adds a tier with the revision (F-M01)', async () => {
     const { container } = render(<Customers {...props} />);
     await screen.findByRole('rowheader', { name: /Distributor A/ });
-    expect(screen.getByText('SKU-GF-17L from 1.0000: 1000.0000 INR')).toBeDefined();
+    expect(screen.getByText('SKU-GF-17L from 1.0000: ₹1,000.00')).toBeDefined();
     const pick = (name: string, value: string) => fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
     const type = (name: string, value: string) => fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } });
     type('List code', 'pl-inst');

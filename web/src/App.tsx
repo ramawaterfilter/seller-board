@@ -415,7 +415,7 @@ export function App() {
             workspace={workspace} csrf={common.csrf} preview={false} readOnly={false} onSessionExpired={expireSession}
             stores={stores} onImported={done} />,
         })} />}
-      footnote={meta ? [...meta.features].slice(0, 6).join(' / ') : 'Missing data is never shown as zero'}
+      footnote="Missing data is never shown as zero"
       overlays={<CommandPalette open={searching} onOpen={openSearch} onClose={() => setSearching(false)}
         onPick={id => { setSearching(false); go(id); }} />}>
       {error && <ErrorState message={error} />}

@@ -154,11 +154,8 @@ export function Users({ workspace, csrf, grants, preview, onSessionExpired }: Us
   ];
 
   return <div className="flex flex-col gap-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 className="m-0"><Text size="lg" weight="medium">Users and roles</Text></h2>
-        <Text as="p" tone="muted">Function, product and market access for everyone in this workspace.</Text>
-      </div>
+    {/* The shell already shows the page title and description; only the page action sits here. */}
+    <div className="flex justify-end">
       <Button disabled={disabled} icon={<UserPlus size={16} aria-hidden="true" />}
         onClick={() => { setInviting(!inviting); setSelected([]); }}>Invite person</Button>
     </div>

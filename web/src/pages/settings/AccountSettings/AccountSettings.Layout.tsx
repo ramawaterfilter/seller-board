@@ -9,6 +9,7 @@ import { EmptyState, ErrorState } from '../../../components/templates';
 import {
   ACCOUNT_TABS, CalcTab, HistoryTab, PrivacyTab, RetentionTab, TaxTab, type AccountTab, type Write,
 } from './Parts/AccountTabs';
+import { channelLabel } from '../../../utils/channel';
 import { PeriodsTab } from './Parts/PeriodsTab';
 import type {
   AccountSettingsProps, DirectoryEntry, DirectoryStore, EntryKind, WorkspaceSettings,
@@ -258,7 +259,7 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
 
   const storeColumns: DataColumn<DirectoryStore>[] = [
     { key: 'name', header: 'Store', rowHeader: true, cell: store => <Text weight="medium">{store.name}</Text> },
-    { key: 'channel', header: 'Channel', cell: store => store.channel },
+    { key: 'channel', header: 'Channel', cell: store => channelLabel(store.channel) },
     { key: 'market', header: 'Market', cell: store => store.market },
     { key: 'entity', header: 'Legal entity', cell: store => lookup(entities, store.legal_entity_id) },
     { key: 'brand', header: 'Brand', cell: store => lookup(brands, store.brand_id) },
@@ -271,11 +272,6 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
   ];
 
   return <div className="flex flex-col gap-4">
-    <div className="flex flex-col gap-1">
-      <h2 className="m-0"><Text size="lg" weight="medium">Entities, currency and stores</Text></h2>
-      <Text as="p" tone="muted">Workspace defaults, the legal entity and brand directories, and the store directory
-        every channel row reports against.</Text>
-    </div>
     {error && <ErrorState message={error} retry={() => { setError(''); void reload(); }} />}
     {notice && <Notice tone="success">{notice}</Notice>}
     <datalist id="tz-options">{timezones.map(zone => <option key={zone} value={zone} />)}</datalist>
@@ -295,6 +291,35 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
             disabled={settings.demo_mode || !canManage || !!busy} />}
           {tab === 'history' && <HistoryTab workspace={workspace} tz={settings.timezone} fail={failure} />}
           {tab === 'entity' && <>
+            <Panel key={settings.revision} title="Workspace defaults" onSubmit={saveSettings}
+              footer={<>Workspace defaults apply to Today, MTD and period boundaries until a store carries its own
+                values. {settings.demo_mode && 'This demo workspace is read only.'}</>}>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <Field label="Workspace name">{p => <Input {...p} name="name" required maxLength={120}
+                  defaultValue={settings.name} disabled={disabled} />}</Field>
+                <Field label="Reporting currency">{p => <Input {...p} name="reporting_currency" required maxLength={3}
+                  pattern="[A-Z]{3}" title="Three-letter ISO code" defaultValue={settings.reporting_currency}
+                  disabled={disabled} />}</Field>
+                <Field label="FX rate policy">{p => <Select {...p} name="fx_policy" defaultValue={settings.fx_policy}
+                  disabled={disabled}>
+                  {(Object.keys(FX_LABELS) as WorkspaceSettings['fx_policy'][]).map(policy =>
+                    <option key={policy} value={policy}>{FX_LABELS[policy]}</option>)}
+                </Select>}</Field>
+                <Field label="Default timezone">{p => <Input {...p} name="timezone" list="tz-options" required
+                  maxLength={64} defaultValue={settings.timezone} disabled={disabled} />}</Field>
+                <Field label="Period starts on day">{p => <Input {...p} name="period_start_day" type="number" min={1}
+                  max={31} required defaultValue={settings.period_start_day} disabled={disabled} />}</Field>
+                <Field label="Fiscal year starts in month">{p => <Input {...p} name="fiscal_year_start_month"
+                  type="number" min={1} max={12} required defaultValue={settings.fiscal_year_start_month}
+                  disabled={disabled} />}</Field>
+              </div>
+              <div className="mt-4">
+                <Button type="submit" disabled={disabled} icon={<Save size={16} aria-hidden="true" />}>Save settings</Button>
+              </div>
+            </Panel>
+            {entrySection('legal-entities', 'Legal entities', entities)}
+            {entrySection('brands', 'Brands', brands)}
+            {/* the store form opens next to the directory whose button opened it */}
             {(adding || editing) && canManage && <Panel key={editing?.id ?? 'new'} title={editing ? `Edit ${editing.name}` : 'Add a store'}
               onSubmit={saveStore} footer="Currency and timezone belong to the store row itself; amounts are never
                 converted in this directory.">
@@ -302,7 +327,7 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
                 <Field label="Store name">{p => <Input {...p} name="name" required maxLength={120}
                   defaultValue={editing?.name} disabled={disabled} />}</Field>
                 <Field label="Channel">{p => <Select {...p} name="channel" defaultValue={editing?.channel ?? 'amazon'}
-                  disabled={disabled}>{CHANNELS.map(channel => <option key={channel} value={channel}>{channel}</option>)}
+                  disabled={disabled}>{CHANNELS.map(channel => <option key={channel} value={channel}>{channelLabel(channel)}</option>)}
                 </Select>}</Field>
                 <Field label="Market">{p => <Input {...p} name="market" required maxLength={64}
                   pattern="[A-Za-z0-9][A-Za-z0-9 _-]*" title="Market code, for example IN or GB"
@@ -333,43 +358,14 @@ export function AccountSettings({ workspace, csrf, grants, preview, onSessionExp
                 <Button variant="secondary" onClick={() => { setEditing(null); setAdding(false); }}>Cancel</Button>
               </div>
             </Panel>}
-            <Panel key={settings.revision} title="Workspace defaults" onSubmit={saveSettings}
-              footer={<>Workspace defaults apply to Today, MTD and period boundaries until a store carries its own
-                values. {settings.demo_mode && 'This demo workspace is read only.'}</>}>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <Field label="Workspace name">{p => <Input {...p} name="name" required maxLength={120}
-                  defaultValue={settings.name} disabled={disabled} />}</Field>
-                <Field label="Reporting currency">{p => <Input {...p} name="reporting_currency" required maxLength={3}
-                  pattern="[A-Z]{3}" title="Three-letter ISO code" defaultValue={settings.reporting_currency}
-                  disabled={disabled} />}</Field>
-                <Field label="FX rate policy">{p => <Select {...p} name="fx_policy" defaultValue={settings.fx_policy}
-                  disabled={disabled}>
-                  {(Object.keys(FX_LABELS) as WorkspaceSettings['fx_policy'][]).map(policy =>
-                    <option key={policy} value={policy}>{FX_LABELS[policy]}</option>)}
-                </Select>}</Field>
-                <Field label="Default timezone">{p => <Input {...p} name="timezone" list="tz-options" required
-                  maxLength={64} defaultValue={settings.timezone} disabled={disabled} />}</Field>
-                <Field label="Period starts on day">{p => <Input {...p} name="period_start_day" type="number" min={1}
-                  max={31} required defaultValue={settings.period_start_day} disabled={disabled} />}</Field>
-                <Field label="Fiscal year starts in month">{p => <Input {...p} name="fiscal_year_start_month"
-                  type="number" min={1} max={12} required defaultValue={settings.fiscal_year_start_month}
-                  disabled={disabled} />}</Field>
-              </div>
-              <div className="mt-4">
-                <Button type="submit" disabled={disabled} icon={<Save size={16} aria-hidden="true" />}>Save settings</Button>
-              </div>
-            </Panel>
-            {entrySection('legal-entities', 'Legal entities', entities)}
-            {entrySection('brands', 'Brands', brands)}
             <Panel title="Store directory" flush actions={canManage && !adding && !editing && <Button variant="secondary"
               disabled={!!busy} icon={<Plus size={16} aria-hidden="true" />}
               onClick={() => { setAdding(true); setEditing(null); }}>Add store</Button>}>
               <DataTable caption="Stores in this workspace" columns={storeColumns} rows={stores} rowKey={store => store.id}
                 empty={{ title: 'No stores yet', detail: 'Add the first store so channel rows have a home.' }} />
             </Panel>
-            <Notice tone="warning">Stores and directory entries are evidence: archive with active status instead of
-              deleting. Warehouses arrive with the inventory slice of the entity model.</Notice>
-            <Text as="p" size="xs" tone="muted">The Marketplaces tab arrives with the marketplace master (WP-38).</Text>
+            <Notice tone="warning">Stores and directory entries are never deleted: archive them instead, so past
+              figures keep pointing at them. Warehouses and a Marketplaces tab arrive in a later release.</Notice>
           </>}
         </div>
       </>}

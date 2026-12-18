@@ -16,7 +16,6 @@ import type { ReturnProfile, ReturnProfilesProps } from './ReturnProfiles.Types'
 type Fields = Record<string, string>;
 const SURCHARGE_PATTERN = '^\\s*([A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)(\\s*,\\s*[A-Z]{2} \\d{1,14}(\\.\\d{1,4})?)*\\s*$';
 
-// ponytail: copy of the screen's confirm-before-delete; becomes a shared molecule when one exists.
 export function ReturnProfiles({ workspace, csrf, preview, readOnly, onSessionExpired, stores }: ReturnProfilesProps) {
   const list = useApiGet<{ items: ReturnProfile[] }>(preview || !workspace ? null : '/return-cost-profiles',
     workspace, onSessionExpired);
@@ -79,7 +78,7 @@ export function ReturnProfiles({ workspace, csrf, preview, readOnly, onSessionEx
         <Field label="Ends on (optional)">{p => <Input {...p} type="date" value={f.ends_on ?? ''}
           min={f.starts_on || undefined} onChange={e => set({ ends_on: e.target.value })} />}</Field>
         <div className="flex items-end">
-          <Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add</Button>
+          <Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add return profile</Button>
         </div>
       </form>
     </Panel>}

@@ -1624,3 +1624,23 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
 - Fix: a payment-fee rule with no shipping profile and no courier charge flagged every order
   COURIER_PARTIAL ("Some orders without courier charges"); the flag now needs courier actuals
   to exist (regression test). Spec / plan: docs/superpowers/{specs,plans}/2026-12-18-missing-data-panel*.
+
+## 2026-12-18 — WP-02 / WP-33 UI/UX pass across all screens (owner request)
+
+- Shared: Panel toolbars bottom-align (labelled fields + buttons); DataTable name column keeps
+  a 12 rem minimum (table scrolls instead of squeezing); `Text breakAll` for URLs / ids;
+  `ConfirmDelete label`; one `utils/channel` label map (no raw `tiktok_shop` codes); page footer
+  no longer shows feature ids; top bar fits 375 px (workspace name icon-only on phones).
+- Five parallel audits (profit, costs, inventory/customers/channels, B2B/exceptions,
+  reports/settings/auth/shell) fixed: export buttons wrap as a pair, mixed label/button rows,
+  missing loading / error / retry states, destructive actions now confirm (PO cancel, disconnect,
+  cycle / batch / expense / price-list / draft delete), internal codes and jargon in copy
+  (STALE, enum values, permission codes, SYNTH placeholders), raw wire amounts, duplicated
+  headings (Users, Account settings, login "Sign in"), per-button busy state on store cards,
+  window.prompt -> Dialog for privacy requests.
+- Product performance defaults to 20 rows per page (20 / 50 / 100 / 200).
+- Missing data COGS tab also lists hidden / merged products and unmapped lines ("not in the
+  data-quality count") so every COGS_MISSING figure flag is explained.
+- Left for later (reported by the audits): Field hint height in bottom-aligned rows, a shared
+  reason dialog to replace remaining window.prompt (B2B posting), store-timezone source for
+  feed / import times, register names as screen descriptions, chart axes.
