@@ -32,7 +32,16 @@ FIELDS = {
         "presentmentCurrencyCode",
     ),
     "order_line": ("id", "sku", "quantity"),
+    # CON-06: fees only; no card, payer or bank details are requested
+    "balance_transaction": ("id", "type", "test", "transactionDate", "sourceType"),
 }
+# Scopes that open ShopifyPaymentsAccount.balanceTransactions (Admin API 2026-07 access scopes).
+PAYMENT_SCOPES = {
+    "read_shopify_payments",
+    "read_shopify_payments_accounts",
+    "read_shopify_payments_payouts",
+}
+PAYMENTS_WINDOW_DAYS = 120  # ponytail: rolling window each sync; a stored cursor if it grows
 MONEY_FIELDS = (
     "currentTotalPriceSet",
     "totalRefundedSet",
@@ -136,6 +145,13 @@ def safe_record(kind: str, node: dict, parent_id: str | None = None, salt: str =
                     ],
                 }
             )
+    if kind == "balance_transaction":
+        for field in ("amount", "fee", "net"):
+            result[field] = _money({"shopMoney": node[field]})
+        order = node.get("associatedOrder") or {}
+        payout = node.get("associatedPayout") or {}
+        result["associatedOrder"] = {"id": order["id"]} if order.get("id") else None
+        result["associatedPayout"] = {"id": payout.get("id"), "status": payout.get("status")}
     if kind == "order_line":
         result["taxLines"] = [
             {"priceSet": _money(t["priceSet"])} for t in node.get("taxLines") or []
@@ -197,6 +213,7 @@ def public_connection(row, settings=None):
         "currency": config.get("currency"),
         "timezone": config.get("timezone"),
         "scopes": config.get("scopes", []),
+        "payment_fees": config.get("payment_fees"),  # CON-06 sync status
         "last_success_at": row["last_success_at"],
         "last_error": row["last_error"],
         "revision": row["revision"],
@@ -253,7 +270,12 @@ async def record_page(
             body = safe_record(kind, node, parent_id, salt=str(connector_id))
             content = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
             digest = hashlib.sha256(content.encode()).hexdigest()
-            version = source_version or body.get("updatedAt") or body.get("createdAt")
+            version = (
+                source_version
+                or body.get("updatedAt")
+                or body.get("createdAt")
+                or body.get("transactionDate")
+            )
             idem = hashlib.sha256(
                 f"{connector_id}:{kind}:{body['id']}:{version}:{digest}".encode()
             ).hexdigest()
@@ -270,7 +292,7 @@ async def record_page(
             )
             if claimed is None:
                 continue
-            stamp = body.get("updatedAt") or body.get("createdAt")
+            stamp = body.get("updatedAt") or body.get("createdAt") or body.get("transactionDate")
             source_ts = datetime.fromisoformat(stamp.replace("Z", "+00:00")) if stamp else None
             if source_ts and source_ts.utcoffset() is None:
                 raise AppError(
@@ -313,6 +335,35 @@ async def pages(client, operation, root, variables=None, parent=None):
         "SHOPIFY_SYNC_LIMIT",
         "Store exceeded the manual sync limit. Use the future bulk worker.",
     )
+
+
+async def sync_balance_transactions(client, database, workspace, user, connector_id, job_id) -> str:
+    """CON-06: Shopify Payments balance transactions of the last PAYMENTS_WINDOW_DAYS (fees per
+    order, actual replaces estimate, CALC-022). A store without Shopify Payments, or a token that
+    lacks the scope, skips this step; orders still sync. -> status kept on the connection:
+    synced | scope_missing (read_shopify_payments_accounts) | not_activated."""
+    since = (datetime.now(UTC) - timedelta(days=PAYMENTS_WINDOW_DAYS)).date().isoformat()
+    try:
+        first = await client.query(
+            queries.BALANCE_TRANSACTIONS, {"query": f"processed_at:>={since}", "after": None}
+        )
+    except AppError as exc:
+        if exc.code == "SHOPIFY_SCOPE_MISSING":
+            return "scope_missing"
+        raise
+    if not first.get("shopifyPaymentsAccount"):
+        return "not_activated"  # no Shopify Payments account for this store (DISC-11)
+    async for nodes in pages(
+        client,
+        queries.BALANCE_TRANSACTIONS,
+        "balanceTransactions",
+        {"query": f"processed_at:>={since}"},
+        "shopifyPaymentsAccount",
+    ):
+        await record_page(
+            database, workspace, user, connector_id, "balance_transaction", nodes, job_id
+        )
+    return "synced"
 
 
 async def run_sync(database, settings, workspace, user, connector_id, job_id, trace):
@@ -389,7 +440,16 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
                             node["id"],
                             source_version=node["updatedAt"],
                         )
+        payments = "scope_missing"
+        if PAYMENT_SCOPES & set(metadata["scopes"]):
+            payments = await sync_balance_transactions(
+                client, database, workspace, user, connector_id, job_id
+            )
         async with database.transaction(workspace) as session:
+            latest = await connection(session, workspace, user, connector_id, write=True)
+            await update_config(
+                session, workspace, connector_id, {**latest["config"], "payment_fees": payments}
+            )
             await connectors.advance_cursor(
                 session, workspace, connector_id, newest or datetime.now(UTC) - timedelta(days=60)
             )

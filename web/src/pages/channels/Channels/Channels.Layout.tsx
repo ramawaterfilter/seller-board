@@ -152,6 +152,9 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
           <Detail label="Country / currency">{c.country} / {c.currency ?? 'Not verified'}</Detail>
           <Detail label="Timezone">{c.timezone ?? 'Not verified'}</Detail>
           <Detail label="Last complete sync"><When value={c.last_success_at} tz={tz} /></Detail>
+          <Detail label="Payment fees">{c.payment_fees === 'synced' ? 'Actual Shopify Payments fees'
+            : c.payment_fees === 'not_activated' ? 'Shopify Payments not active: fees are estimated'
+              : c.payment_fees === 'scope_missing' ? 'Estimated: grant read_shopify_payments_accounts for actual fees' : '—'}</Detail>
           <Detail label="Order window">{c.normalized_at ? 'Since the last sync (by update time)' : 'Last 60 days on the first sync'}</Detail>
           <Detail label="Authentication">{c.auth_mode === 'client_credentials' ? 'Client credentials' : 'Offline token'}</Detail>
         </dl>

@@ -52,3 +52,13 @@ nodes { id sku quantity variant { id } originalUnitPriceSet { shopMoney { amount
 discountedTotalSet { shopMoney { amount currencyCode } } taxLines { priceSet { shopMoney { amount currencyCode } } } }
 pageInfo { hasNextPage endCursor } } } }
 """
+
+# CON-06 Shopify Payments balance transactions (fee per order transaction; DISC-11 verified
+# 2026-12-18 against the Admin GraphQL schema: ShopifyPaymentsAccount.balanceTransactions).
+BALANCE_TRANSACTIONS = """
+query RciBalanceTransactions($after: String, $query: String) { shopifyPaymentsAccount {
+balanceTransactions(first: 100, after: $after, query: $query, sortKey: PROCESSED_AT) { nodes {
+id type test transactionDate sourceType amount { amount currencyCode } fee { amount currencyCode }
+net { amount currencyCode } associatedOrder { id } associatedPayout { id status } }
+pageInfo { hasNextPage endCursor } } } }
+"""

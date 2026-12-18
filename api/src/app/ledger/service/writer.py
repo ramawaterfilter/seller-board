@@ -359,6 +359,15 @@ def taxonomy_id(conn, store: StoreRef, fee_code: str, result: WriteResult) -> UU
     return row[0]
 
 
+def register_fee_code(conn, store: StoreRef, fee_code: str, pnl_line: str) -> None:
+    """Seed a provider-documented fee code (e.g. the Shopify Payments processing fee) on its P&L
+    line before its events arrive; unknown codes still default to Unclassified (GV-011)."""
+    events.insert_known(
+        conn,
+        {"ws": store.workspace_id, "channel": store.channel, "code": fee_code, "line": pnl_line},
+    )
+
+
 def write_fee(
     conn, store: StoreRef, fee: Fee, raw_id: UUID, cause: str, result: WriteResult
 ) -> None:

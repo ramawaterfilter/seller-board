@@ -8,6 +8,7 @@ variant, SKU map by Shopify variant id) and inventory snapshots through the loca
 
 from collections import defaultdict
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -16,7 +17,15 @@ from app.errors import AppError
 from app.ingestion.domain.shopify_map import map_order
 from app.ingestion.repo import normalize as repo
 from app.inventory.service import stock_feeds as stock_sources
-from app.ledger.service.writer import StoreRef, WriteResult, write_order, write_refund
+from app.ledger.domain.facts import Fee
+from app.ledger.service.writer import (
+    StoreRef,
+    WriteResult,
+    register_fee_code,
+    write_fee,
+    write_order,
+    write_refund,
+)
 
 
 def store_for(conn, workspace, connector_id) -> tuple[dict, StoreRef]:
@@ -156,6 +165,54 @@ def orders(conn, workspace, connector_id, store: StoreRef, tax_inclusive: bool) 
     }
 
 
+# CON-06: processing fees of payments and refunds are the order's payment fee (CALC-022); any
+# other balance-transaction type with a fee keeps its own code and lands in Unclassified.
+PAYMENT_FEE_TYPES = {"CHARGE", "REFUND", "CHARGE_ADJUSTMENT", "REFUND_ADJUSTMENT"}
+PAYMENT_FEE_CODE = "SHOPIFY_PAYMENTS_FEE"
+
+
+def payment_fees(conn, workspace, connector_id, store: StoreRef) -> dict:
+    """Raw balance transactions -> ledger.fee_event (cost negative, a returned fee positive),
+    linked to the order by its Shopify id. Idempotent: an event already written is a duplicate.
+    An actual fee replaces the order's payment-fee estimate (CALC-105 via has_actual_payment_fee)."""
+    rows = repo.latest(conn, workspace, connector_id, "balance_transaction")
+    if rows:
+        register_fee_code(conn, store, PAYMENT_FEE_CODE, "payment_fee")
+    result, written = WriteResult(), 0
+    for r in rows:
+        body = r["body"]
+        fee = Decimal(body["fee"]["shopMoney"]["amount"])
+        if body.get("test") or fee == 0:
+            continue
+        kind = body.get("type") or "UNKNOWN"
+        posted = datetime.fromisoformat(body["transactionDate"].replace("Z", "+00:00"))
+        before = result.duplicates
+        write_fee(
+            conn,
+            store,
+            Fee(
+                external_event_id=body["id"],
+                external_order_id=(body.get("associatedOrder") or {}).get("id"),
+                event_group="ShopifyPayments",
+                fee_code=PAYMENT_FEE_CODE
+                if kind in PAYMENT_FEE_TYPES
+                else f"SHOPIFY_PAYMENTS_{kind}",
+                posted_ts=posted,
+                amount=-fee,
+                currency=body["fee"]["shopMoney"]["currencyCode"],
+            ),
+            r["id"],
+            "ingest",
+            result,
+        )
+        written += result.duplicates == before
+    return {
+        "fees_written": written,
+        "fees_unchanged": result.duplicates,
+        "unclassified_fee_codes": sorted(result.unclassified_fee_codes),
+    }
+
+
 def rematch(conn, workspace, store_id, skus: set[str]) -> int:
     """After a manual SKU map: re-write the latest raw orders of the store that carry one of these
     SKUs, so their lines get the mapped product (ledger revision cause 'replay'; a closed month's
@@ -191,6 +248,7 @@ def normalize(conn, workspace, connector_id: UUID, today=None) -> dict:
         "catalogue": catalogue(conn, workspace, connector_id, store),
         "inventory": inventory(conn, workspace, connector_id, store, day),
         "orders": orders(conn, workspace, connector_id, store, row["tax_basis"] != "exclusive"),
+        "payment_fees": payment_fees(conn, workspace, connector_id, store),
         "day": day.isoformat(),
     }
     repo.save_summary(conn, workspace, connector_id, summary)
