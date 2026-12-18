@@ -10,7 +10,7 @@ const HEAT: Record<HeatLevel, string> = { 0: '', 1: 'bg-accent/15', 2: 'bg-accen
 const TONE: Record<RowTone, string> = { total: 'border-t-line-strong font-medium', muted: 'text-muted' };
 
 export function ReportTable<T>({ caption, columns, rows, rowKey, loading = false, empty, className, rowTone, detail }: ReportTableProps<T>) {
-  return <div className={cx('min-w-0 overflow-x-auto', className)}>
+  return <div className={cx('relative min-w-0 overflow-x-auto', className)}>
     <table className="w-full border-collapse text-left">
       <caption className="sr-only">{caption}</caption>
       <thead><tr>{columns.map(c => <th key={c.key} scope="col"

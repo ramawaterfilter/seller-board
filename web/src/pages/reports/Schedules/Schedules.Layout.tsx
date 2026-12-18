@@ -12,6 +12,8 @@ import type { Schedule, SchedulesProps } from './Schedules.Types';
 /* Report schedules with signed private links (SCR-111, WP-25). A new link is shown once;
    e-mail delivery waits for a sender. */
 const FORMATS: [string, string][] = [['xlsx', 'Excel (XLSX)'], ['csv', 'CSV'], ['json', 'JSON'], ['bundle', 'Claude-ready bundle (ZIP)']];
+// Same wording as the "Every" choices in the form below.
+const FREQUENCY: Record<string, string> = { daily: 'Every day', weekly: 'Every Monday', monthly: '1st of the month' };
 const EMPTY = { name: '', report_code: 'dashboard_by_month', frequency: 'weekly', hour: '6', format: 'xlsx', destination: 'signed_link', destination_ref: '' };
 
 export function Schedules({ workspace, preview, onSessionExpired, csrf, readOnly }: SchedulesProps) {
@@ -21,7 +23,7 @@ export function Schedules({ workspace, preview, onSessionExpired, csrf, readOnly
   const [draft, setDraft] = useState(EMPTY);
   const [link, setLink] = useState('');
   const [ran, setRan] = useState<string>('');
-  if (preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to export reports." />;
+  if (preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to schedule reports." />;
   function submit(e: FormEvent) {
     e.preventDefault();
     void run(async () => {
@@ -32,9 +34,10 @@ export function Schedules({ workspace, preview, onSessionExpired, csrf, readOnly
       setDraft(EMPTY);
     });
   }
+  const reportTitle = (c: string) => catalogue.data?.items.find(i => i.code === c)?.title ?? c;
   const columns: DataColumn<Schedule>[] = [
-    { key: 'schedule', header: 'Schedule', rowHeader: true, cell: s => <>{s.name}<Text block tone="muted" size="xs">{s.report_code} · {s.format.toUpperCase()}</Text></> },
-    { key: 'when', header: 'When', cell: s => `${s.frequency} at ${s.hour}:00 (${s.timezone})` },
+    { key: 'schedule', header: 'Schedule', rowHeader: true, cell: s => <>{s.name}<Text block tone="muted" size="xs">{reportTitle(s.report_code)} · {s.format.toUpperCase()}</Text></> },
+    { key: 'when', header: 'When', cell: s => `${FREQUENCY[s.frequency] ?? s.frequency} at ${s.hour}:00 (${s.timezone})` },
     { key: 'delivery', header: 'Delivery', cell: s => <>{s.delivery}{s.destination_ref && <Text block size="xs" tone="muted">{s.destination_ref}</Text>}
       {s.link_expires_at && <Text block size="xs" tone="muted">link until <When value={s.link_expires_at} tz={s.timezone} /></Text>}</> },
     { key: 'next', header: 'Next run', cell: s => (s.enabled ? <When value={s.next_run_at} tz={s.timezone} /> : 'Paused') },

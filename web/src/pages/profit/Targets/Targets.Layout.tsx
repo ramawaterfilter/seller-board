@@ -32,7 +32,7 @@ const progressPath = (f: ReportFilter) =>
 const PROBLEMS: DataColumn<Problem & { i: number }>[] = [
   { key: 'row', header: 'Row', rowHeader: true, cell: p => p.row },
   { key: 'field', header: 'Field', cell: p => p.field },
-  { key: 'problem', header: 'Problem', cell: p => <>{p.message} <Text size="xs" tone="muted">({p.code})</Text></> },
+  { key: 'problem', header: 'Problem', cell: p => p.message },
 ];
 
 function ValueText({ value }: { value: TargetValue }) {
@@ -135,7 +135,7 @@ export function Targets({ workspace, preview, onSessionExpired, csrf, readOnly }
           {[year - 1, year, year + 1].map(y => <option key={y} value={y}>FY {y}-{String(y + 1).slice(2)}</option>)}</Select>}</Field>
         <Field label="Version">{control => <Select {...control} value={version} onChange={e => setVersion(e.target.value)}>
           {VERSIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}</Select>}</Field>
-        {g?.locked && <Badge tone="neutral" label="Locked · read only" />}
+        {g?.locked && <span className="inline-flex min-h-11 items-center"><Badge tone="neutral" label="Locked · read only" /></span>}
         {canEdit && <>
           <Field label="Uplift %">{control => <Input {...control} inputMode="decimal" pattern={UPLIFT.source} value={uplift}
             onChange={e => setUplift(e.target.value.trim())} />}</Field>
@@ -144,7 +144,8 @@ export function Targets({ workspace, preview, onSessionExpired, csrf, readOnly }
           <Button variant="secondary" icon={<Lock size={16} aria-hidden="true" />} disabled={busy} onClick={lock}>Lock version</Button>
         </>}
       </>}>
-      <div role="status" className="px-4"><Text size="xs" tone="muted">{notice}</Text></div>
+      <div role="status" className="px-4 sm:px-5"><Text size="xs" tone="muted">{notice}</Text></div>
+      {grid.loading && !g && <div role="status" className="px-4 pb-4 sm:px-5"><Text tone="muted">Loading targets…</Text></div>}
       {g && <div className="hidden sm:block" aria-busy={grid.loading}>
         <DataTable caption={`Targets vs actual, ${g.label}, ${version}, ${g.currency}`} columns={columns} rows={g.rows}
           rowKey={row => `${row.metric}:${row.scope.legal_entity_id}:${row.scope.channel_code}`}
@@ -156,6 +157,8 @@ export function Targets({ workspace, preview, onSessionExpired, csrf, readOnly }
             <CellList items={[['Target', <ValueText value={item.target} />], ['Actual', <ValueText value={item.actual} />]]} />
             <TargetRule item={item} label={label} />{!item.target && <Text size="xs" tone="muted">No target set</Text>}</Panel></li>;
         })}</ul>}
+      {g && progress.data && !progress.data.items.length && <div className="sm:hidden">
+        <EmptyState title="No targets yet" detail="Import a CSV or copy last year to start this version" /></div>}
     </Panel>
 
     {canEdit && <Panel title="Import targets (CSV)" footer={`Validation writes nothing; applying sets the ${version} targets of each row`}>

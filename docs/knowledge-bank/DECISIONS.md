@@ -342,3 +342,44 @@ v0.3): no campaigns, no platform calls, no write scopes.
 - Open: linking a manual account to a later real API account (CON-02/08/09) is not built; until
   it is, an API connector for the same platform account creates a different `ad_account`, and
   the owner must delete the manual months to avoid counting both.
+
+## 2026-12-17 — WP-09 merge a duplicate product into the real product (owner request)
+
+The owner's Shopify store has duplicate products used for different purposes (a SKU-less
+"…-Subscription plan" variant keyed by its Shopify variant gid is the same physical item as the
+SKU'd product). The duplicates sell at 0 inside filter orders and have no cost, so COGS was
+missing and net profit blank. Owner decisions (2026-12-17): merge, not remove — the duplicate's
+sales stay counted but are reported under the target and use the target's COGS (CALC-087 one
+COGS master shared across identifiers; REQ-024, REQ-085); all open months change, closed months
+stay frozen (REQ-174); merging removes no line, so no order disappears.
+- Read-time mapping, ledger rows never rewritten: `cost.variant_merge` (workspace_id,
+  from_variant_id unique among live rows, to_variant_id, effective_from, created_by, revision,
+  deleted_at; RLS like other cost tables) and one SQL function `cost.effective_variant(ws,
+  variant, day)` (migration `0034_variant_merge`, additive). Every profit read that groups or
+  costs by an order / refund / restatement line variant goes through it on the line's
+  store-local order day (`profit/repo/read.py` `ORDER_VARIANT` / `RESTATED_VARIANT` /
+  `REFUND_VARIANT`): line aggregates and their COGS lookup, refund aggregates (COGS restored and
+  recovery %), order cost lines (fulfilment profiles per variant), order headers (products on an
+  order), the refunds report and the B2B read (document day). A refund follows its sale (order
+  day), so it restores the cost its sale used. Lineage counts rows only and needed no change.
+- `effective_from` is set by the service: the first day after the latest closed month of the
+  stores the duplicate sold in (order lines or restatements; workspace-level closes count for
+  every store), or 1970-01-01 when none is closed. Lines before it keep their own variant, so a
+  closed month's summary and close_hash do not move; facts recorded later post to open months
+  (ws.posted_day) and so never reach a closed month either.
+- No chains: a variant cannot merge into itself, a merged variant cannot be a target, a target
+  cannot be merged; both variants must be in the workspace (404 otherwise). Writes take a
+  per-workspace advisory lock. New envelope code `MERGE_INVALID` (422).
+- Unmerge soft-deletes the row (revision / If-Match; 409 when stale) and is refused with 422
+  `PERIOD_CLOSED` (the month) once a month on or after effective_from has been closed for a store
+  the duplicate sold in. A re-merge is a new row. Audit `product.merged` / `product.unmerged`.
+  Grants `costing.write` (change) / `costing.read` (list); demo is read-only.
+- `GET /products` gains `merged_into` (target variant id, sku, title, effective_from, revision)
+  and `merged_from` (count); a target's units count its merged duplicates' open-month lines.
+- Data quality: a merged duplicate is not reported as missing COGS (its closed-month lines keep
+  their own, missing, cost). Inventory velocity sums the duplicate's units into the target
+  (same function); customers / replenishment read the book and follow automatically.
+- Web SCR-020: "Merge into…" per row (picker by SKU / title; unmerged targets only), "Merged
+  into <SKU>" badge with "Undo merge", merged duplicates hidden behind "Show merged products
+  (n)", and the note "Sales of a merged product count under its target and use the target's
+  cost; closed months are not changed."

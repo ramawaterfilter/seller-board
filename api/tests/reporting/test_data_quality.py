@@ -327,9 +327,138 @@ def test_hidden_products_leave_the_missing_cogs_check_but_not_the_totals(env):
     try:
         after = by_code(get(env, query))
         assert "COGS_MISSING" not in after
+        # The missing data panel still explains the figure flag: hidden rows come back apart.
+        panel = items(env, "cogs", query)
+        assert panel["total"] == 0 and panel["items"] == []
+        assert panel["others"] and all(r["note"] == "hidden" for r in panel["others"])
         assert {k: v for k, v in after.items()} == {
             k: v for k, v in before.items() if k != "COGS_MISSING"
         }
     finally:
         with env["engine"].begin() as c:
             c.execute(text(hide), {"h": False, "ws": env["ws"]})
+
+
+def items(env, kind, query, who="finance"):
+    r = env["client"].get(f"/api/v1/data-quality/items?kind={kind}&{query}", headers=env["s"][who])
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+@pytest.mark.req("REQ-081")
+def test_missing_items_list_the_flagged_products_and_orders(env):
+    query = f"store={env['stores']['IN']}&{SEPT}&currency=INR"
+    cogs = items(env, "cogs", query)
+    assert (cogs["kind"], cogs["from"], cogs["to"]) == ("cogs", "2026-09-01", "2026-09-30")
+    assert cogs["total"] == len(cogs["items"]) == by_code(get(env, query))["COGS_MISSING"]["count"]
+    for row in cogs["items"]:
+        assert row["sku"] and row["title"] and row["currency"] == "INR" and row["units"] > 0
+        assert "2026-09-01" <= row["first_day"] <= row["last_day"] <= "2026-09-30"
+    assert cogs["stores"] == [{"id": env["stores"]["IN"], "name": cogs["stores"][0]["name"]}]
+
+    day = f"store={env['stores']['IN']}&period=custom&from=2026-11-26&to=2026-11-26"
+    courier = items(env, "courier", day)
+    assert [(r["order_ref"], r["issue"], r["day"]) for r in courier["items"]] == [
+        ("SYNTH-DQ-1", "estimated", "2026-11-26")
+    ]
+    fees = items(env, "payment_fees", day)
+    assert [(r["order_ref"], r["fee"]) for r in fees["items"]] == [
+        ("SYNTH-DQ-1", {"amount": "-20.0000", "currency": "INR"})
+    ]
+
+
+@pytest.mark.req("REQ-081")
+def test_missing_items_scope_and_validation(env):
+    body = items(env, "cogs", SEPT, who="outsider")
+    assert body["total"] == 0 and body["items"] == [] and body["stores"] == []
+    r = env["client"].get(
+        f"/api/v1/data-quality/items?kind=bogus&{SEPT}", headers=env["s"]["finance"]
+    )
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_courier_partial_cells_are_missing_and_rows_cap():
+    from types import SimpleNamespace as NS
+
+    from app.profit.domain.pnl import Components
+    from app.reporting.service.missing import LIMIT, order_rows
+
+    store = {"id": "s1", "name": "SYNTH store"}
+
+    def cell(order, flags, shipping=None):
+        c = Components(shipping_costs=shipping)
+        c.flags |= set(flags)
+        return NS(store=store, day=date(2026, 11, 26), variant=None, c=c, detail=order)
+
+    cells = [
+        cell("o1", {"COURIER_PARTIAL"}),
+        cell("o2", {"FULFILMENT_ESTIMATE"}, Decimal("50")),
+        cell("o3", {"FULFILMENT_ESTIMATE"}, Decimal("0")),  # pick & pack only: not shipping
+        cell("o4", set(), Decimal("80")),  # actual courier charge
+    ]
+    total, rows = order_rows(cells, "courier")
+    assert total == 2 and [(r["order_id"], r["issue"]) for r in rows] == [
+        ("o1", "missing"),
+        ("o2", "estimated"),
+    ]
+    many = [cell(f"o{i:04}", {"COURIER_PARTIAL"}) for i in range(LIMIT + 5)]
+    total, rows = order_rows(many, "courier")
+    assert total == LIMIT + 5 and len(rows) == LIMIT
+
+
+def test_payment_fee_rule_alone_does_not_flag_orders_without_courier_charges():
+    """A payment-fee rule with no shipping profile and no courier charge anywhere: shipping is
+    simply not modelled, so no order is 'without courier charges' (COURIER_PARTIAL)."""
+    from types import SimpleNamespace as NS
+
+    from app.profit.service.cells import Book
+    from app.profit.service.fulfilment import add_fulfilment
+
+    store = {"id": "s1", "name": "SYNTH store", "shipping_policy": "sum"}
+    rule = {"store_id": None, "payment_method": "any", "starts_on": date(2026, 1, 1)}
+    rule |= {"ends_on": None, "mode": "auto"}
+    lookups = NS(get=lambda name: {"payment_fee_rules": [rule]}.get(name, []))
+    line = {"order_id": "o1", "store_id": "s1", "day": date(2026, 12, 2), "qty": 1}
+    line |= {"variant_id": None, "has_actual_payment_fee": False, "payment_method": "card"}
+    line |= {"ship_country": "GB", "ship_region": None}
+
+    def run(present_shipping):
+        book = Book("GBP", [])
+        present = {"shipping": present_shipping, "returns": False}
+        days = (date(2026, 12, 1), date(2026, 12, 31))
+        convert = lambda a, cur, day, c: a  # noqa: E731
+        args = (book, {"s1": store}, ["s1"], *days, convert, {}, present, lookups)
+        add_fulfilment(None, None, *args, lambda: [line])
+        return set().union(*(c.c.flags for c in book.cells))
+
+    assert "COURIER_PARTIAL" not in run(False)
+    assert "PAYMENT_FEE_PENDING" in run(False)
+    assert "COURIER_PARTIAL" in run(True)  # courier charges exist elsewhere: this order lacks one
+
+
+@pytest.mark.req("REQ-081")
+def test_missing_cogs_lists_unmatched_skus_per_sku(env):
+    store = env["stores"]["IN"]
+    with env["engine"].begin() as c:
+        p = {"ws": env["ws"], "s": store}
+        connector = c.execute(
+            text("SELECT id FROM ing.connector WHERE workspace_id=:ws AND store_id=:s"), p
+        ).scalar_one()
+        entity = c.execute(text("SELECT legal_entity_id FROM ws.store WHERE id=:s"), p).scalar_one()
+        line = OrderLine("SYNTH-DQ-2-L1", "SYNTH-NOMATCH", 3, Decimal("0.00"), Decimal("0.00"))
+        order = Order(
+            "SYNTH-DQ-2",
+            "fulfilled",
+            datetime(2026, 11, 28, 6, 30, tzinfo=UTC),
+            "INR",
+            (line,),
+            Decimal("0.00"),
+        )
+        ingest(
+            c, StoreRef(store, env["ws"], "shopify", entity, connector), [order], cause="backfill"
+        )
+    body = items(env, "cogs", f"store={store}&period=custom&from=2026-11-28&to=2026-11-28")
+    assert [
+        (u["channel_sku"], u["units"], u["orders"], u["store_id"]) for u in body["unmapped"]
+    ] == [("SYNTH-NOMATCH", 3, 1, store)]
+    assert all(r["note"] != "unmapped" for r in body["others"])  # listed per SKU instead

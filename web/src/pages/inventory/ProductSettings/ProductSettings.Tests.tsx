@@ -51,7 +51,7 @@ describe('REQ-102 Product settings (SCR-137)', () => {
     const { container } = withFilter(<ProductSettings {...props} csrf="c" readOnly={false} variantId="v1" />);
     await screen.findByRole('form', { name: 'Planning settings' });
     fireEvent.change(screen.getByLabelText('Carton size'), { target: { value: '24' } });
-    fireEvent.change(screen.getByLabelText('Seasonality coefficient'), { target: { value: '1.3' } });
+    fireEvent.change(screen.getByLabelText('Seasonality factor (1 = no change)'), { target: { value: '1.3' } });
     fireEvent.submit(screen.getByRole('form', { name: 'Planning settings' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     const body = JSON.parse(String(writes()[0][1]?.body));

@@ -28,6 +28,7 @@ export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionEx
   const { busy, error, run } = useRunner(onSessionExpired, list.retry);
   const [draft, setDraft] = useState(EMPTY);
   const [receipts, setReceipts] = useState<Record<string, string>>({});
+  const [cancelling, setCancelling] = useState('');
   if (preview) return <Panel title="Purchase orders"><EmptyState title="Preview shows the layout only"
     detail="Sign in to a workspace to load inventory" /></Panel>;
   const set = (p: Partial<typeof draft>) => setDraft({ ...draft, ...p });
@@ -36,7 +37,8 @@ export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionEx
     void run(() => send('POST', '/inventory/purchase-orders', workspace, csrf, {
       supplier_id: draft.supplier_id, warehouse_id: draft.warehouse_id, currency: draft.currency,
       freight: draft.freight || '0', expected_on: draft.expected_on || null,
-      lines: [{ variant_id: draft.variant_id, qty: Number(draft.qty), unit_price: draft.unit_price }] }));
+      lines: [{ variant_id: draft.variant_id, qty: Number(draft.qty), unit_price: draft.unit_price }] }))
+      .then(ok => { if (ok) setDraft(EMPTY); });
   }
   const patch = (po: Po, status: string) => void run(() =>
     send('PATCH', `/inventory/purchase-orders/${po.id}`, workspace, csrf, { revision: po.revision, status }));
@@ -48,7 +50,7 @@ export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionEx
 
   const columns: DataColumn<Po>[] = [
     { key: 'order', header: 'Order', rowHeader: true, cell: po => <>{po.number}
-      <Text block tone="muted" size="xs">{po.expected_on ? `expected ${po.expected_on}` : ''}</Text></> },
+      {po.expected_on && <Text block tone="muted" size="xs">Expected {po.expected_on}</Text>}</> },
     { key: 'where', header: 'Supplier · warehouse', cell: po => <Text size="xs">{po.supplier}<Text block size="xs">{po.warehouse}</Text></Text> },
     { key: 'lines', header: 'Lines', cell: po => <div className="flex flex-col gap-1">{po.lines.map(l => <div key={l.id} className="flex flex-wrap items-center gap-2">
       <Text size="xs">{l.sku} × {l.qty}
@@ -69,8 +71,11 @@ export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionEx
           onClick={() => receive(po)} aria-label={`Receive ${po.number}`}>Receive</Button>
         <Button variant="secondary" disabled={busy || po.received_units === 0}
           onClick={() => closeOrder(po)} aria-label={`Close ${po.number}`}>Close</Button></>}
-      {['draft', 'ordered'].includes(po.status) && <Button variant="ghost" disabled={busy}
-        onClick={() => patch(po, 'cancelled')} aria-label={`Cancel ${po.number}`}>Cancel</Button>}
+      {['draft', 'ordered'].includes(po.status) && (cancelling === po.id ? <>
+        <Button variant="danger" loading={busy} onClick={() => { setCancelling(''); patch(po, 'cancelled'); }}
+          aria-label={`Confirm cancel ${po.number}`}>Confirm cancel</Button>
+        <Button variant="ghost" disabled={busy} onClick={() => setCancelling('')}>Keep order</Button></>
+        : <Button variant="ghost" disabled={busy} onClick={() => setCancelling(po.id)} aria-label={`Cancel ${po.number}`}>Cancel order</Button>)}
     </div> },
   ];
 
@@ -91,16 +96,16 @@ export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionEx
           onChange={e => set({ qty: e.target.value.trim() })} />}</Field>
         <Field label={draft.currency ? `Unit price (${draft.currency})` : 'Unit price'}>{c => <Input {...c} required inputMode="decimal" pattern={AMOUNT_PATTERN}
           value={draft.unit_price} onChange={e => set({ unit_price: e.target.value.trim() })} />}</Field>
-        <Field label="Freight">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT_PATTERN} value={draft.freight}
+        <Field label={draft.currency ? `Freight (${draft.currency})` : 'Freight'}>{c => <Input {...c} inputMode="decimal" pattern={AMOUNT_PATTERN} value={draft.freight}
           onChange={e => set({ freight: e.target.value.trim() })} />}</Field>
         <Field label="Expected on">{c => <Input {...c} type="date" value={draft.expected_on} onChange={e => set({ expected_on: e.target.value })} />}</Field>
         <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Create draft</Button></div>
       </div>
     </Panel>}
     <Panel title="Purchase orders" flush>
-      <DataTable caption="Purchase orders" columns={columns} rows={list.data?.items ?? []} rowKey={po => po.id}
+      {(list.data || !list.error) && <DataTable caption="Purchase orders" columns={columns} rows={list.data?.items ?? []} rowKey={po => po.id}
         loading={list.loading && !list.data}
-        empty={{ title: 'No purchase orders', detail: "Create a draft from the planner's reorder quantities" }} />
+        empty={{ title: 'No purchase orders', detail: "Create a draft from the planner's reorder quantities" }} />}
     </Panel>
   </div>;
 }

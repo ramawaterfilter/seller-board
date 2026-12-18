@@ -77,11 +77,11 @@ export function InventoryPlanner({ workspace, preview, onSessionExpired, onOpenS
         <Field label="Warehouse">{c => <Select {...c} value={warehouse} onChange={e => setWarehouse(e.target.value)}>
           <option value="">All warehouses</option>
           {(data?.warehouses ?? []).map(w => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</Select>}</Field>
-        {(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.items.length}
-          icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}
+        <div className="flex gap-2">{(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.items.length}
+          icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}</div>
       </>}
       footer="Velocity weights 3/7/30/60/180-day windows, stock-out days excluded. Next order in = days of cover − (manufacturing + shipping + buffer). Reorder rounds up to carton and MOQ.">
-      {stale && <Notice tone="warning" className="mx-4 mb-4 sm:mx-5">Some stock counts are older than two days (STALE): planning uses the latest count</Notice>}
+      {stale && <Notice tone="warning" className="mx-4 mb-4 sm:mx-5">Some stock counts are older than two days: planning uses the latest count</Notice>}
       {(data || body.loading) && <DataTable caption={`Inventory planner as of ${data?.as_of ?? '—'}, ${data?.currency ?? ''}`}
         columns={columns} rows={data?.items ?? []} rowKey={r => `${r.warehouse_id}-${r.variant_id}`} loading={body.loading && !data}
         empty={{ title: 'No stock records', detail: 'Connect a stock source or add warehouses' }} />}

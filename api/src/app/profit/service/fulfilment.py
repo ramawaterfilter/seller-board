@@ -49,27 +49,55 @@ def add_courier_unallocated(conn, workspace, book: Book, by_id: dict, ids, start
         book.cells.append(Cell(by_id[row["store_id"]], row["day"], None, c))
 
 
+def _costs(conn, workspace, ids, start, end, actuals, present, lookups, lines):
+    """Defaults for direct callers: per-book reads where build_book passes shared ones."""
+    actuals = actuals or {}
+    if present is None:  # any actual of the stores in all history (configured lines, partial)
+        present = {
+            "shipping": any(a["shipping"] for a in actuals.values()),
+            "returns": any(a["returns"] for a in actuals.values()),
+        }
+    get = lookups.get if lookups else lambda name: getattr(read, name)(conn, workspace)
+    lines = lines or (lambda: read.order_cost_lines(conn, workspace, ids, start, end))
+    return actuals, present, get, lines
+
+
 def add_fulfilment(
-    conn, workspace, book: Book, by_id: dict, ids, start: date, end: date, convert, actuals=None
+    conn,
+    workspace,
+    book: Book,
+    by_id: dict,
+    ids,
+    start: date,
+    end: date,
+    convert,
+    actuals=None,
+    present=None,
+    lookups=None,
+    lines=None,
 ):
     """WP-13 / WP-35 per-order estimates: shipping (CALC-020, product-specific profile beats
     the latest general one, mixed orders by the store's sum | highest policy), pick & pack
     (CALC-021) and a payment-fee estimate (CALC-022) only where no actual fee exists. A kind
     with profiles but no profile for an order is unknown (None + flag), never zero. A matched
     courier charge replaces the shipping estimate of its order (CALC-105, GV-117)."""
-    actuals = actuals or {}
+    actuals, present, get, lines = _costs(
+        conn, workspace, ids, start, end, actuals, present, lookups, lines
+    )
     shipped = {k for k, a in actuals.items() if a["shipping"]}
-    profiles = read.fulfilment_profiles(conn, workspace)
-    rules = read.payment_fee_rules(conn, workspace)
+    profiles = get("fulfilment_profiles")
+    rules = get("payment_fee_rules")
     shipping = [p for p in profiles if p["kind"] == "shipping"]
     picking = [p for p in profiles if p["kind"] == "pick_pack"]
     book.configured |= {
-        kind for kind, items in (("shipping", shipping or shipped), ("pick_pack", picking)) if items
+        kind
+        for kind, items in (("shipping", shipping or present["shipping"]), ("pick_pack", picking))
+        if items
     }
-    if not (shipping or picking or rules or shipped):
+    if not (shipping or picking or rules or present["shipping"]):
         return
     orders: dict = defaultdict(list)
-    for row in read.order_cost_lines(conn, workspace, ids, start, end):
+    for row in lines():
         orders[row["order_id"]].append(row)
     for lines in orders.values():
         head = lines[0]
@@ -81,8 +109,9 @@ def add_fulfilment(
             c.shipping_costs = sum(
                 (convert(a, cur, day, c) for a, cur in actuals[head["order_id"]]["shipping"]), ZERO
             )
-        elif not shipping:  # actuals only, no profile: not modelled, but say it is partial
-            c.flags.add("COURIER_PARTIAL")
+        elif not shipping:  # no profile: shipping is modelled only through courier actuals
+            if present["shipping"]:  # some exist, this order has none: say it is partial
+                c.flags.add("COURIER_PARTIAL")
         else:
             estimated = True
             costs = []
@@ -153,17 +182,32 @@ def add_fulfilment(
         book.cells.append(Cell(store, day, None, c, detail=detail))
 
 
-def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, actuals=None):
+def add_returns(
+    conn,
+    workspace,
+    book: Book,
+    by_id: dict,
+    ids,
+    start,
+    end,
+    convert,
+    actuals=None,
+    present=None,
+    lookups=None,
+    lines=None,
+):
     """CALC-077 return costs per returned order and posted day (return shipping per item,
     processing per package and item, destination-country surcharge) and the CALC-104 RTO
     return leg (return shipping per item on the order day; the forward leg and COD fee stay
     in their own lines). A covered kind with no profile for an order is unknown, never 0.
     Actual courier return / RTO charges replace the estimate for their order (CALC-105) and
     are booked on the order day."""
-    actuals = actuals or {}
+    actuals, present, get, lines = _costs(
+        conn, workspace, ids, start, end, actuals, present, lookups, lines
+    )
     returned = {k for k, a in actuals.items() if a["returns"]}
-    profiles = read.return_cost_profiles(conn, workspace)
-    if not (profiles or returned):
+    profiles = get("return_cost_profiles")
+    if not (profiles or present["returns"]):
         return
     book.configured.add("returns")
     for order_id in returned:
@@ -213,8 +257,7 @@ def add_returns(conn, workspace, book: Book, by_id: dict, ids, start, end, conve
             row["ship_region"],
         )
     rto: dict = {}
-    # ponytail: re-reads order lines; share one read with add_fulfilment if volume grows.
-    for row in read.order_cost_lines(conn, workspace, ids, start, end):
+    for row in lines():  # the same read as add_fulfilment's (build_book shares it)
         if row["rto"] and row["order_id"] not in returned:
             head = rto.setdefault(row["order_id"], [row, 0])
             head[1] += row["qty"]

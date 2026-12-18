@@ -52,13 +52,13 @@ export function RepeatCustomers({ workspace, preview, onSessionExpired }: Repeat
     actions={<>
       <Field label="Analysis window">{c => <Select {...c} value={windowKey} onChange={e => setWindow(e.target.value)}>
         {WINDOWS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select>}</Field>
-      {(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.brands.length}
-        icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}
+      <div className="flex gap-2">{(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.brands.length}
+        icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}</div>
     </>}
     footer="Repeat buyers placed two or more orders in the window; repeat sales are each buyer's second and later orders. These are repeat orders, not subscriptions: no subscription contract source is connected.">
     {body.error && <div className="px-4 pb-4 sm:px-5"><ErrorState message={body.error} retry={body.retry} /></div>}
     {(data || body.loading) && <DataTable caption="Repeat customers by brand" columns={COLUMNS} rows={data?.brands ?? []}
       rowKey={b => b.brand} loading={body.loading && !data}
-      empty={{ title: 'No identified buyers in this window', detail: 'Missing history is not a zero' }} />}
+      empty={{ title: 'No identified buyers in this window', detail: 'Try a longer analysis window; orders without a buyer identity are not counted' }} />}
   </Panel>;
 }

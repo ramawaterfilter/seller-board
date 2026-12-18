@@ -114,3 +114,12 @@ def reconciliation(conn, workspace, connector_id, store_id, tz) -> list[dict]:
             {"ws": workspace, "c": connector_id, "s": store_id, "tz": tz},
         ).mappings()
     ]
+
+
+def shopify_connector_of(conn, workspace, store_id):
+    """The store's Shopify connection (None for other channels)."""
+    return conn.execute(
+        text("""SELECT id FROM ing.connector WHERE workspace_id = :ws AND store_id = :s
+                AND connector_code = 'CON-05' ORDER BY created_at LIMIT 1"""),
+        {"ws": workspace, "s": store_id},
+    ).scalar_one_or_none()

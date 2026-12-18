@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
 import { ApiError } from '../../../services/http';
-import { Button, Input, MoneyText, Select } from '../../../components/atoms';
-import { Field, Notice, Panel } from '../../../components/molecules';
+import { Button, Input, MoneyText, Select, Text } from '../../../components/atoms';
+import { ConfirmDelete, Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { AMOUNT_PATTERN, type Batch, type BatchList, type ProductItem } from '../../../services/costs';
@@ -15,6 +15,7 @@ import type { BatchDraft, CogsBatchesProps } from './CogsBatches.Types';
    on or after its start date until the next batch. Writes send the row revision; a stale
    revision returns 409 and the list reloads. Deletion is soft (history kept, audited). */
 const EMPTY: BatchDraft = { receipt_date: '', unit_cost: '', currency: '', comment: '' };
+const SOURCE_LABELS: Record<string, string> = { manual: 'Entered', import: 'CSV import', feed: 'Feed', bundle: 'From components' };
 
 // Batches apply to all channels, so the default is the workspace reporting currency.
 function BatchFields({ value, onChange }: { value: BatchDraft; onChange: (d: BatchDraft) => void }) {
@@ -42,7 +43,6 @@ export function CogsBatches({ variantId, workspace, csrf, preview, readOnly, onS
   const [draft, setDraft] = useState<BatchDraft>(EMPTY);
   const [editing, setEditing] = useState<Batch | null>(null);
   const [edit, setEdit] = useState<BatchDraft>(EMPTY);
-  const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const reporting = useFormCurrency('').value;
@@ -50,7 +50,7 @@ export function CogsBatches({ variantId, workspace, csrf, preview, readOnly, onS
   // ponytail: not useRunner, because a 409 must also reload the list and success resets three states
   async function run(action: () => Promise<unknown>) {
     setBusy(true); setError('');
-    try { await action(); list.retry(); setEditing(null); setConfirming(null); setDraft(EMPTY); }
+    try { await action(); list.retry(); setEditing(null); setDraft(EMPTY); }
     catch (err) {
       if (err instanceof ApiError && err.status === 401) onSessionExpired();
       else setError(err instanceof Error ? err.message : 'The change could not be saved.');
@@ -75,9 +75,12 @@ export function CogsBatches({ variantId, workspace, csrf, preview, readOnly, onS
     detail="Sign in to a workspace to edit cost batches" /></Panel>;
   if (picking) return <Panel title="Choose a product">
     {products.error && <ErrorState message={products.error} retry={products.retry} />}
+    {products.loading && !products.data && <Text tone="muted" size="sm">Loading products…</Text>}
+    {products.data && !products.data.items.length && <EmptyState title="No products yet"
+      detail="Products appear once they are created or imported for this workspace." />}
     <div className="flex flex-wrap gap-2">{(products.data?.items ?? []).map(p =>
-      <Button key={p.variant_id} variant="secondary" onClick={() => onOpenBatches(p.variant_id)}>
-        {p.title} · {p.sku}</Button>)}</div>
+      <Button key={p.variant_id} variant="secondary" className="py-2 text-left" onClick={() => onOpenBatches(p.variant_id)}>
+        <span className="min-w-0 whitespace-normal">{p.title} · {p.sku}</span></Button>)}</div>
   </Panel>;
 
   const columns: DataColumn<Batch>[] = [
@@ -85,27 +88,25 @@ export function CogsBatches({ variantId, workspace, csrf, preview, readOnly, onS
     { key: 'scope', header: 'Scope', cell: b => b.store_id ? 'One store' : 'All channels' },
     { key: 'cost', header: 'Unit cost', align: 'right', cell: b => <MoneyText value={b.unit_cost} /> },
     { key: 'comment', header: 'Comment', cell: b => b.comment ?? '—' },
-    { key: 'source', header: 'Source', cell: b => b.source },
-    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: b => !readOnly && <div className="flex gap-2">
-      <Button variant="secondary" onClick={() => {
+    { key: 'source', header: 'Source', cell: b => SOURCE_LABELS[b.source] ?? b.source },
+    { key: 'actions', header: <span className="sr-only">Actions</span>, cell: b => !readOnly && <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" aria-label={`Edit batch starting ${b.receipt_date}`} onClick={() => {
         setEditing(b); setEdit({ receipt_date: b.receipt_date, unit_cost: b.unit_cost.amount,
           currency: b.unit_cost.currency, comment: b.comment ?? '' });
       }}>Edit</Button>
-      {confirming === b.id
-        ? <Button variant="danger" disabled={busy} onClick={() => remove(b)}>Confirm delete</Button>
-        : <Button variant="secondary" onClick={() => setConfirming(b.id)}>Delete</Button>}
+      <ConfirmDelete name={`batch starting ${b.receipt_date}`} busy={busy} onConfirm={() => remove(b)} />
     </div> },
   ];
 
   return <div className="flex flex-col gap-4">
-    {readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot edit costs</Notice>}
+    {readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot edit costs.</Notice>}
     {(error || list.error) && <ErrorState message={error || list.error!} retry={list.error ? list.retry : undefined} />}
     {!readOnly && <form onSubmit={create} aria-label="Add cost batch">
       <Panel title="Add cost batch"
         footer="Applies to profit for sales on or after the start date, until the next batch">
         <div className="flex flex-col items-start gap-4">
           <BatchFields value={draft} onChange={setDraft} />
-          <Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add batch</Button>
+          <Button type="submit" loading={busy} icon={<Plus size={16} aria-hidden="true" />}>Add batch</Button>
         </div>
       </Panel></form>}
     {editing && !readOnly && <Panel title="Edit cost batch" description={`Starts on ${editing.receipt_date}`}>
@@ -121,7 +122,7 @@ export function CogsBatches({ variantId, workspace, csrf, preview, readOnly, onS
       <DataTable caption="Cost batches, newest first" columns={columns} rows={list.data?.items ?? []} rowKey={b => b.id}
         loading={list.loading && !list.data}
         empty={{ title: 'No cost batches',
-          detail: 'Sales of this product stay COGS-missing (null, never zero) until a batch covers them' }} />
+          detail: 'Sales of this product show COGS as missing until a batch covers them' }} />
     </Panel>
   </div>;
 }

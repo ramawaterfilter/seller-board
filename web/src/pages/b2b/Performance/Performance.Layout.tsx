@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { Button, Input, MoneyText, Select, Text } from '../../../components/atoms';
 import { Field, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
@@ -44,7 +45,7 @@ export function Performance(p: PerformanceProps) {
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || data.error) && <ErrorState message={error || data.error!} />}
+    {(error || data.error) && <ErrorState message={error || data.error!} retry={error ? undefined : data.retry} />}
     <Panel title="Sales performance" flush
       actions={<>
         <Field label="From">{c => <Input {...c} type="date" value={range.from || data.data?.from || ''} onChange={e => setRange({ ...range, from: e.target.value })} />}</Field>
@@ -56,7 +57,7 @@ export function Performance(p: PerformanceProps) {
         loading={data.loading && !data.data} empty={{ title: 'No posted B2B sales', detail: 'Posted invoices in this period appear here.' }} />
     </Panel>
     <Panel title="Commission rules" flush>
-      <DataTable caption="Commission rules" columns={RULES} rows={data.data?.rules ?? []} rowKey={x => x.id}
+      <DataTable caption="Commission rules" columns={RULES} rows={data.data?.rules ?? []} rowKey={x => x.id} loading={data.loading && !data.data}
         empty={{ title: 'No commission rules', detail: 'Add a rule to show commission.' }} />
       {p.canApprove && <form aria-label="Add commission rule" className="grid items-end gap-4 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-5" onSubmit={e => { e.preventDefault();
         void run(() => send('POST', '/b2b/commission-rules', p.workspace, p.csrf, { legal_entity_id: entity, salesperson_id: rule.salesperson_id || null,
@@ -68,7 +69,7 @@ export function Performance(p: PerformanceProps) {
         <Field label="Rate (0.02 = 2 %)">{c => <Input {...c} required pattern="^(0(\.\d{1,6})?|1(\.0{1,6})?)$" value={rule.rate}
           onChange={e => setRule({ ...rule, rate: e.target.value.trim() })} />}</Field>
         <Field label="Valid from">{c => <Input {...c} type="date" required value={rule.valid_from} onChange={e => setRule({ ...rule, valid_from: e.target.value })} />}</Field>
-        <div><Button type="submit" variant="secondary" disabled={busy || !entity}>Add rule</Button></div>
+        <div><Button type="submit" variant="secondary" disabled={busy || !entity} icon={<Plus size={16} aria-hidden="true" />}>Add rule</Button></div>
       </form>}
     </Panel>
   </div>;

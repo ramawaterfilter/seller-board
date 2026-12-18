@@ -88,6 +88,16 @@ describe('REQ-123 Shopify sync in the background worker (SCR-100)', () => {
     }
   });
 
+  it('disconnects locally only after confirming, and names error codes in words', async () => {
+    jobs = [job({ state: 'dead', error_code: 'SHOPIFY_UNAVAILABLE' })];
+    view();
+    await screen.findByText(/Shopify unavailable · Existing imported records are retained/);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect locally' }));
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/state'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm disconnect' }));
+    await vi.waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith('/state'))).toBe(true));
+  });
+
   it('keeps inline mode text unchanged', async () => {
     conn = { ...CONN, sync_runner: 'inline' };
     jobs = [job({ queued_at: '2026-01-01T00:00:00+00:00' })];

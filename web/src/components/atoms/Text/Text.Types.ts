@@ -14,6 +14,8 @@ export interface TextProps {
   tabular?: boolean;
   /** Put on its own line (block display). */
   block?: boolean;
+  /** Break long unbroken strings (URLs, ids) anywhere so they do not widen their column. */
+  breakAll?: boolean;
   className?: string;
   children?: ReactNode;
 }

@@ -6,4 +6,6 @@ export interface DialogProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** Wider body for tables (64 rem). */
+  wide?: boolean;
 }

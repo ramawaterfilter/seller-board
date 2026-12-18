@@ -75,7 +75,7 @@ describe('REQ-107 / REQ-108 / REQ-180 invoices (SCR-124)', () => {
     render(<Invoices {...props} canWrite={false} canApprove={false} />);
     fireEvent.click(await screen.findByRole('button', { name: 'B2B/26-27/0001' }));
     await screen.findByText(/taxed at the main line's rate/);
-    expect(screen.getByText(/Read only here/)).toBeDefined();
+    expect(screen.getByText(/Read only: changes on this screen need the B2B maker role/)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Draft credit note' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancel invoice' })).toBeNull();
   });

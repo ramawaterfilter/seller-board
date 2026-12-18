@@ -1,3 +1,4 @@
+import logging
 import re
 from uuid import uuid4
 
@@ -7,6 +8,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException
+
+log = logging.getLogger("rci.api")
 
 # Every code an error envelope can carry (.claude/rules/errors.md): stable, never renamed; the
 # OpenAPI ErrorDetail.code enum is built from this set. api/tests/platform/test_error_codes.py
@@ -101,6 +104,7 @@ ERROR_CODES = frozenset(
         "LUT_EXISTS",
         "LUT_MISSING",
         "MAKER_CHECKER_VIOLATION",
+        "MERGE_INVALID",
         "METHOD_NOT_ALLOWED",
         "MFA_NOT_ENROLLED",
         "NOT_CLAIMABLE",
@@ -142,6 +146,7 @@ ERROR_CODES = frozenset(
         "SHOPIFY_THROTTLED",
         "SHOPIFY_UNAVAILABLE",
         "SHOPIFY_WRITE_SCOPE_REJECTED",
+        "SKU_ALREADY_MAPPED",
         "STORE_ALREADY_LINKED",
         "STORE_CHANNEL_MISMATCH",
         "STORE_ENTITY_MISSING",
@@ -272,4 +277,14 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-        return error_response(request, 500, "INTERNAL_ERROR", "An unexpected error occurred.")
+        # The client gets the generic message only; the operator gets the traceback with the same
+        # trace id in the server log (the engine hides SQL parameters: hide_parameters=True).
+        response = error_response(request, 500, "INTERNAL_ERROR", "An unexpected error occurred.")
+        log.error(
+            "unhandled error trace_id=%s %s %s",
+            response.headers.get("X-Trace-ID"),
+            request.method,
+            request.url.path,
+            exc_info=exc,
+        )
+        return response

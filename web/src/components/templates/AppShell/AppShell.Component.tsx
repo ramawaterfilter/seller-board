@@ -24,11 +24,12 @@ export function AppShell({ sidebar, topBar, banner, heading, actions, tabs, filt
               {heading.release && <span className="rounded-sm bg-surface-alt px-2 text-xs text-muted">{heading.release}</span>}
             </nav>
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex min-w-0 flex-col gap-1">
+              {/* flex-1 + basis: the description wraps beside the actions instead of pushing them to a line of their own */}
+              <div className="flex min-w-0 flex-1 basis-72 flex-col gap-1">
                 <h1 className="m-0 text-xl font-medium tracking-normal text-text">{heading.title}</h1>
                 <p className="m-0 max-w-3xl text-md text-muted">{heading.description}</p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="hidden rounded-sm border border-line px-2 py-1 text-xs text-muted sm:inline">{heading.module}</span>
                 {actions}
               </div>

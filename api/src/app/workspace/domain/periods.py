@@ -14,7 +14,7 @@ import re
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-KEY = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+KEY = re.compile(r"^[1-9]\d{3}-(0[1-9]|1[0-2])$")  # year 0000 is no date
 
 
 def month_key(day: date) -> str:

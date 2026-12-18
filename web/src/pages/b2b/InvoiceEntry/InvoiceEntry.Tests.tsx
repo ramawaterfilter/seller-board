@@ -68,7 +68,7 @@ describe('REQ-107 invoice entry (SCR-123)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'HSN' }), { target: { value: '842121' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Qty' }), { target: { value: '12' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Warehouse' }), { target: { value: 'w1' } });
-    expect(await screen.findByText('From price list PL-DIST: 900.0000 INR (from qty 10.0000)')).toBeDefined();
+    expect(await screen.findByText('From price list PL-DIST: ₹900.00 (from qty 10.0000)')).toBeDefined();
     const asked = fetchMock.mock.calls.map(([u]) => String(u)).filter(u => u.includes('/b2b/price-lists/quote')).at(-1);
     expect(asked).toContain('customer_id=c2');
     expect(asked).toContain('qty=12');
@@ -106,7 +106,7 @@ describe('REQ-107 invoice entry (SCR-123)', () => {
 
   it('shows the read-only note instead of the form without the maker role', () => {
     render(<InvoiceEntry {...props} canWrite={false} onSaved={() => undefined} />);
-    expect(screen.getByText(/Read only here/)).toBeDefined();
+    expect(screen.getByText(/Read only: changes on this screen need the B2B maker role/)).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Save draft' })).toBeNull();
   });
 });

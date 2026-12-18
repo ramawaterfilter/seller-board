@@ -47,9 +47,9 @@ export function ProductSettings({ workspace, csrf, preview, readOnly, onSessionE
           {(suppliers.data?.items ?? []).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}</Field>
         {num('mfg_days', 'Manufacturing days')}{num('ship_days', 'Shipping days')}{num('buffer_days', 'Buffer days')}
         {num('target_days', 'Target stock days')}{num('safety_stock', 'Safety stock (units)')}{num('moq', 'MOQ (units)')}{num('carton', 'Carton size')}
-        <Field label="Growth (fraction)">{c => <Input {...c} disabled={readOnly} pattern="^-?\d{1,2}(\.\d{1,6})?$"
+        <Field label="Growth (0.10 = 10%)">{c => <Input {...c} disabled={readOnly} pattern="^-?\d{1,2}(\.\d{1,6})?$"
           value={String(val('growth_pct'))} onChange={e => setEdit({ ...edit, growth_pct: e.target.value.trim() })} />}</Field>
-        <Field label="Seasonality coefficient">{c => <Input {...c} disabled={readOnly} pattern="^\d{1,2}(\.\d{1,6})?$"
+        <Field label="Seasonality factor (1 = no change)">{c => <Input {...c} disabled={readOnly} pattern="^\d{1,2}(\.\d{1,6})?$"
           value={String(val('season'))} onChange={e => setEdit({ ...edit, season: e.target.value.trim() })} />}</Field>
         <Field label="Velocity weights 3/7/30/60/180 days" className="sm:col-span-2">{c => <Input {...c} disabled={readOnly}
           value={weights} onChange={e => setEdit({ ...edit, weights: e.target.value })} />}</Field>

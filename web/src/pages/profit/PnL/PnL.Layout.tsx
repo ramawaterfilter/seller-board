@@ -32,7 +32,7 @@ export function PnL({ workspace, preview, onSessionExpired }: PnLProps) {
   const max = new Map((data?.rows ?? []).map(r => [r.line,
     r.values.reduce((m, v) => v ? Decimal.max(m, new Decimal(v.amount).abs()) : m, new Decimal(0))]));
   const columns: ReportColumn<PnlRow>[] = [
-    { key: 'line', header: `P&L line (${data?.currency ?? ''})`, rowHeader: true, cell: r =>
+    { key: 'line', header: data ? `P&L line (${data.currency})` : 'P&L line', rowHeader: true, cell: r =>
       <span className="inline-flex items-center gap-1">{label(r.line)}<LineageButton metric={r.line} label={label(r.line)} basis={basis} /></span> },
     ...(data?.columns ?? []).map((c, i): ReportColumn<PnlRow> => ({ key: c, header: c, align: 'right',
       cell: r => <MoneyText value={r.values[i]} />, heat: r => (heat ? heatLevel(r.values[i], max.get(r.line)!) : null) })),
@@ -53,12 +53,12 @@ export function PnL({ workspace, preview, onSessionExpired }: PnLProps) {
         <option value="none">Off</option><option value="previous">Previous period</option>
         <option value="yoy">Same period last year</option></Select>}</Field>
       <Checkbox label="Row heatmap" checked={heat} onChange={e => setHeat(e.target.checked)} />
-      {data && <span className="inline-flex flex-wrap items-center gap-1"><Badge tone={data.metrics.status === 'fresh' ? 'success' : 'warning'}
+      {data && <span className="inline-flex min-h-11 flex-wrap items-center gap-1"><Badge tone={data.metrics.status === 'fresh' ? 'success' : 'warning'}
         label={data.metrics.status === 'fresh' ? 'Complete' : 'Incomplete'} /><Flags flags={data.metrics.flags} /></span>}
     </>}
     footer={data && <div className="flex flex-wrap justify-between gap-2">
       <span>Net margin {percent(data.metrics.np_margin)} · ROI {percent(data.metrics.roi)} · {data.metrics.orders} orders · {data.metrics.units} units</span>
-      <span>{basis === 'compat' ? 'Costs are negative and summed in line order; Shipping costs and expenses appear once their profiles exist'
+      <span>{basis === 'compat' ? 'Costs are negative and summed in line order; shipping costs and expenses appear once their profiles exist'
         : 'Net sales exclude output tax; advertising is deducted after contribution'}</span></div>}>
     {pnl.error && <div className="px-4 pb-4"><ErrorState message={pnl.error} retry={pnl.retry} /></div>}
     {(data || !pnl.error) && <ReportTable columns={columns} rows={data?.columns.length ? data.rows : []} rowKey={r => r.line}

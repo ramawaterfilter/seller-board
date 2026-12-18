@@ -19,7 +19,6 @@ const METHOD_LABELS = { any: 'Any payment', prepaid: 'Prepaid', cod: 'Cash on de
 const PCT_PATTERN = '^(100(\\.0{1,4})?|\\d{1,2}(\\.\\d{1,4})?)$';
 const fraction = (pct: string) => new Decimal(pct || '0').dividedBy(100).toString();
 
-// ponytail: confirm-before-delete is copied per screen (no cross-screen imports); a shared molecule replaces it.
 export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpired }: PaymentFeesProps) {
   const list = useApiGet<{ items: Rule[] }>(preview || !workspace ? null : '/payment-fee-rules', workspace, onSessionExpired);
   const stores = useApiGet<{ stores: StoreOption[] }>(preview || !workspace ? null : '/stores', workspace, onSessionExpired);
@@ -89,7 +88,7 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
         <Field label="Ends on (optional)">{p => <Input {...p} type="date" value={f.ends_on ?? ''}
           min={f.starts_on || undefined} onChange={e => set({ ends_on: e.target.value })} />}</Field>
         <div className="flex items-end">
-          <Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add</Button>
+          <Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add rule</Button>
         </div>
       </form>
     </Panel>}

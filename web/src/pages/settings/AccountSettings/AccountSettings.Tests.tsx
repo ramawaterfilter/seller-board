@@ -56,7 +56,7 @@ describe('REQ-008', () => {
     const tabs = await screen.findAllByRole('tab');
     expect(tabs.map(t => t.textContent)).toEqual(['Entity & market', 'Tax', 'Calculation logic', 'Periods', 'Retention', 'Privacy', 'History']);
     expect(screen.getByText('Store directory')).toBeDefined();
-    expect(screen.getByText(/Marketplaces tab arrives/)).toBeDefined();
+    expect(screen.getByText(/Marketplaces tab arrive in a later release/)).toBeDefined();
     await open('Tax');
     expect(screen.getByRole('tab', { name: 'Tax' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByText('Store directory')).toBeNull();

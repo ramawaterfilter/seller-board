@@ -19,7 +19,7 @@ export function AccountingExport({ workspace, preview, onSessionExpired, csrf, r
   const accounts = useApiGet<{ items: AccountMap[] }>(preview || !workspace ? null : '/finance/accounts', workspace, onSessionExpired);
   const { busy, error, run } = useRunner(onSessionExpired, accounts.retry);
   const [edits, setEdits] = useState<Record<string, string>>({});
-  if (preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to export reports." />;
+  if (preview) return <EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to export the journal." />;
   const params = profitPath('accounting-export', filter).replace('/profit/', '/finance/');
   const columns: DataColumn<AccountMap>[] = [
     { key: 'line', header: 'P&L line', rowHeader: true, cell: a => a.pnl_line.replace(/_/g, ' ') },

@@ -1559,3 +1559,100 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   CSV import (validate then commit), writing `csv_upload` spend through the ledger writer
   (`app/advertising`, `/api/v1/ad-spend/*`, migration `0033_manual_ad_spend`), and a "Manual ad
   spend" tab on SCR-030. Design in DECISIONS.md.
+
+## 2026-12-17 — WP-09 merge a duplicate product into the real product
+
+- Owner request: £0 subscription duplicates blanked net profit through missing COGS. Added
+  `cost.variant_merge` + `cost.effective_variant()` (migration `0034_variant_merge`), the
+  merge / unmerge API (`/products/variants/{id}/merge`, `MERGE_INVALID`), the effective variant in
+  every profit line / refund / restatement reader, inventory velocity and data quality, and the
+  "Merge into…" / "Undo merge" / "Show merged products" controls on SCR-020. Open months only;
+  closed months and their close hash are unchanged. Design in DECISIONS.md.
+
+## 2026-12-18 — run-and-audit pass (500s on the dashboard; four parallel audits)
+
+- Root cause of the 500s on `/profit/*`, `/products`, `/data-quality` after 0034: report queries
+  called `ws.posted_day` (~0.1 ms) up to three times per order line and `cost.effective_variant`
+  per line; the local DB also had no planner statistics (never ANALYZEd), so Postgres
+  nested-looped every order against every order line. Five parallel dashboard requests then
+  crossed the 5 s `statement_timeout`. Fixed: the posted-day CASE asks the closed-month question
+  inline (only moved rows call the function), merges are skipped by a once-per-statement
+  InitPlan, variant laterals use `OFFSET 0` (index scans kept), the product list counts units in
+  one grouped pass, `data_as_of` reads per connector; migration `0035_report_indexes` adds
+  `ledger.fee_event(order_id)` and `ing.raw_payload(connector_id, received_at)` and ANALYZEs the
+  ledger. Real store: P&L 5.2 s -> 0.4-0.7 s, data quality 6.2 s -> 0.4 s, products 1.4 s -> 0.1 s.
+  SQL fragments moved to `profit/repo/days.py` (module-size rule).
+- Audit fixes: a merge now bounds `effective_from` by posted B2B lines too (could change a closed
+  month); `GET /periods` and `/drift` need profit.read over all markets; the hidden manual ad-spend
+  connector answers 404, not 500, on connection routes; month key year 0000 is a 400; web: error
+  boundary around lazy screens, malformed %-escapes show "page not found", tables keep sr-only
+  labels inside their scroll box (390 px), dropped connections retry once, return profiles /
+  collection policy / price-list lookups show their load errors, the product table clamps its page
+  after a filter change, the chart line breaks at missing periods.
+
+## 2026-12-18 — WP-02 ESLint (owner approved)
+
+- `npm run lint` = ESLint 9 flat config (`web/eslint.config.js`): JS + typescript-eslint
+  recommended and the React hooks rules (type-aware rules off; `tsc -b` gates types). New exact
+  dev dependencies: eslint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks, globals.
+  Pre-commit hook `web-lint`. Findings fixed: two memo dependencies that changed every render
+  (Products, Regions); two justified exceptions (lazy screen props, XML control-character strip).
+
+## 2026-12-18 — WP-08 courier window and shared book lookups
+
+- `read.courier_actuals` reads only orders a book can touch: posted in its period, or with a
+  return posted there (the estimate of such a return is still skipped for the actual); a
+  `presence` mode keeps the all-history "courier actuals exist" answer for configured lines and
+  COURIER_PARTIAL. Regression test (fails without the return clause).
+- `book.Lookups`: FX rates, labels, fulfilment / return profiles, payment-fee rules and active
+  stores are read once per request and shared by compare / trends / mix / per-store close books;
+  order cost lines are read once per book (were read twice). Outputs on the real store identical
+  (13 report endpoints); compare / trends 42 -> 39 statements; audit worst case (fee rule + a
+  closed month, one month) 23 s -> 2.2 s on the 20k-order test workspace.
+
+## 2026-12-18 — WP-34 Missing data panel (owner approved)
+
+- "Missing data" button on the SCR-130 bar opens a dialog with tabs COGS · Courier · Payment
+  fees · Other, for the bar's own scope and period. New read endpoint
+  `GET /data-quality/items?kind=cogs|courier|payment_fees` (one order-grain book; first 500
+  rows, `total` = full count). COGS tab: products sold without a cost, "Download as cost CSV"
+  (sku, receipt_date = first sale day, blank unit_cost) and the existing cost import (compact).
+  Courier tab: orders whose shipping / return cost is estimated or not counted, with the
+  existing courier invoice import. Payment fees: estimated orders (actuals come from payouts).
+  Other: remaining checks with Fix links. Uploads only for costing.write users; no new storage.
+- New bar check `COURIER_PARTIAL` ("Orders without courier charges").
+- Fix: a payment-fee rule with no shipping profile and no courier charge flagged every order
+  COURIER_PARTIAL ("Some orders without courier charges"); the flag now needs courier actuals
+  to exist (regression test). Spec / plan: docs/superpowers/{specs,plans}/2026-12-18-missing-data-panel*.
+
+## 2026-12-18 — WP-02 / WP-33 UI/UX pass across all screens (owner request)
+
+- Shared: Panel toolbars bottom-align (labelled fields + buttons); DataTable name column keeps
+  a 12 rem minimum (table scrolls instead of squeezing); `Text breakAll` for URLs / ids;
+  `ConfirmDelete label`; one `utils/channel` label map (no raw `tiktok_shop` codes); page footer
+  no longer shows feature ids; top bar fits 375 px (workspace name icon-only on phones).
+- Five parallel audits (profit, costs, inventory/customers/channels, B2B/exceptions,
+  reports/settings/auth/shell) fixed: export buttons wrap as a pair, mixed label/button rows,
+  missing loading / error / retry states, destructive actions now confirm (PO cancel, disconnect,
+  cycle / batch / expense / price-list / draft delete), internal codes and jargon in copy
+  (STALE, enum values, permission codes, SYNTH placeholders), raw wire amounts, duplicated
+  headings (Users, Account settings, login "Sign in"), per-button busy state on store cards,
+  window.prompt -> Dialog for privacy requests.
+- Product performance defaults to 20 rows per page (20 / 50 / 100 / 200).
+- Missing data COGS tab also lists hidden / merged products and unmapped lines ("not in the
+  data-quality count") so every COGS_MISSING figure flag is explained.
+- Left for later (reported by the audits): Field hint height in bottom-aligned rows, a shared
+  reason dialog to replace remaining window.prompt (B2B posting), store-timezone source for
+  feed / import times, register names as screen descriptions, chart axes.
+
+## 2026-12-18 — Map unmatched SKUs to products (owner request)
+
+- `POST /products/sku-map {store_id, channel_sku, variant_id}` (costing.write, audited
+  `sku.mapped`): adds a manual cost.sku_map row (valid from 1970) and replays the store's
+  raw Shopify orders carrying that SKU (ledger revision cause `replay`; closed months post the
+  difference to the first open month via the writer, REQ-174). 409 `SKU_ALREADY_MAPPED`.
+- Missing data COGS tab lists unmatched SKUs per store and SKU with a product picker and Map.
+- Owner data (local): the 3 hidden subscription-plan variants were merged into their real
+  products; `Appstle_subscription_PKC2` -> PKC2 (97 orders) and `Appstle_subscription_PTSFRRL`
+  -> PTSFRRL (36 orders) mapped. Left: 8 custom line items, PrimeEasy (hidden, 2 units).
+- CI: the API job skips the web-lint hook (no Node there); the web job runs `npm run lint`.

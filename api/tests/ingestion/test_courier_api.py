@@ -359,3 +359,54 @@ def test_courier_reference_matches_the_shopify_order_name(env):
             {"ws": env["workspace"]},
         ).scalar_one()
     assert matched == order_id
+
+
+@pytest.mark.req("REQ-183")
+def test_courier_actuals_read_only_the_orders_a_book_can_touch(env):
+    """CALC-105 window (audit 2026-12-18): a book reads the courier actuals of orders posted in
+    its period, plus orders with a return posted there (so a return's estimate is never added
+    next to an actual return charge booked on the older order's day); nothing else."""
+    from datetime import timedelta
+
+    from app.profit.repo import read
+
+    india = store(env, "IN")
+    with env["engine"].connect() as conn:
+        order_id, ref, order_day, return_day = conn.execute(
+            text("""SELECT h.id, h.external_order_id, (h.order_ts AT TIME ZONE s.timezone)::date,
+                           min((r.posted_ts AT TIME ZONE s.timezone)::date)
+                    FROM ledger.order_header h JOIN ws.store s ON s.id = h.store_id
+                    JOIN ledger.refund_event r ON r.order_id = h.id
+                    WHERE h.workspace_id = :ws AND s.market = 'IN' AND h.tags = '{}'
+                    GROUP BY h.id, h.external_order_id, h.order_ts, s.timezone
+                    HAVING min((r.posted_ts AT TIME ZONE s.timezone)::date)
+                           > (h.order_ts AT TIME ZONE s.timezone)::date
+                    ORDER BY h.order_ts LIMIT 1"""),
+            {"ws": env["workspace"]},
+        ).one()
+    r = upload(
+        env,
+        india["id"],
+        [f"SYNTHAWB777,{ref},SYNTH-INV-777,2026-10-14,0,30,0,0,delivered,30,,\n"],
+        "synth-window.csv",
+    )
+    assert r.status_code == 201 and r.json()["by_status"] == {"matched": 1}, r.text
+
+    def actual_orders(start, end):
+        with env["engine"].begin() as conn:
+            conn.execute(
+                text("SELECT set_config('app.workspace_id', :ws, true)"),
+                {"ws": str(env["workspace"])},
+            )
+            rows = read.courier_actuals(conn, env["workspace"], [india["id"]], start, end)
+            present = read.courier_actuals(
+                conn, env["workspace"], [india["id"]], start, end, presence=True
+            )
+        return {row["order_id"] for row in rows}, present[0]
+
+    assert order_id in actual_orders(order_day, order_day)[0]  # posted in the period
+    assert order_id in actual_orders(return_day, return_day)[0]  # its return is in the period
+    far = return_day + timedelta(days=400)
+    outside, present = actual_orders(far, far)
+    assert order_id not in outside  # neither: not read
+    assert present["returns"] is True  # history still says return actuals exist

@@ -10,26 +10,23 @@ volume makes this slow.
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import text
-
-LOCAL_DAY = "(({ts}) AT TIME ZONE s.timezone)::date"
-# REQ-174 / CALC-024 (GV-025): the day a fact posts on - its store-local day, unless that month
-# of its store was closed before the fact was recorded; then the first day of the store's
-# earliest later month still open at that time (ws.posted_day, migration 0031). Effective dates
-# (COGS) use the local day.
-POSTED = "ws.posted_day(s.workspace_id, s.id, {day}, {rec})"
-ORDER_LOCAL = LOCAL_DAY.format(ts="h.order_ts")
-ORDER_DAY = POSTED.format(day=ORDER_LOCAL, rec="h.created_at")
-REFUND_LOCAL = (  # CALC-082 booking day: refund date or, by store setting, the order date
-    f"CASE WHEN s.refund_booking = 'order_date' AND h.id IS NOT NULL THEN {ORDER_LOCAL} "
-    f"ELSE {LOCAL_DAY.format(ts='r.posted_ts')} END"
+from app.profit.repo.days import (  # noqa: F401 - re-exported to the other profit repos
+    ANY_MERGE,
+    EFFECTIVE,
+    FEE_DAY,
+    LOCAL_DAY,
+    ORDER_DAY,
+    ORDER_LOCAL,
+    ORDER_VARIANT,
+    POSTED,
+    REFUND_DAY,
+    REFUND_LOCAL,
+    REFUND_VARIANT,
+    RESTATED_DAY,
+    RESTATED_VARIANT,
+    RETURN_DAY,
 )
-REFUND_DAY = POSTED.format(day=REFUND_LOCAL, rec="r.recorded_at")
-RETURN_DAY = POSTED.format(day=LOCAL_DAY.format(ts="r.posted_ts"), rec="r.recorded_at")
-FEE_DAY = POSTED.format(day=LOCAL_DAY.format(ts="f.posted_ts"), rec="f.recorded_at")
-# A restated order's posted difference (ledger.order_restatement d): the order's own day, moved
-# to the store's first open month when that month was closed before the restatement.
-RESTATED_DAY = POSTED.format(day=ORDER_LOCAL, rec="d.recorded_at")
+from sqlalchemy import text
 
 
 def _rule(h: str, extra: str = "") -> str:
@@ -167,7 +164,7 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
         conn,
         f"""
         WITH lines AS (
-          SELECT h.store_id, {day} AS day, l.variant_id, l.channel_sku, h.id AS order_id,
+          SELECT h.store_id, {day} AS day, ev.v AS variant_id, l.channel_sku, h.id AS order_id,
             {DETAIL[grain]} AS detail,
             l.currency,
                  l.qty_ordered AS qty, l.item_price, l.promo_discount, l.shipping_price,
@@ -175,9 +172,10 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
           FROM ledger.order_header h
           JOIN ledger.order_line l ON l.order_id = h.id
           JOIN ws.store s ON s.id = h.store_id
+          CROSS JOIN LATERAL (SELECT {ORDER_VARIANT} AS v OFFSET 0) ev
           LEFT JOIN LATERAL (
             SELECT b.unit_cost, b.currency FROM cost.cost_batch b
-            WHERE b.workspace_id = h.workspace_id AND b.variant_id = l.variant_id
+            WHERE b.workspace_id = h.workspace_id AND b.variant_id = ev.v
               AND (b.store_id IS NULL OR b.store_id = h.store_id) AND b.deleted_at IS NULL
               AND b.receipt_date <= {local}
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
@@ -186,15 +184,16 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
             AND NOT {EXCLUDED}
           UNION ALL  -- REQ-174: restatements of closed-month orders, as signed differences;
                      -- they add no order (order_id NULL) and cost at the order's own day
-          SELECT h.store_id, {RESTATED_DAY}, d.variant_id, d.channel_sku, NULL::uuid,
+          SELECT h.store_id, {RESTATED_DAY}, ev.v, d.channel_sku, NULL::uuid,
             {DETAIL[grain]}, d.currency, d.qty, d.item_price, d.promo_discount,
             d.shipping_price, d.item_tax + d.shipping_tax, cb.unit_cost, cb.currency
           FROM ledger.order_restatement d
           JOIN ledger.order_header h ON h.id = d.order_id
           JOIN ws.store s ON s.id = h.store_id
+          CROSS JOIN LATERAL (SELECT {RESTATED_VARIANT} AS v OFFSET 0) ev
           LEFT JOIN LATERAL (
             SELECT b.unit_cost, b.currency FROM cost.cost_batch b
-            WHERE b.workspace_id = h.workspace_id AND b.variant_id = d.variant_id
+            WHERE b.workspace_id = h.workspace_id AND b.variant_id = ev.v
               AND (b.store_id IS NULL OR b.store_id = h.store_id) AND b.deleted_at IS NULL
               AND b.receipt_date <= {local}
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
@@ -244,7 +243,7 @@ def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> l
     return _rows(
         conn,
         f"""
-        SELECT r.store_id, {day} AS day, l.variant_id, {DETAIL[grain]} AS detail, r.currency,
+        SELECT r.store_id, {day} AS day, ev.v AS variant_id, {DETAIL[grain]} AS detail, r.currency,
           sum(r.refunded_amount + r.refunded_shipping) AS refunded,
           sum(r.refunded_tax) AS refunded_tax, sum(r.qty) AS qty,
           coalesce(sum(r.qty) FILTER (WHERE r.return_condition = 'SELLABLE'), 0) AS sellable,
@@ -258,18 +257,19 @@ def refund_aggregates(conn, workspace, stores, start, end, grain="variant") -> l
         FROM ledger.refund_event r JOIN ws.store s ON s.id = r.store_id
         LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
         LEFT JOIN ledger.order_header h ON h.id = r.order_id
-        LEFT JOIN cost.product_variant v ON v.id = l.variant_id
+        CROSS JOIN LATERAL (SELECT {REFUND_VARIANT} AS v OFFSET 0) ev
+        LEFT JOIN cost.product_variant v ON v.id = ev.v
         LEFT JOIN cost.product p ON p.id = v.product_id
         LEFT JOIN LATERAL (
             SELECT b.unit_cost, b.currency FROM cost.cost_batch b
-            WHERE b.workspace_id = r.workspace_id AND b.variant_id = l.variant_id
+            WHERE b.workspace_id = r.workspace_id AND b.variant_id = ev.v
               AND (b.store_id IS NULL OR b.store_id = r.store_id) AND b.deleted_at IS NULL
               AND b.receipt_date <= coalesce({order_day}, {refund_day})
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC
             LIMIT 1) cb ON true
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {EXCLUDED} AND NOT {FREE_ITEM_REMOVAL}
-        GROUP BY r.store_id, {day}, l.variant_id, 4, r.currency""",
+        GROUP BY r.store_id, {day}, ev.v, 4, r.currency""",
         workspace,
         stores,
         start,
@@ -332,9 +332,10 @@ def data_as_of(conn, workspace: UUID, stores: list[UUID]):
     """Latest raw record received for the stores' connectors (freshness, §6.1)."""
     return conn.execute(
         text("""
-        SELECT max(r.received_at) FROM ing.raw_payload r
-        JOIN ing.connector c ON c.id = r.connector_id
-        WHERE r.workspace_id = :ws AND c.store_id = ANY(:stores)"""),
+        SELECT max((SELECT max(r.received_at) FROM ing.raw_payload r
+                    WHERE r.connector_id = c.id AND r.workspace_id = :ws))
+        FROM ing.connector c
+        WHERE c.workspace_id = :ws AND c.store_id = ANY(:stores)"""),
         {"ws": workspace, "stores": stores},
     ).scalar_one()
 
@@ -425,7 +426,7 @@ def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
         conn,
         f"""
         SELECT h.id AS order_id, h.store_id, {day} AS day, h.payment_method, h.order_total,
-               h.currency, l.variant_id, l.qty_ordered AS qty,
+               h.currency, {ORDER_VARIANT} AS variant_id, l.qty_ordered AS qty,
                EXISTS (SELECT 1 FROM ledger.fee_event f
                        JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
                        WHERE f.workspace_id = h.workspace_id AND f.order_id = h.id
@@ -487,30 +488,31 @@ def return_lines(conn, workspace, stores, start, end) -> list[dict]:
     )
 
 
-def courier_actuals(conn, workspace, stores) -> list[dict]:
+def courier_actuals(conn, workspace, stores, start, end, presence=False) -> list[dict]:
     """CALC-105 actual courier components per matched order and currency (positive costs).
     Shipping = forward + COD + other; returns = return + RTO. GST on charges is input tax,
-    treated as recoverable until the entity setting exists (F2)."""
+    treated as recoverable until the entity setting exists (F2). Only orders the book can touch:
+    posted in [start, end], or with a return posted there (its estimate is skipped for the
+    actual). presence=True: one row - does any order of the stores carry either component?"""
     day = ORDER_DAY
-    return [
-        dict(r)
-        for r in conn.execute(
-            text(f"""
-        SELECT h.id AS order_id, h.store_id, {day} AS day, h.ship_country, h.ship_region,
-               c.currency,
+    window = f"""AND ({day} BETWEEN :from AND :to OR EXISTS (SELECT 1 FROM ledger.refund_event r
+              WHERE r.order_id = h.id AND {RETURN_DAY} BETWEEN :from AND :to))"""
+    grouped = f"""
+        SELECT h.id AS order_id, h.store_id, {"NULL::date" if presence else day} AS day,
+               h.ship_country, h.ship_region, c.currency,
                sum(c.forward_charge + c.cod_charge + c.other_charge) AS shipping,
                sum(c.return_charge + c.rto_charge) AS returns
         FROM ing.courier_charge c
         JOIN ledger.order_header h ON h.id = c.matched_order_id
         JOIN ws.store s ON s.id = h.store_id
         WHERE {APPLIED.format(h="h")} AND h.workspace_id = :ws AND h.store_id = ANY(:stores)
-          AND NOT {COSTS_DROPPED}
-        GROUP BY h.id, h.store_id, {day}, h.ship_country, h.ship_region, c.currency"""),
-            {"ws": workspace, "stores": stores},
-        )
-        .mappings()
-        .all()
-    ]
+          AND NOT {COSTS_DROPPED} {"" if presence else window}
+        GROUP BY 1, 2, 3, 4, 5, 6"""
+    if presence:
+        grouped = f"""SELECT coalesce(bool_or(shipping <> 0), false) AS shipping,
+                             coalesce(bool_or(returns <> 0), false) AS returns FROM ({grouped}) g"""
+    params = {"ws": workspace, "stores": stores, "from": start, "to": end}
+    return [dict(r) for r in conn.execute(text(grouped), params).mappings().all()]
 
 
 def courier_unallocated(conn, workspace, stores, start, end) -> list[dict]:
@@ -556,11 +558,11 @@ def order_headers(conn, workspace, order_ids: list) -> dict:
     destination and the products on it. Hashed customer ids only; never names or addresses."""
     rows = (
         conn.execute(
-            text("""
+            text(f"""
         SELECT h.id, h.external_order_id, h.order_name, h.order_ts, s.timezone, h.status,
                h.payment_method,
                h.sales_channel_detail, h.channel, h.store_id, h.ship_country, h.ship_region,
-               h.tags, array_agg(DISTINCT l.variant_id) FILTER (WHERE l.variant_id IS NOT NULL)
+               h.tags, array_agg(DISTINCT {ORDER_VARIANT}) FILTER (WHERE l.variant_id IS NOT NULL)
                  AS variants,
                array_agg(DISTINCT l.channel_sku) AS skus
         FROM ledger.order_header h JOIN ws.store s ON s.id = h.store_id

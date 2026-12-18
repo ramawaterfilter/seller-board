@@ -62,13 +62,13 @@ export function Alerts({ workspace, preview, onSessionExpired, csrf, readOnly }:
           <option value="open">Open</option><option value="resolved">Resolved</option><option value="all">All</option></Select>}</Field>
         <Field label="Priority">{c => <Select {...c} value={priority} onChange={e => setPriority(e.target.value)}>
           <option value="">All</option><option value="major">Major</option><option value="minor">Minor</option></Select>}</Field>
-        {!readOnly && <>
+        {!readOnly && <div className="flex flex-wrap gap-2">
           <Button variant="secondary" disabled={busy} icon={<RefreshCw size={16} aria-hidden="true" />} onClick={check}>Run checks</Button>
           <Button variant="secondary" disabled={busy || !data?.items.some(a => !a.resolved_at)}
-            onClick={() => void run(() => send('POST', '/alerts/resolve-all', workspace, csrf, {}))}>Resolve all</Button></>}
+            onClick={() => void run(() => send('POST', '/alerts/resolve-all', workspace, csrf, {}))}>Resolve all</Button></div>}
         {result && <div role="status"><Text tone="muted" size="xs">{result.raised} new · {result.cleared} cleared</Text></div>}
       </>}
-      footer="Repeat findings are suppressed within each rule's dedup window; alerts clear themselves when the condition goes away. Ad alerts cover spend only.">
+      footer="Repeat findings are suppressed within each rule's repeat window; alerts clear themselves when the condition goes away. Ad alerts cover spend only.">
       <DataTable caption="Alerts" columns={columns} rows={data?.items ?? []} rowKey={a => a.id} loading={list.loading && !data}
         empty={{ title: 'No alerts', detail: status === 'open' ? 'Nothing needs attention right now' : 'No alerts match these filters' }} />
     </Panel>

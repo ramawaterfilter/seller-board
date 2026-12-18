@@ -12,7 +12,8 @@ export function Panel({ title, description, actions, footer, flush = false, clas
         <h2 className="m-0 text-md font-medium leading-6 tracking-normal text-text">{title}</h2>
         {description && <p className="m-0 text-sm text-muted">{description}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {/* items-end: unlabelled buttons line up with the inputs of labelled fields beside them */}
+      {actions && <div className="flex flex-wrap items-end gap-2">{actions}</div>}
     </div>
     <div className={cx(flush ? 'mt-4' : 'p-4 sm:p-5')}>{children}</div>
     {footer && <div className="border-t border-line px-4 py-3 text-xs text-muted sm:px-5">{footer}</div>}

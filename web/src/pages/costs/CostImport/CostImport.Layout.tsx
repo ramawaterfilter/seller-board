@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, Upload } from 'lucide-react';
+import { Download, Plus, Upload } from 'lucide-react';
 import { Badge, Button, Input, Text, Textarea, When } from '../../../components/atoms';
 import { Field, Notice, Panel } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
@@ -24,14 +24,17 @@ const HISTORY: DataColumn<AppliedFile>[] = [
   { key: 'applied', header: 'Applied', cell: h => <When value={h.created_at} tz="Asia/Kolkata" /> },
 ];
 
+// Feed run statuses are API codes (FETCH_FAILED); shown as "Fetch failed".
+const sentence = (code: string) => { const t = code.replaceAll('_', ' ').toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+
 function summary(r: ImportResult) {
   if (r.already_applied) return 'This file was applied earlier';
   return `${r.valid_rows} valid rows · ${r.errors.length} problems${r.unchanged ? ` · ${r.unchanged} unchanged (same cost already on that date)` : ''}${r.batches != null ? ` · ${r.batches} batches added` : ''}`;
 }
 
 export function CostImport(p: CostImportProps) {
-  const history = useApiGet<{ items: AppliedFile[] }>(p.preview || !p.workspace ? null : '/cost-import', p.workspace, p.onSessionExpired);
-  const feeds = useApiGet<{ items: Feed[] }>(p.preview || !p.workspace ? null : '/cogs-feeds', p.workspace, p.onSessionExpired);
+  const history = useApiGet<{ items: AppliedFile[] }>(p.preview || !p.workspace || p.compact ? null : '/cost-import', p.workspace, p.onSessionExpired);
+  const feeds = useApiGet<{ items: Feed[] }>(p.preview || !p.workspace || p.compact ? null : '/cogs-feeds', p.workspace, p.onSessionExpired);
   const { busy, error, run } = useRunner(p.onSessionExpired, () => { history.retry(); feeds.retry(); });
   const [file, setFile] = useState({ name: 'product-costs.csv', content: '' });
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -43,12 +46,13 @@ export function CostImport(p: CostImportProps) {
   const go = (mode: 'validate_only' | 'commit') => void run(async () => {
     const r = await send<ImportResult>('POST', '/cost-import', p.workspace, p.csrf, { mode, file_name: file.name, content: file.content });
     setResult(r); setValidated(mode === 'validate_only' && !r.errors.length ? file.content : '');
+    if (mode === 'commit') p.onApplied?.();
   });
   const feedColumns: DataColumn<Feed>[] = [
-    { key: 'feed', header: 'Feed', rowHeader: true, cell: f => <>{f.name}<Text block tone="muted" size="xs">{f.url}</Text></> },
+    { key: 'feed', header: 'Feed', rowHeader: true, cell: f => <>{f.name}<Text block tone="muted" size="xs" breakAll>{f.url}</Text></> },
     { key: 'last-run', header: 'Last run', cell: f => <When value={f.last_run_at} tz="Asia/Kolkata" /> },
     { key: 'result', header: 'Result', cell: f => (f.last_status === 'ok' ? <Badge tone="success" label={`${f.last_rows ?? 0} batches`} />
-      : f.last_status ? <Badge tone="danger" label={f.last_status.replaceAll('_', ' ').toLowerCase()} /> : '—') },
+      : f.last_status ? <Badge tone="danger" label={sentence(f.last_status)} /> : '—') },
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: f => !p.readOnly && <div className="flex flex-wrap gap-2">
       <Button variant="secondary" disabled={busy || !f.active} aria-label={`Run ${f.name} now`}
         onClick={() => void run(() => send('POST', `/cogs-feeds/${f.id}/run`, p.workspace, p.csrf))}>Run now</Button>
@@ -59,7 +63,8 @@ export function CostImport(p: CostImportProps) {
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || history.error) && <ErrorState message={error || history.error!} />}
+    {(error || history.error || feeds.error) && <ErrorState message={error || history.error || feeds.error!}
+      retry={error ? undefined : () => { history.retry(); feeds.retry(); }} />}
     <Panel title="Import product costs (CSV)"
       actions={<Button variant="secondary" disabled={busy} icon={<Download size={16} aria-hidden="true" />}
         onClick={() => void run(() => downloadFile('/cost-export', p.workspace, 'product-costs.csv'))}>Export current costs</Button>}
@@ -82,11 +87,11 @@ export function CostImport(p: CostImportProps) {
       {result.errors.length > 0 && <DataTable caption="Problems" columns={PROBLEMS} rows={result.errors.map((e, i) => ({ ...e, i }))}
         rowKey={e => String(e.i)} className="mt-4" />}
     </Panel>}
-    {feedProblems && <Panel title={`Problems in the last run of ${feedProblems.name}`} flush>
+    {!p.compact && <>{feedProblems && <Panel title={`Problems in the last run of ${feedProblems.name}`} flush>
       <DataTable caption="Feed problems" columns={PROBLEMS} rows={feedProblems.last_errors.map((e, i) => ({ ...e, i }))} rowKey={e => String(e.i)} />
     </Panel>}
     <Panel title="Recurring cost feeds" flush
-      footer={!p.readOnly && 'Feeds use the same columns and checks as the import. Only public https addresses are allowed; redirects and internal addresses are refused. Runs start here until the background scheduler exists.'}>
+      footer={!p.readOnly && 'Feeds use the same columns and checks as the import. Only public https addresses are allowed. Use Run now to fetch the latest file.'}>
       <DataTable caption="Cost feeds" columns={feedColumns} rows={feeds.data?.items ?? []} rowKey={f => f.id} loading={feeds.loading && !feeds.data}
         empty={{ title: 'No feeds', detail: 'Point to a published CSV (for example a Google Sheet published as CSV).' }} />
       {!p.readOnly && <form aria-label="Add feed" className="grid items-end gap-4 p-4 sm:grid-cols-3 sm:p-5" onSubmit={e => { e.preventDefault();
@@ -94,12 +99,12 @@ export function CostImport(p: CostImportProps) {
         <Field label="Feed name">{c => <Input {...c} required maxLength={80} value={feed.name} onChange={e => setFeed({ ...feed, name: e.target.value })} />}</Field>
         <Field label="Published CSV address (https)">{c => <Input {...c} required type="url" pattern="^https://.+" maxLength={500}
           value={feed.url} onChange={e => setFeed({ ...feed, url: e.target.value.trim() })} />}</Field>
-        <div><Button type="submit" variant="secondary" disabled={busy}>Add feed</Button></div>
+        <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add feed</Button></div>
       </form>}
     </Panel>
     <Panel title="Applied files" flush>
       <DataTable caption="Applied cost files" columns={HISTORY} rows={history.data?.items ?? []} rowKey={h => h.id}
         loading={history.loading && !history.data} empty={{ title: 'Nothing applied yet', detail: 'Applied files appear here.' }} />
-    </Panel>
+    </Panel></>}
   </div>;
 }

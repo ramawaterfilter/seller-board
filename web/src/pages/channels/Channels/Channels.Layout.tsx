@@ -18,6 +18,9 @@ const WORKER_STATE: Record<string, string> = {
   dead: 'Stopped after its automatic retries — check the connection, then Sync now',
 };
 
+/** An API code such as SHOPIFY_UNAVAILABLE as sentence-case words. */
+const words = (code: string) => code.replaceAll('_', ' ').toLowerCase().replace(/^./, c => c.toUpperCase());
+
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return <div className="flex flex-col"><dt><Text size="xs" tone="muted">{label}</Text></dt><dd className="m-0"><Text>{children}</Text></dd></div>;
 }
@@ -32,6 +35,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [adding, setAdding] = useState(false);
+  const [disconnecting, setDisconnecting] = useState('');
   const [stores, setStores] = useState<Store[]>([]);
   const priorJobs = useRef<Record<string, string>>({});
   const canManage = grants.some(g => ['*', 'connectors.manage'].includes(g.function_code) && g.product_scope === '*');
@@ -113,7 +117,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
 
   async function action(c: Connection, name: ConnectionAction) {
     if (busy) return;
-    setBusy(c.id); setError(''); setNotice('');
+    setBusy(`${c.id}:${name}`); setError(''); setNotice('');
     try {
       if (name === 'check' || name === 'sync') {
         const result = await api<{ runner?: 'inline' | 'worker' }>(`/connectors/shopify/${c.id}/${name}`, { method: 'POST', headers, timeoutMs: 60000 });
@@ -142,7 +146,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
     const tz = c.timezone ?? 'UTC';
     const stopped = c.status === 'paused' || c.status === 'disconnected';
     return <Panel key={c.id} title={c.shop_name || c.shop_domain} description={c.shop_domain}
-      actions={<Badge tone={c.status === 'connected' ? 'success' : 'warning'} label={c.status.replaceAll('_', ' ')} />}>
+      actions={<Badge tone={c.status === 'connected' ? 'success' : 'warning'} label={words(c.status)} />}>
       <div className="flex flex-col gap-4">
         <dl className="m-0 grid gap-3 sm:grid-cols-2">
           <Detail label="Country / currency">{c.country} / {c.currency ?? 'Not verified'}</Detail>
@@ -163,20 +167,25 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
         {job && <Notice tone={job.error_code ? 'warning' : 'info'}>
           <Text block weight="medium">Latest sync{trigger}: {worker ? WORKER_STATE[job.state] ?? job.state : job.state}</Text>
           <Text block size="xs" tone="muted">{job.produced_raw_count} new or changed raw records{job.params.stream ? ` · ${job.params.stream}` : ''}</Text>
-          {job.error_code && <Text block size="xs" tone="muted">{job.error_code} · Existing imported records are retained.</Text>}
+          {job.error_code && <Text block size="xs" tone="muted">{words(job.error_code)} · Existing imported records are retained.</Text>}
           {job.state === 'retrying' && job.next_retry_at && <Text block size="xs" tone="muted">
             Retry {(job.attempt ?? 0) + 1} at <When value={job.next_retry_at} tz={tz} />. Sync now retries at once.</Text>}
           {stuck && <Text block size="xs" tone="muted">Is the worker running? See Stores &amp; data sources help.</Text>}
         </Notice>}
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={disabled || running || stopped} icon={<Link2 size={16} aria-hidden="true" />}
-            onClick={() => void action(c, 'check')}>{busy === c.id ? 'Please wait…' : 'Verify connection'}</Button>
-          <Button disabled={disabled || running || c.status !== 'connected'} icon={<RefreshCw size={16} aria-hidden="true" />}
+          <Button variant="secondary" disabled={disabled || running || stopped} loading={busy === `${c.id}:check`}
+            icon={<Link2 size={16} aria-hidden="true" />} onClick={() => void action(c, 'check')}>Verify connection</Button>
+          <Button disabled={disabled || running || c.status !== 'connected'} loading={busy === `${c.id}:sync`}
+            icon={<RefreshCw size={16} aria-hidden="true" />}
             onClick={() => void action(c, 'sync')}>{running ? 'Sync in progress' : 'Sync now'}</Button>
           <Button variant="ghost" disabled={disabled} icon={<Pause size={16} aria-hidden="true" />}
             onClick={() => void action(c, stopped ? 'pending_auth' : 'paused')}>{stopped ? 'Re-enable' : 'Pause'}</Button>
-          <Button variant="ghost" disabled={disabled || c.status === 'disconnected'} icon={<Unplug size={16} aria-hidden="true" />}
-            onClick={() => void action(c, 'disconnected')}>Disconnect locally</Button>
+          {disconnecting === c.id ? <span className="flex flex-wrap gap-2">
+            <Button variant="danger" disabled={disabled} icon={<Unplug size={16} aria-hidden="true" />}
+              onClick={() => { setDisconnecting(''); void action(c, 'disconnected'); }}>Confirm disconnect</Button>
+            <Button variant="ghost" onClick={() => setDisconnecting('')}>Keep connected</Button></span>
+            : <Button variant="ghost" disabled={disabled || c.status === 'disconnected'} icon={<Unplug size={16} aria-hidden="true" />}
+              onClick={() => setDisconnecting(c.id)}>Disconnect locally</Button>}
         </div>
         <ShopifyReporting c={c} workspace={workspace} csrf={csrf} stores={stores} disabled={disabled} onChanged={() => void reload()} onSessionExpired={onSessionExpired} />
       </div>
@@ -185,7 +194,7 @@ export function Channels({ workspace, csrf, grants, preview, onSessionExpired }:
 
   return <div className="flex flex-col gap-4">
     <Panel title="Shopify connections" description="Each store has its own access, currency, timezone and sync history"
-      actions={<Button disabled={disabled || !canManage} icon={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(!adding)}>Add store</Button>}>
+      actions={<Button disabled={disabled || !canManage} aria-expanded={adding} icon={<Plus size={16} aria-hidden="true" />} onClick={() => setAdding(!adding)}>Add store</Button>}>
       <Notice tone="info"><Text weight="medium">Read-only integration</Text> · No customer names, emails or addresses imported</Notice>
     </Panel>
     {error && <ErrorState message={error} retry={() => { setError(''); void reload(); }} />}

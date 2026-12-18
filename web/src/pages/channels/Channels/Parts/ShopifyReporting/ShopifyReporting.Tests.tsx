@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ShopifyReporting } from './ShopifyReporting.Component';
@@ -45,9 +45,12 @@ describe('REQ-123 Shopify data into reports (SCR-100)', () => {
     await screen.findByText('Matches');
     fireEvent.click(screen.getByRole('button', { name: 'Privacy requests' }));
     await screen.findByRole('rowheader', { name: 'customers/redact' });
-    vi.spyOn(window, 'prompt').mockReturnValue('only hashed ids held');
     fireEvent.click(screen.getByRole('button', { name: 'Mark customers/redact handled' }));
-    await waitFor(() => expect(posts().some(([u]) => u.endsWith('/gdpr/g1/handled'))).toBe(true));
+    const dialog = await screen.findByRole('dialog', { name: 'Mark customers/redact handled' });
+    fireEvent.change(within(dialog).getByLabelText('How was this request handled?'), { target: { value: 'only hashed ids held' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Mark handled' }));
+    await waitFor(() => expect(posts()).toContainEqual([expect.stringMatching(/\/gdpr\/g1\/handled$/), { notes: 'only hashed ids held' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect((await axe.run(container)).violations.map(v => v.id)).toEqual([]);
   });
 });

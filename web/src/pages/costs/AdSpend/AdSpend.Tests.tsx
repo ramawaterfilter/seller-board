@@ -75,7 +75,7 @@ describe('REQ-117 manual ad spend (SCR-030 tab, CALC-079)', () => {
   it('deletes an entered month after confirmation', async () => {
     render(<AdSpend {...base} readOnly={false} />, { wrapper: withDirectory('INR') });
     await screen.findByText('Manual (estimate)');
-    fireEvent.click(screen.getAllByRole('button').find(b => b.textContent === 'Delete SYNTH Meta India 2026-10')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete SYNTH Meta India 2026-10' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toContain('/ad-spend/accounts/a1/months/2026-10');

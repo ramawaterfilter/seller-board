@@ -49,12 +49,12 @@ export function Suppliers({ workspace, csrf, preview, readOnly, onSessionExpired
           onChange={e => setDraft({ ...draft, ship_days: e.target.value.trim() })} />}</Field>
         <Field label="Payment terms">{c => <Input {...c} maxLength={120} value={draft.payment_terms}
           onChange={e => setDraft({ ...draft, payment_terms: e.target.value })} />}</Field>
-        <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add</Button></div>
+        <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Add supplier</Button></div>
       </div>
     </Panel>}
     <Panel title="Suppliers" flush>
-      <DataTable caption="Suppliers" columns={COLUMNS} rows={list.data?.items ?? []} rowKey={s => s.id} loading={list.loading && !list.data}
-        empty={{ title: 'No suppliers', detail: 'Add the factories and vendors you buy from' }} />
+      {(list.data || !list.error) && <DataTable caption="Suppliers" columns={COLUMNS} rows={list.data?.items ?? []} rowKey={s => s.id}
+        loading={list.loading && !list.data} empty={{ title: 'No suppliers', detail: 'Add the factories and vendors you buy from' }} />}
     </Panel>
   </div>;
 }

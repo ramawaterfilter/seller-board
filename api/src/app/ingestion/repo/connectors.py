@@ -41,8 +41,9 @@ async def get(session, workspace, connector_id, *, lock=False):
         (
             await session.execute(
                 text(
+                    # the hidden manual ad-spend connector is no connection (404, not a 500)
                     "SELECT * FROM ing.connector WHERE id=:id AND workspace_id=:ws"
-                    + (" FOR UPDATE" if lock else "")
+                    " AND config->>'manual_ad_spend' IS NULL" + (" FOR UPDATE" if lock else "")
                 ),
                 {"id": connector_id, "ws": workspace},
             )

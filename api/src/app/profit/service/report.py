@@ -15,7 +15,7 @@ from app.profit.domain import calcs, pnl
 from app.profit.domain.pnl import Components
 from app.profit.repo import b2b as b2b_read
 from app.profit.repo import read
-from app.profit.service.book import add_b2b, add_expenses, build_book
+from app.profit.service.book import Lookups, add_b2b, add_expenses, build_book
 from app.profit.service.cells import (
     ALLOCATION_QUANTUM,
     ZERO,
@@ -52,6 +52,7 @@ __all__ = [
     "Book",
     "Cell",
     "Fx",
+    "Lookups",
     "ZoneInfo",
     "add_b2b",
     "add_courier_unallocated",

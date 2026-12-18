@@ -75,11 +75,11 @@ describe('REQ-015 Regions (SCR-014)', () => {
     const { container } = withFilter(<Regions {...props} />);
     await screen.findByRole('rowheader', { name: /Karnataka/ });
     expect(screen.getByRole('rowheader', { name: /Unknown destination/ })).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Karnataka: 1000.0000 INR' }).getAttribute('data-heat')).toBe('4');
+    expect(screen.getByRole('button', { name: 'Karnataka: ₹1,000.00' }).getAttribute('data-heat')).toBe('4');
     expect(screen.getByRole('button', { name: 'Tamil Nadu: amount unavailable' }).getAttribute('data-heat')).toBe('unavailable');
     expect((screen.getByRole('button', { name: 'Kerala: no matching records' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Net profit' }));
-    expect(screen.getByRole('button', { name: 'Tamil Nadu: -5.0000 INR' }).getAttribute('data-heat')).toContain('neg-');
+    expect(screen.getByRole('button', { name: 'Tamil Nadu: -₹5.00' }).getAttribute('data-heat')).toContain('neg-');
     fireEvent.click(screen.getByRole('button', { name: /View orders for Karnataka/ }));
     await screen.findByRole('rowheader', { name: 'SYNTH-IN-20261001-01' });
     expect(urls().some(u => u.includes('/profit/order-items?') && u.includes('region=IN-KA'))).toBe(true);

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Plus } from 'lucide-react';
-import { Badge, Button, Checkbox, Input, MoneyText, Select, Text } from '../../../components/atoms';
+import { Badge, Button, Checkbox, formatMoney, Input, MoneyText, Select, Text } from '../../../components/atoms';
 import { Field, Panel, StatCard } from '../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
@@ -42,7 +42,7 @@ const AGING: DataColumn<AgingRow>[] = [
   ...BUCKETS.map((b): DataColumn<AgingRow> => ({ key: b, header: `${b} days`, align: 'right', cell: c => strong(c, c.buckets[b]) })),
   { key: 'outstanding', header: 'Outstanding', align: 'right', cell: c => strong(c, c.outstanding) },
   { key: 'dso', header: 'DSO', align: 'right', cell: c => (c.total ? '' : c.dso ?? '—') },
-  { key: 'ecl', header: 'ECL', align: 'right', cell: c => <MoneyText value={inr(c.ecl)} /> },
+  { key: 'ecl', header: 'Expected loss', align: 'right', cell: c => strong(c, c.ecl) },
   { key: 'available', header: 'Available credit', align: 'right', cell: c => (c.total ? '' : <MoneyText value={inr(c.available_credit)} />) },
 ];
 const INVOICES: DataColumn<Inv>[] = [
@@ -99,7 +99,7 @@ export function Collections(p: CollectionsProps) {
         : x.certificate_ref && <Text block size="xs">Form {x.tds_form} · {x.certificate_ref} · {x.certificate_date}</Text>}</> : null) },
     { key: 'charges', header: 'Charges', align: 'right', cell: x => <MoneyText value={money(x.bank_charges, x.currency)} /> },
     { key: 'allocated', header: 'Allocated', align: 'right', cell: x => <MoneyText value={money(x.allocated, x.currency)} /> },
-    { key: 'status', header: 'Status', cell: x => (x.reversal_of ? <Badge tone="neutral" label={`Reversal: ${x.reason ?? ''}`} />
+    { key: 'status', header: 'Status', cell: x => (x.reversal_of ? <Badge tone="neutral" label={x.reason ? `Reversal: ${x.reason}` : 'Reversal'} />
       : x.reversed ? <Badge tone="danger" label="Reversed" /> : <Badge tone="success" label="Recorded" />) },
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: x => p.canApprove && !x.reversal_of && !x.reversed &&
       <Button variant="secondary" disabled={busy} aria-label={`Reverse receipt of ${x.receipt_date}`} onClick={() => {
@@ -109,7 +109,7 @@ export function Collections(p: CollectionsProps) {
   ];
 
   return <div className="flex flex-col gap-4">
-    {(error || data.error) && <ErrorState message={error || data.error!} />}
+    {(error || data.error) && <ErrorState message={error || data.error!} retry={error ? undefined : data.retry} />}
     {d && <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Receivables summary">
       <StatCard label="Outstanding" value={<MoneyText value={inr(d.outstanding)} />} detail={`After receipts, TDS and credit notes · as of ${d.as_of}`} />
       <StatCard label="Expected credit loss (estimate)" value={<MoneyText value={inr(d.ecl)} />} detail="Bucket × loss rate; TDS never counts as bad debt" />
@@ -147,12 +147,12 @@ export function Collections(p: CollectionsProps) {
         <Field label="Bank charges">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.bank_charges} onChange={trimmed('bank_charges')} />}</Field>
         <Field label="Apply to" className="sm:col-span-2">{c => <Select {...c} value={r.invoice_id} onChange={e => setR({ ...r, invoice_id: e.target.value })}>
           <option value="">Oldest open invoices first</option>
-          {openFor.map(i => <option key={i.id} value={i.id}>{i.doc_no} · {i.outstanding} {i.currency} open</option>)}</Select>}</Field>
+          {openFor.map(i => <option key={i.id} value={i.id}>{i.doc_no} · {formatMoney(i.outstanding, i.currency) ?? '—'} open</option>)}</Select>}</Field>
         <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Record receipt</Button></div>
       </div>
     </Panel></form>}
     <Panel title="Receipts" flush>
-      <DataTable caption="Receipts" columns={receipts} rows={d?.receipts ?? []} rowKey={x => x.id}
+      <DataTable caption="Receipts" columns={receipts} rows={d?.receipts ?? []} rowKey={x => x.id} loading={data.loading && !d}
         empty={{ title: 'No receipts', detail: 'Record money received against posted invoices.' }} />
     </Panel>
     <Panel title="TDS certificates by quarter" flush
@@ -182,12 +182,13 @@ function TdsCertificate(p: CollectionsProps & { customers: { id: string; legal_n
   const trimmed = (k: keyof typeof blank) => (e: { target: { value: string } }) => setC({ ...c, [k]: e.target.value.trim() });
   return <form onSubmit={submit} aria-label="Record TDS certificate"><Panel title="Record TDS certificate"
     footer="TDS stays expected until the customer's certificate for the quarter is recorded. A certificate is recorded once per customer and quarter.">
+    <div className="flex flex-col gap-4">
     {error && <ErrorState message={error} />}
     <div className={FORM}>
       <Field label="Deductor (customer)" className="sm:col-span-2">{f => <Select {...f} required value={c.customer_id}
         onChange={e => setC({ ...c, customer_id: e.target.value })}><option value="">Choose…</option>
         {p.customers.map(x => <option key={x.id} value={x.id}>{x.legal_name} · {x.customer_code}</option>)}</Select>}</Field>
-      <Field label="Financial year" hint="For example 2026-27">{f => <Input {...f} required pattern="^20\d{2}-\d{2}$" value={c.fy} onChange={trimmed('fy')} />}</Field>
+      <Field label="Financial year">{f => <Input {...f} required placeholder="2026-27" pattern="^20\d{2}-\d{2}$" value={c.fy} onChange={trimmed('fy')} />}</Field>
       <Field label="Quarter">{f => <Select {...f} value={c.quarter} onChange={e => setC({ ...c, quarter: e.target.value })}>
         <option value="1">Q1 (Apr–Jun)</option><option value="2">Q2 (Jul–Sep)</option><option value="3">Q3 (Oct–Dec)</option>
         <option value="4">Q4 (Jan–Mar)</option></Select>}</Field>
@@ -195,7 +196,8 @@ function TdsCertificate(p: CollectionsProps & { customers: { id: string; legal_n
       <Field label="Certificate date">{f => <Input {...f} type="date" required value={c.certificate_date}
         onChange={e => setC({ ...c, certificate_date: e.target.value })} />}</Field>
       <Field label="TDS amount on certificate (INR)">{f => <Input {...f} required inputMode="decimal" pattern={AMOUNT} value={c.amount} onChange={trimmed('amount')} />}</Field>
-      <div><Button type="submit" variant="secondary" disabled={busy}>Record certificate</Button></div>
+      <div><Button type="submit" disabled={busy} icon={<Plus size={16} aria-hidden="true" />}>Record certificate</Button></div>
+    </div>
     </div>
   </Panel></form>;
 }
@@ -207,6 +209,8 @@ function CollectionPolicy(p: CollectionsProps & { onSaved: () => void }) {
   return <Panel title="Collection policy" description="Loss rates are management estimates">
     <div className="flex flex-col gap-6">
       {error && <ErrorState message={error} />}
+      {list.error && <ErrorState message={list.error} retry={list.retry} />}
+      {list.loading && !list.data && <Text as="p" size="sm" tone="muted">Loading…</Text>}
       {(list.data?.items ?? []).map(pol => {
         const f = edit[pol.legal_entity_id] ?? pol;
         const set = (patch: Partial<Policy>) => setEdit({ ...edit, [pol.legal_entity_id]: { ...f, ...patch } });

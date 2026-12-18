@@ -69,7 +69,8 @@ export function B2BImport(p: B2BImportProps) {
   ] : [];
 
   return <div className="flex flex-col gap-4">
-    {error && <ErrorState message={error} />}
+    {!p.canWrite && <Notice tone="warning">Read only: changes on this screen need the B2B maker role and are not available in demo workspaces</Notice>}
+    {(error || history.error) && <ErrorState message={error || history.error!} retry={error ? undefined : history.retry} />}
     <Panel title={k.title} footer={k.footer}>
       <div className="flex max-w-3xl flex-col gap-4">
         <div className="grid gap-4 sm:grid-cols-2">

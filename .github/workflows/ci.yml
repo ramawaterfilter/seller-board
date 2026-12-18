@@ -53,7 +53,7 @@ jobs:
       - name: Hygiene, ruff, register IDs, golden vectors (pre-commit)
         run: uv run pre-commit run --all-files --show-diff-on-failure
         env:
-          SKIP: no-commit-to-branch,web-typecheck
+          SKIP: no-commit-to-branch,web-typecheck,web-lint  # web hooks run in the web job (needs npm ci)
       - name: Migrations round trip and single head
         run: |
           uv run alembic -c api/alembic.ini upgrade head
@@ -81,5 +81,7 @@ jobs:
       - run: npm ci
       - name: Unit, a11y and IP tests (vitest)
         run: npm test
+      - name: Lint (eslint)
+        run: npm run lint
       - name: Typecheck and build
         run: npm run build

@@ -62,4 +62,18 @@ describe('REQ-059 / REQ-086 Purchase orders (SCR-061)', () => {
     const results = await axe.run(container);
     expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
   });
+
+  it('cancels an order only after a second, explicit click', async () => {
+    routes[1] = ['/inventory/purchase-orders', { items: [{ ...PO, status: 'ordered' }] }];
+    try {
+      withFilter(<PurchaseOrders {...props} csrf="c" readOnly={false} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel PO-SYNTH-002' }));
+      expect(writes()).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Keep order' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel PO-SYNTH-002' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm cancel PO-SYNTH-002' }));
+      await waitFor(() => expect(writes()).toHaveLength(1));
+      expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ revision: 3, status: 'cancelled' });
+    } finally { routes[1] = ['/inventory/purchase-orders', { items: [PO] }]; }
+  });
 });

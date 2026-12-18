@@ -261,6 +261,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   "Warehouses & locations" and "Stock feeds" on SCR-064 (?tab=locations|feeds; no register SCR
   id fits). Feed locations are stored with the existing location_map source '3pl_file'.
   Owner step: create warehouses, map the 4 Shopify locations, add the published Sheet CSV link.
+- WP-34 Missing data panel (2026-12-18): SCR-130 bar "Missing data" dialog (tabs COGS /
+  Courier / Payment fees / Other) over `GET /data-quality/items`, with the existing cost and
+  courier imports in place; COURIER_PARTIAL is a bar check and is no longer raised by a
+  payment-fee rule alone.
+- UI/UX pass (2026-12-18): shared alignment / table / channel-label fixes plus five per-area
+  audits (84 files); see CHANGELOG for the list and the items left for later.
+- SKU mapping (2026-12-18): unmatched channel SKUs are mapped to a product from the Missing
+  data COGS tab (`POST /products/sku-map`), past orders replayed from raw.
 
 ## Verification
 
@@ -329,6 +337,14 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 
 ## Next concrete task
 
+2026-12-18 run-and-audit pass: the dashboard 500s are fixed (per-row posted-day / merge
+function calls + missing planner statistics; migration 0035_report_indexes); security, logic,
+performance and web audits ran in parallel and their confirmed findings are fixed (CHANGELOG).
+Apply 0035 on the local DB. Performance audit items done (courier actuals windowed per book;
+lookups shared by the books of one request). Not done: a raw-date pre-filter on posted-day
+queries (relies on PERIOD_NOT_ENDED, which the DB does not enforce). `npm run lint` runs ESLint 9 (owner approved 2026-12-18; also a pre-commit hook).
+
+
 Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16), branch
 wp-03/architecture-phase-1 (pushed). Web phases 0-6 DONE: every screen (52 + Login + workspace
 picker) in pages/<group>/<Screen>/, built only from components/{atoms,molecules,organisms,
@@ -356,6 +372,9 @@ fetches Order.name (ledger.order_header.order_name, migration 0028; refunds, Ord
 matching) and ProductVariant.barcode (-> cost.sku_map ean / upc); the next Shopify API bump must
 switch barcode -> barcodes { type value } (deprecated in newer versions; see the contract).
 Products: Hide / Show hidden shipped (display filter; test orders leave totals via Order rules).
+Products: Merge into... (2026-12-17, migration 0034_variant_merge): a duplicate Shopify variant counts
+under its target with the target's COGS in open months (cost.effective_variant, read-time; closed
+months frozen). Manual ad spend tab on Expenses (0033). Migrations to apply locally: up to 0034.
 Follow-ups: cost forms now default to the store / reporting currency (never a silent INR);
 refunds and Order items show the Shopify order name (#1001; '#<number>' from the gid for
 orders synced before names were fetched); '*' grant on user.finance in Phoenix Water UK (05:00 UTC, 2026-12-16) confirmed as intended

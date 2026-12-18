@@ -3,6 +3,7 @@ export * from './DataQualityBar';
 export * from './DataTable';
 export * from './Dialog';
 export * from './LineageDrawer';
+export * from './MissingData';
 export * from './RegionTileMap';
 export * from './ReportFilters';
 export * from './ReportTable';

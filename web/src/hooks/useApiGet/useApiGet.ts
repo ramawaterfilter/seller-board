@@ -8,7 +8,7 @@ export const RETRY_MS = 3000;
 /** A server error (5xx) or a dropped connection is often a moment (e.g. the API restarting);
     client errors (4xx) are answers and are shown at once. */
 const transient = (error: unknown) =>
-  error instanceof ApiError ? error.status >= 500 : error instanceof TypeError;
+  error instanceof ApiError ? error.status === 0 || error.status >= 500 : error instanceof TypeError;
 
 /** GET with abort on change; 401 hands control back to the session owner. A transient failure
     is retried once after RETRY_MS before the error is shown. */

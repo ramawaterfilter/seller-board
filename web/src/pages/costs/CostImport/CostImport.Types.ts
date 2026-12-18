@@ -1,4 +1,6 @@
-export interface CostImportProps { workspace: string; csrf: string; preview: boolean; readOnly: boolean; onSessionExpired: () => void }
+export interface CostImportProps { workspace: string; csrf: string; preview: boolean; readOnly: boolean; onSessionExpired: () => void;
+  /** Import panel only (missing data dialog); onApplied runs after a successful apply. */
+  compact?: boolean; onApplied?: () => void }
 
 /** `unchanged`: rows matching an existing batch with the same cost and date (skipped re-sends). */
 export interface ImportResult { rows: number; valid_rows: number; unchanged?: number; errors: ImportProblem[]; batches?: number; already_applied?: boolean }

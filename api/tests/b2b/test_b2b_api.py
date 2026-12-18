@@ -1900,3 +1900,28 @@ def test_b2b_regions_by_place_of_supply(env):
         summed = sum((Decimal(p["amount"]) for p in parts if p), Decimal(0))
         assert abs(summed - Decimal(total[metric]["amount"])) <= Decimal("0.0001") * len(parts)
     assert body["totals"]["sales"] == total["sales"]
+
+
+@pytest.mark.req("REQ-174")
+def test_posted_b2b_lines_bound_a_product_merge(env):
+    """A merge starts after the latest closed month of every store the duplicate sold in; posted
+    B2B lines map through cost.effective_variant too, so their store counts (audit 2026-12-18)."""
+    from uuid import UUID
+
+    from app.costing.repo.merges import sold_stores
+
+    with env["engine"].connect() as c:
+        b2b_stores = set(
+            c.execute(
+                text("""SELECT DISTINCT store_id FROM b2b.v_posted_sales_fact
+                        WHERE workspace_id = :ws AND variant_id = :v"""),
+                {"ws": env["workspace"], "v": env["variant"]},
+            ).scalars()
+        )
+    assert b2b_stores  # the seeded B2B book posts this variant
+
+    async def stores():
+        async with env["client"].app.state.database.transaction(env["workspace"]) as s:
+            return set(await sold_stores(s, env["workspace"], UUID(env["variant"])))
+
+    assert b2b_stores <= env["client"].portal.call(stores)

@@ -27,7 +27,7 @@ describe('REQ-001 sign in with MFA (SCR-001)', () => {
   it('keeps the mockup copy with the "Sign in" headline and passes axe', async () => {
     const { container } = renderLogin();
     for (const text of ['ONE CLEAR VIEW OF YOUR BUSINESS', 'YOUR WORKSPACE AWAITS', 'Sign in',
-      'Sign in to Rama Commerce Intelligence.', 'Preview has no account access or business data.']) {
+      'Enter your email address and password to continue.', 'Preview has no account access or business data.']) {
       expect(screen.getByText(text)).toBeDefined();
     }
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Know where yourprofit comes from.');

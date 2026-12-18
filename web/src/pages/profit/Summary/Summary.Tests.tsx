@@ -139,7 +139,7 @@ describe('REQ-005', () => {
   it('flags stale data older than 24 h', async () => {
     asOf = { 'in-1': FRESH, 'uk-1': '2026-01-01T00:00:00+00:00' };
     renderSummary();
-    expect(await screen.findByText('STALE')).toBeDefined();
+    expect(await screen.findByText('Stale data')).toBeDefined();
     expect(screen.getByText(/Last sync over 24 h ago: Amazon UK SYNTH/)).toBeDefined();
   });
 

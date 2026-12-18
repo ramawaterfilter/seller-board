@@ -46,12 +46,12 @@ describe('COGS batches (SCR-021)', () => {
   it('edits with the row revision and deletes only after confirmation', async () => {
     render(<CogsBatches {...base} readOnly={false} variantId="v1" onOpenBatches={() => undefined} />);
     await screen.findByText('2026-09-21');
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit batch starting 2026-09-21' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ revision: 3, unit_cost: '560.0000' });
-    await screen.findByRole('button', { name: 'Delete' });
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await screen.findByRole('button', { name: 'Delete batch starting 2026-09-21' });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete batch starting 2026-09-21' }));
     expect(writes()).toHaveLength(1);   // first click only asks for confirmation
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));
     await waitFor(() => expect(writes()).toHaveLength(2));
@@ -85,7 +85,7 @@ describe('COGS batches (SCR-021)', () => {
     render(<CogsBatches {...base} readOnly variantId="v1" onOpenBatches={() => undefined} />);
     await screen.findByText('2026-09-21');
     expect(screen.queryByRole('form', { name: 'Add cost batch' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
     expect(screen.getByText(/Read only/)).toBeDefined();
   });
 

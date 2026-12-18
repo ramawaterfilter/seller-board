@@ -22,6 +22,7 @@ describe('REQ-056 stock feeds (WP-15)', () => {
   it('validates, runs, shows problems and adds a feed', async () => {
     const { container } = render(<StockFeeds {...props} />);
     await screen.findByText('Every 6 hours');
+    expect(screen.getByText('Invalid rows')).toBeTruthy();  // badge in sentence case, not the API code
     runReply = { status: 'ok', rows: 2, valid_rows: 2, snapshots: 0, skipped: {}, problems: [], locations: ['SYNTH Bay'] };
     fireEvent.click(screen.getByRole('button', { name: 'Validate SYNTH sheet' }));
     await screen.findByText('SYNTH sheet: 2 rows OK · ready to run');
@@ -29,7 +30,7 @@ describe('REQ-056 stock feeds (WP-15)', () => {
       problems: [{ row: 2, field: 'location', message: 'Location is not mapped to a warehouse yet.' }] };
     fireEvent.click(screen.getByRole('button', { name: 'Run SYNTH sheet now' }));
     await screen.findByText('Location is not mapped to a warehouse yet.');
-    expect(screen.getByText('SYNTH sheet: invalid rows · 1 problems, nothing written')).toBeTruthy();
+    expect(screen.getByText('SYNTH sheet: invalid rows · 1 problem, nothing written')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Show problems of SYNTH sheet' }));
     await screen.findByText('No product with this SKU.');
     fireEvent.change(screen.getByRole('textbox', { name: 'Feed name' }), { target: { value: 'SYNTH 3PL' } });

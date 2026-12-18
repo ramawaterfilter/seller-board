@@ -54,8 +54,8 @@ export function StockHistory({ workspace, preview, onSessionExpired }: StockHist
   return <div className="flex flex-col gap-4">
     {body.error && <ErrorState message={body.error} retry={body.retry} />}
     <Panel title="Stock reconciliation" description={data && `${data.from} to ${data.to}`} flush
-      actions={(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.items.length}
-        icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}>
+      actions={<div className="flex gap-2">{(['csv', 'xlsx'] as const).map(k => <Button key={k} variant="secondary" disabled={!data?.items.length}
+        icon={<Download size={16} aria-hidden="true" />} onClick={() => exportAs(k)}>{k.toUpperCase()}</Button>)}</div>}>
       {(data || body.loading) && <DataTable caption="Open + received − shipped − removed ± adjustments vs reported close"
         columns={columns} rows={data?.items ?? []} rowKey={r => `${r.warehouse_id}-${r.variant_id}`} loading={body.loading && !data}
         empty={{ title: 'No stock movements', detail: 'Stock counts and movements in this period appear here' }} />}
