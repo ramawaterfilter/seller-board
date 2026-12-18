@@ -766,7 +766,12 @@ def test_sync_first_window_then_cursor_and_auto_normalize(env, monkeypatch):
         client.searches[1] == "updated_at:>='2026-12-11T04:00:00+00:00'"
     )  # later runs: changes since the cursor
     call(env, "POST", f"/connectors/shopify/{cid}/sync?full=true")
-    assert client.searches[2].startswith("created_at:>=")  # full: the 60-day window again
+    full = client.searches[2]  # full: the 60-day window AND changes since the cursor
+    assert full.startswith("created_at:>=") and full.endswith(
+        "OR updated_at:>='2026-12-11T04:00:00+00:00'"
+    )
+    call(env, "POST", f"/connectors/shopify/{cid}/sync")
+    assert client.searches[3] == "updated_at:>='2026-12-11T04:00:00+00:00'"  # flag cleared
 
 
 @pytest.mark.db
@@ -876,3 +881,150 @@ def test_shopify_payments_fees_replace_the_estimate_per_order(env):
     ]
     again = call(env, "POST", f"/connectors/shopify/{cid}/normalize").json()["payment_fees"]
     assert again["fees_written"] == 0 and again["fees_unchanged"] == 2
+
+
+def test_blank_sku_cannot_be_mapped(env):
+    r = call(
+        env,
+        "POST",
+        "/products/sku-map",
+        json={"store_id": str(env["store"]), "channel_sku": "   ", "variant_id": str(uuid4())},
+    )
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+STORE_SQL = """SELECT s.id, s.name, s.market, s.currency, s.timezone, s.tax_basis, s.channel,
+       s.shipping_policy, s.legal_entity_id, le.name AS entity_name, c.kind AS channel_kind
+FROM ws.store s LEFT JOIN ws.legal_entity le ON le.id = s.legal_entity_id
+JOIN ws.channel c ON c.code = s.channel WHERE s.id = :s"""
+
+
+def month_payment_fees(env, start, end):
+    from app.profit.service.book import build_book
+    from app.profit.service.cells import total
+
+    with env["engine"].begin() as c:
+        c.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(env["ws"])})
+        store = dict(c.execute(text(STORE_SQL), {"s": env["store"]}).mappings().one())
+        return total(build_book(c, env["ws"], [store], start, end, "INR").cells).payment_fees
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-174")
+def test_late_actual_fee_leaves_the_closed_month_and_reverses_its_estimate(env):
+    """An actual fee recorded after its order's month closed: the closed month keeps its rule
+    estimate; the first open month gets the actual plus the estimate's reversal (actual once)."""
+    from datetime import date
+
+    cid = env["connector"]
+    with env["engine"].begin() as c:
+        c.execute(
+            text("UPDATE ing.connector SET store_id = :s WHERE id = :c AND store_id IS NULL"),
+            {"s": env["store"], "c": cid},
+        )
+        c.execute(
+            text("""INSERT INTO cost.payment_fee_rule(workspace_id,store_id,name,mode,gateway_pct,currency,starts_on)
+                    VALUES (:ws,:s,'SYNTH 2%','rule',0.02,'INR','2026-01-01')"""),
+            {"ws": env["ws"], "s": env["store"]},
+        )
+    created = "2026-03-10T10:00:00+05:30"
+    v1 = order_node(9401, created=created)
+    raw(env, "order", v1)
+    for ln in line_nodes(9401):
+        raw(env, "order_line", ln, parent=v1["id"])
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    march = (date(2026, 3, 1), date(2026, 3, 31))
+    april = (date(2026, 4, 1), date(2026, 4, 30))
+    before = month_payment_fees(env, *march)
+    assert before == Decimal("-46.98")  # 2 % of 2349.00
+    with env["engine"].begin() as c:
+        c.execute(
+            text("""INSERT INTO ws.period(workspace_id,store_id,grain,period_key,starts_at,ends_at,is_closed,closed_at,close_hash)
+                    VALUES (:ws,:s,'month','2026-03','2026-02-28T18:30:00Z','2026-03-31T18:30:00Z',true,now(),'synth')"""),
+            {"ws": env["ws"], "s": env["store"]},
+        )
+    v2 = order_node(9401, created=created, updated="2026-12-18T10:00:00+05:30")
+    v2["transactions"][0]["fees"] = [fee_node(9401, "40.00")]
+    raw(env, "order", v2)
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    assert month_payment_fees(env, *march) == before  # closed month unchanged
+    assert month_payment_fees(env, *april) == Decimal("6.98")  # -40.00 actual + 46.98 reversal
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-123")
+def test_mapping_a_sku_never_skips_a_newer_raw_versions_refund(env):
+    """A newer raw version (with a refund) arrives before normalize; mapping its SKU must not mark
+    the order as written: the next normalize writes the refund and the mapped product."""
+    cid = env["connector"]
+    with env["engine"].begin() as c:
+        c.execute(
+            text("UPDATE ing.connector SET store_id = :s WHERE id = :c AND store_id IS NULL"),
+            {"s": env["store"], "c": cid},
+        )
+    created = "2026-12-01T10:00:00+05:30"
+    v1 = order_node(9301, created=created)
+    lines = line_nodes(9301, sku_a="SYNTH-AUDIT-UNMAPPED")
+    lines[0]["variant"] = None
+    raw(env, "order", v1)
+    for ln in lines:
+        raw(env, "order_line", ln, parent=v1["id"])
+    assert call(env, "POST", f"/connectors/shopify/{cid}/normalize").status_code == 200
+    refund = {
+        "id": "gid://shopify/Refund/93011",
+        "at": "2026-12-05T10:00:00+05:30",
+        "total": "1000.00",
+        "line": "1000.00",
+    }
+    v2 = order_node(9301, created=created, updated="2026-12-05T10:00:00+05:30", refunds=[refund])
+    raw(env, "order", v2)
+    with env["engine"].connect() as c:
+        target = c.execute(
+            text("SELECT id FROM cost.product_variant WHERE workspace_id = :ws LIMIT 1"),
+            {"ws": env["ws"]},
+        ).scalar_one()
+    body = {"store_id": str(env["store"]), "channel_sku": "SYNTH-AUDIT-UNMAPPED"}
+    r = call(env, "POST", "/products/sku-map", json=body | {"variant_id": str(target)})
+    assert r.status_code == 201 and r.json()["orders_rematched"] == 0  # newer raw: normalize's job
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    with env["engine"].connect() as c:
+        refunds = c.execute(
+            text("""SELECT count(*) FROM ledger.refund_event r JOIN ledger.order_header h
+                    ON h.id = r.order_id WHERE h.external_order_id = :e AND h.workspace_id = :ws"""),
+            {"e": v1["id"], "ws": env["ws"]},
+        ).scalar_one()
+        variant = c.execute(
+            text("""SELECT l.variant_id FROM ledger.order_line l JOIN ledger.order_header h
+                    ON h.id = l.order_id WHERE h.external_order_id = :e
+                    AND l.channel_sku = 'SYNTH-AUDIT-UNMAPPED' AND h.workspace_id = :ws"""),
+            {"e": v1["id"], "ws": env["ws"]},
+        ).scalar_one()
+    assert refunds == 1 and variant == target
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-123")
+def test_a_fee_waits_for_its_order_and_is_then_linked(env):
+    """An order whose lines are not synced yet is not written; its fee is not written either (no
+    unlinked fee next to a later estimate). Once the lines arrive, the fee is linked to it."""
+    cid = env["connector"]
+    with env["engine"].begin() as c:
+        c.execute(
+            text("UPDATE ing.connector SET store_id = :s WHERE id = :c AND store_id IS NULL"),
+            {"s": env["store"], "c": cid},
+        )
+    order = order_node(9501, created="2026-11-22T10:00:00+05:30")
+    order["transactions"][0]["fees"] = [fee_node(9501, "12.00")]
+    raw(env, "order", order)  # lines not synced yet
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    fee_sql = """SELECT h.external_order_id FROM ledger.fee_event f
+                 LEFT JOIN ledger.order_header h ON h.id = f.order_id
+                 WHERE f.store_id = :s AND f.external_event_id = :id"""
+    params = {"s": env["store"], "id": "gid://shopify/TransactionFee/9501"}
+    with env["engine"].connect() as c:
+        assert c.execute(text(fee_sql), params).all() == []
+    for ln in line_nodes(9501):
+        raw(env, "order_line", ln, parent=order["id"])
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    with env["engine"].connect() as c:
+        assert c.execute(text(fee_sql), params).all() == [(order["id"],)]

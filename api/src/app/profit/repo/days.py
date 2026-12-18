@@ -17,6 +17,14 @@ POSTED = (
 )
 ORDER_LOCAL = LOCAL_DAY.format(ts="h.order_ts")
 ORDER_DAY = POSTED.format(day=ORDER_LOCAL, rec="h.created_at")
+# A fee event {f} recorded after its order's own month closed (REQ-174): it posts to the first
+# open month, and the closed month keeps the order's payment-fee estimate (no silent change).
+FEE_AFTER_CLOSE = (
+    "EXISTS (SELECT 1 FROM ws.period p1 WHERE p1.workspace_id = h.workspace_id"
+    " AND (p1.store_id = h.store_id OR p1.store_id IS NULL) AND p1.grain = 'month'"
+    f" AND p1.period_key = to_char({ORDER_LOCAL}, 'YYYY-MM') AND p1.is_closed"
+    " AND p1.closed_at < {f}.recorded_at)"
+)
 REFUND_LOCAL = (  # CALC-082 booking day: refund date or, by store setting, the order date
     f"CASE WHEN s.refund_booking = 'order_date' AND h.id IS NOT NULL THEN {ORDER_LOCAL} "
     f"ELSE {LOCAL_DAY.format(ts='r.posted_ts')} END"

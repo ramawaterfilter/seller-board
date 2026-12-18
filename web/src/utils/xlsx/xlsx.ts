@@ -83,8 +83,15 @@ export function xlsxBytes(sheet: string, rows: XlsxCell[][]): Uint8Array<ArrayBu
 }
 
 /** Save a table as CSV or XLSX in the browser (no upload; the data is already on screen). */
+/** CSV cells a spreadsheet would run as a formula get a leading apostrophe (spec: formula injection
+    neutralized on export); numbers and {num} cells are left alone. XLSX inline strings are never evaluated. */
+export function csvSafe(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value) ? `'${value}` : value;
+}
+
 export function download(kind: 'csv' | 'xlsx', fileName: string, sheet: string, rows: XlsxCell[][]) {
-  const text = (v: XlsxCell) => (v === null || v === undefined ? '' : typeof v === 'object' ? v.num : String(v));
+  const text = (v: XlsxCell) => (v === null || v === undefined ? '' : typeof v === 'object' ? v.num
+    : typeof v === 'string' ? csvSafe(v) : String(v));
   const blob = kind === 'xlsx'
     ? new Blob([xlsxBytes(sheet, rows)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
     : new Blob([rows.map(r => r.map(v => `"${text(v).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv' });

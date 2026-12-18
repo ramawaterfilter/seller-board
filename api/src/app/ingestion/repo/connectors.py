@@ -128,16 +128,19 @@ async def update_config(session, workspace, connector_id, config: dict) -> None:
 async def advance_cursor(session, workspace, connector_id, newest) -> None:
     await session.execute(
         text("""UPDATE ing.connector
-                  SET sync_cursor = GREATEST(COALESCE(sync_cursor, :n), :n), sync_due = false
+                  SET sync_cursor = GREATEST(COALESCE(sync_cursor, :n), :n), sync_due = false,
+                      config = config - 'full_window'
                   WHERE id = :id AND workspace_id = :ws"""),
         {"n": newest, "id": connector_id, "ws": workspace},
     )
 
 
-async def reset_cursor(session, workspace, connector_id) -> None:
-    """Next sync re-reads the first-run window (orders of the last 60 days)."""
+async def request_full_window(session, workspace, connector_id) -> None:
+    """Next successful sync also re-reads the first-run window (orders of the last 60 days); the
+    cursor is kept so changes to older orders are not lost. Cleared by advance_cursor."""
     await session.execute(
-        text("UPDATE ing.connector SET sync_cursor = NULL WHERE id = :id AND workspace_id = :ws"),
+        text("""UPDATE ing.connector SET config = config || '{"full_window": true}'::jsonb
+                WHERE id = :id AND workspace_id = :ws"""),
         {"id": connector_id, "ws": workspace},
     )
 

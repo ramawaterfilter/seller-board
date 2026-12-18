@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from app.profit.domain import calcs
 from app.profit.domain.pnl import Components
+from app.profit.repo import fees as fees_read
 from app.profit.repo import read
 from app.profit.service.cells import ZERO, Book, Cell, detail_of
 
@@ -49,17 +50,91 @@ def add_courier_unallocated(conn, workspace, book: Book, by_id: dict, ids, start
         book.cells.append(Cell(by_id[row["store_id"]], row["day"], None, c))
 
 
+def presence(rows) -> dict:
+    """Courier actuals in all history, per store and kind. A line shows when any store in the book
+    has actuals; an order is 'without courier charges' (COURIER_PARTIAL) only when its own store
+    has them, so the flag does not depend on which other stores are in view."""
+    stores: dict = {}
+    for r in rows:
+        mine = stores.setdefault(r["store_id"], {"shipping": False, "returns": False})
+        mine["shipping"] |= bool(r["shipping"])
+        mine["returns"] |= bool(r["returns"])
+    return {
+        "shipping": any(s["shipping"] for s in stores.values()),
+        "returns": any(s["returns"] for s in stores.values()),
+        "stores": stores,
+    }
+
+
+def _has(present: dict, store_id, kind: str) -> bool:
+    return present.get("stores", {}).get(store_id, {}).get(kind, False)
+
+
 def _costs(conn, workspace, ids, start, end, actuals, present, lookups, lines):
     """Defaults for direct callers: per-book reads where build_book passes shared ones."""
     actuals = actuals or {}
-    if present is None:  # any actual of the stores in all history (configured lines, partial)
-        present = {
-            "shipping": any(a["shipping"] for a in actuals.values()),
-            "returns": any(a["returns"] for a in actuals.values()),
-        }
+    if present is None:  # direct callers: presence from the windowed actuals
+        present = presence(
+            {
+                "store_id": a["store_id"],
+                "shipping": bool(a["shipping"]),
+                "returns": bool(a["returns"]),
+            }
+            for a in actuals.values()
+        )
     get = lookups.get if lookups else lambda name: getattr(read, name)(conn, workspace)
     lines = lines or (lambda: read.order_cost_lines(conn, workspace, ids, start, end))
     return actuals, present, get, lines
+
+
+def fee_estimate(rules, store: dict, head: dict, day, convert, c):
+    """CALC-022 rule estimate for one order (store-specific and method-specific rules first, the
+    latest start wins); None when no rule applies or the rule is 'Auto' (PAYMENT_FEE_PENDING:
+    waits for the actual fee)."""
+    candidates = [
+        r
+        for r in rules
+        if r["store_id"] in (None, store["id"])
+        and r["payment_method"] in ("any", head["payment_method"])
+        and r["starts_on"] <= day
+        and (r["ends_on"] is None or r["ends_on"] >= day)
+    ]
+    if not candidates:
+        return None
+    rule = max(
+        candidates,
+        key=lambda r: (r["store_id"] is not None, r["payment_method"] != "any", r["starts_on"]),
+    )
+    if rule["mode"] != "rule":
+        c.flags.add("PAYMENT_FEE_PENDING")
+        return None
+    return calcs.payment_fee_estimate(
+        convert(head["order_total"], head["currency"], day, c),
+        rule["platform_pct"],
+        rule["gateway_pct"],
+        convert(rule["fixed_fee"], rule["currency"], day, c),
+    )
+
+
+def add_late_fee_reversals(conn, workspace, book: Book, by_id: dict, ids, start, end, convert,
+                           lookups=None):  # fmt: skip
+    """REQ-174: an actual payment fee recorded after its order's month closed posts to the first
+    open month (fee aggregates); the closed month keeps the estimate, so the posting month also
+    reverses that estimate here (same rule, order day and FX as the original). Net: actual once."""
+    get = lookups.get if lookups else lambda name: getattr(read, name)(conn, workspace)
+    rules = get("payment_fee_rules")
+    if not rules:
+        return
+    for head in fees_read.late_fee_orders(conn, workspace, ids, start, end):
+        store = by_id[head["store_id"]]
+        c = Components()
+        estimate = fee_estimate(rules, store, head, head["order_day"], convert, c)
+        if estimate is None:
+            continue
+        c.payment_fees = estimate  # reversal: the closed month's estimate leaves the totals
+        c.flags.discard("PAYMENT_FEE_PENDING")
+        detail = detail_of(book, head["order_id"], head["ship_country"], head["ship_region"])
+        book.cells.append(Cell(store, head["day"], None, c, detail=detail))
 
 
 def add_fulfilment(
@@ -110,7 +185,7 @@ def add_fulfilment(
                 (convert(a, cur, day, c) for a, cur in actuals[head["order_id"]]["shipping"]), ZERO
             )
         elif not shipping:  # no profile: shipping is modelled only through courier actuals
-            if present["shipping"]:  # some exist, this order has none: say it is partial
+            if _has(present, store["id"], "shipping"):  # its store has actuals, it has none
                 c.flags.add("COURIER_PARTIAL")
         else:
             estimated = True
@@ -148,34 +223,10 @@ def add_fulfilment(
                 )
             )
         if rules and not head["has_actual_payment_fee"]:
-            candidates = [
-                r
-                for r in rules
-                if r["store_id"] in (None, store["id"])
-                and r["payment_method"] in ("any", head["payment_method"])
-                and r["starts_on"] <= day
-                and (r["ends_on"] is None or r["ends_on"] >= day)
-            ]
-            if candidates:
-                rule = max(
-                    candidates,
-                    key=lambda r: (
-                        r["store_id"] is not None,
-                        r["payment_method"] != "any",
-                        r["starts_on"],
-                    ),
-                )
-                if rule["mode"] == "rule":
-                    estimate = calcs.payment_fee_estimate(
-                        convert(head["order_total"], head["currency"], day, c),
-                        rule["platform_pct"],
-                        rule["gateway_pct"],
-                        convert(rule["fixed_fee"], rule["currency"], day, c),
-                    )
-                    c.payment_fees = -estimate
-                    c.flags.add("PAYMENT_FEE_ESTIMATE")
-                else:
-                    c.flags.add("PAYMENT_FEE_PENDING")  # 'Auto' waits for the actual fee
+            estimate = fee_estimate(rules, store, head, day, convert, c)
+            if estimate is not None:
+                c.payment_fees = -estimate
+                c.flags.add("PAYMENT_FEE_ESTIMATE")
         if estimated:
             c.flags.add("FULFILMENT_ESTIMATE")  # profiles until courier actuals (CALC-105)
         detail = detail_of(book, head["order_id"], head["ship_country"], head["ship_region"])
@@ -221,9 +272,10 @@ def add_returns(
     def cell(store, day, items, packages, country, rto, order_id, region):
         c = Components(return_costs=ZERO)
         detail = detail_of(book, order_id, country, region)
-        if not profiles:  # courier actuals only: other returns are not modelled (partial)
-            c.flags.add("COURIER_PARTIAL")
-            book.cells.append(Cell(store, day, None, c, detail=detail))
+        if not profiles:  # courier actuals only: other returns are not modelled
+            if _has(present, store["id"], "returns"):  # partial only where its store has some
+                c.flags.add("COURIER_PARTIAL")
+                book.cells.append(Cell(store, day, None, c, detail=detail))
             return
         mine = [p for p in profiles if p["store_id"] in (None, store["id"])]
         profile = calcs.effective_profile(mine, day)

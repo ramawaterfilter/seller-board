@@ -1668,3 +1668,25 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   denied), and two fee sources would double-count. Payout bridge stays open (DISC-11).
 - Live UK store: actual fee 1.5% + GBP 0.25 vs the 1.7% + 0.25 rule. PayPal stays estimated
   (CON-07). Orders older than the 60-day sync window keep their estimate.
+
+## 2026-12-19 — Audit (4 parallel reviewers) and fixes
+
+- Correctness:
+  - Late actual payment fee vs a closed month (REQ-174): the closed month keeps its estimate; the
+    posting month gets the actual plus a reversal of that estimate (profit/repo/fees.py,
+    `add_late_fee_reversals`; `has_actual_payment_fee` ignores fees recorded after the close).
+  - SKU map replay only rewrites orders that still have an unmatched line and were written from
+    their latest raw version (a newer raw version and its refunds are left to normalize).
+  - `sync?full=true` keeps the cursor and reads `created_at` window OR `updated_at` since cursor
+    (flag cleared on success), so changes to older orders are not skipped.
+  - A fee is written only once its order is in the ledger; fee ids already stored (or repeated
+    on another transaction of the order) are skipped.
+  - COURIER_PARTIAL uses each store's own courier presence (not other stores in view).
+  - Mapped SKU is matched exactly (not trimmed); blank SKU -> 400.
+- Performance: the fee step reads stored fee ids once (no 4 queries per known fee per sync);
+  SKU replay narrows to affected orders.
+- Security / web: CSV exports neutralise formula cells (leading apostrophe; the cost import
+  strips it again and still refuses formulas); Missing data CSV skips merged rows and strips
+  formula characters from titles; fee ids length-checked at raw write; accessible names contain
+  the visible label (Summary, Claims, Purchase orders); Missing data shows loading on reload,
+  cannot map a row twice, labels rows without SKU.

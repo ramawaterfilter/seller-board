@@ -54,7 +54,7 @@ export function Claims({ workspace, preview, onSessionExpired, csrf, readOnly }:
           Record credit</Button>
         {c.status === 'rejected'
           ? <Button variant="ghost" disabled={busy} aria-label={`Appeal ${name}`} onClick={() => patch(c, 'appealed')}>Appeal</Button>
-          : <Button variant="ghost" disabled={busy} aria-label={`Mark ${name} rejected`} onClick={() => patch(c, 'rejected')}>Mark rejected</Button>}
+          : <Button variant="ghost" disabled={busy} aria-label={`Mark rejected: ${name}`} onClick={() => patch(c, 'rejected')}>Mark rejected</Button>}
       </div>;
     } },
   ];

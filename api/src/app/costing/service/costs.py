@@ -216,6 +216,12 @@ def set_bundle(conn, workspace, user_id, bundle_variant, components: list[dict])
 
 
 # ---- import / export (SCR-023) and feeds (SCR-025) ----------------------------------------
+def _unguard(value: str) -> str:
+    """Undo the export's formula guard (a leading apostrophe) so an exported file round-trips;
+    a cell that then starts with = + or @ is still refused below."""
+    return value[1:] if value[:1] == "'" and value[1:2] in ("=", "+", "-", "@") else value
+
+
 def _cell(value) -> str:
     text_ = "" if value is None else str(value)
     return (
@@ -288,7 +294,7 @@ def run_import(
         read += 1
         if n > 5001:
             raise AppError(422, "IMPORT_TOO_LARGE", "At most 5,000 rows per file.")
-        row = {k: (raw.get(k) or "").strip() for k in COLUMNS}
+        row = {k: _unguard((raw.get(k) or "").strip()) for k in COLUMNS}
 
         def bad(field, code, msg, n=n):
             errors.append({"row": n, "field": field, "code": code, "message": msg})

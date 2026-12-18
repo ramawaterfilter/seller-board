@@ -175,8 +175,12 @@ def payment_fees(conn, workspace, connector_id, store: StoreRef) -> dict:
     """Fees of successful order transactions -> ledger.fee_event (cost negative), linked to the
     order. Idempotent per fee id. An order with an actual fee drops its rule estimate
     (has_actual_payment_fee). PayPal and other gateways carry no fees here (CON-07)."""
-    result, written, registered = WriteResult(), 0, False
+    result, written, registered, known = WriteResult(), 0, False, 0
+    in_ledger = repo.written_orders(conn, workspace, store.id)
+    seen = repo.payment_fee_ids(conn, workspace, store.id)  # one read, not 4 queries per fee
     for r in repo.latest(conn, workspace, connector_id, "order"):
+        if r["external_id"] not in in_ledger:
+            continue  # order not written yet (invalid or lines missing): its fees wait for it
         for t in r["body"].get("transactions") or []:
             if t.get("status") != "SUCCESS":
                 continue
@@ -184,6 +188,10 @@ def payment_fees(conn, workspace, connector_id, store: StoreRef) -> dict:
                 fee = Decimal(f["amount"]["shopMoney"]["amount"])
                 if fee == 0:
                     continue
+                if f["id"] in seen:  # stored already, or on another transaction of the order
+                    known += 1
+                    continue
+                seen.add(f["id"])
                 if not registered:
                     register_fee_code(conn, store, PAYMENT_FEE_CODE, "payment_fee")
                     registered = True
@@ -214,34 +222,41 @@ def payment_fees(conn, workspace, connector_id, store: StoreRef) -> dict:
                 written += result.duplicates == before
     return {
         "fees_written": written,
-        "fees_unchanged": result.duplicates,
+        "fees_unchanged": known + result.duplicates,
         "unclassified_fee_codes": sorted(result.unclassified_fee_codes),
     }
 
 
 def rematch(conn, workspace, store_id, skus: set[str]) -> int:
-    """After a manual SKU map: re-write the latest raw orders of the store that carry one of these
-    SKUs, so their lines get the mapped product (ledger revision cause 'replay'; a closed month's
-    order posts its difference to the first open month, REQ-174). Non-Shopify stores: 0 (their
-    future lines match through the map)."""
+    """After a manual SKU map: re-write the orders that still have an unmatched line for these
+    SKUs, from the raw version they were last written from (ledger revision 'replay'; a closed
+    month's order posts its difference to the first open month, REQ-174). An order whose newer
+    raw version is not normalized yet is left to normalize, which also writes its refunds and
+    applies the map. Non-Shopify stores: 0 (their future lines match through the map)."""
     connector_id = repo.shopify_connector_of(conn, workspace, store_id)
     if connector_id is None:
         return 0
+    targets = repo.orders_with_unmapped(conn, workspace, store_id, sorted(skus))
+    if not targets:
+        return 0
     row, store = store_for(conn, workspace, connector_id)
+    written = repo.written_orders(conn, workspace, store_id)
     lines_by_order: dict = defaultdict(list)
     for r in repo.latest(conn, workspace, connector_id, "order_line"):
-        lines_by_order[r["body"].get("parent_id")].append(r["body"])
+        if r["body"].get("parent_id") in targets:
+            lines_by_order[r["body"]["parent_id"]].append(r["body"])
     result, rewritten = WriteResult(), 0
     for r in repo.latest(conn, workspace, connector_id, "order"):
+        if r["external_id"] not in targets or written.get(r["external_id"]) != r["id"]:
+            continue
         try:
             order, _, _ = map_order(
                 r["body"], lines_by_order.get(r["external_id"], []), row["tax_basis"] != "exclusive"
             )
         except (ValueError, KeyError, TypeError):
             continue  # malformed orders stay in raw, as in normalize
-        if any(line.channel_sku in skus for line in order.lines):
-            write_order(conn, store, order, r["id"], "replay", result)
-            rewritten += 1
+        write_order(conn, store, order, r["id"], "replay", result)
+        rewritten += 1
     return rewritten
 
 

@@ -99,7 +99,7 @@ async def map_sku(
         user["id"],
         request.state.trace_id,
         body.store_id,
-        body.channel_sku.strip(),
+        body.channel_sku,  # exact: ledger SKUs are stored as received
         body.variant_id,
     )
 

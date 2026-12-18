@@ -42,7 +42,7 @@ class SkuMapBody(Strict):
     """Map an unmatched channel SKU of a store to a product (spec §4.2, never guessed)."""
 
     store_id: UUID
-    channel_sku: str = Field(min_length=1, max_length=200)
+    channel_sku: str = Field(min_length=1, max_length=200, pattern=r"\S")  # not blank
     variant_id: UUID
 
 

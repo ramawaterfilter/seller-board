@@ -52,7 +52,7 @@ function TileGroup({ title, detail, pnl, source, onOpen }: {
   const m: Metrics = pnl.metrics;
   const id = useId();
   return <MetricTile title={title} meta={detail} collapsible
-    actions={onOpen && <Button variant="secondary" aria-label={`Open ${title} dashboard`} onClick={onOpen}>Open dashboard</Button>}>
+    actions={onOpen && <Button variant="secondary" aria-label={`Open dashboard: ${title}`} onClick={onOpen}>Open dashboard</Button>}>
     {TILES.map(t => {
       const value = m[t.key];
       const src = source && typeof value !== 'number' ? source.metrics[t.key as MoneyKey] : undefined;

@@ -108,7 +108,7 @@ describe('REQ-005', () => {
 
   it('opens the dashboard filtered to a store', async () => {
     renderSummary();
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Amazon UK SYNTH dashboard' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open dashboard: Amazon UK SYNTH' }));
     expect(onOpenStore).toHaveBeenCalledWith('uk-1');
   });
 

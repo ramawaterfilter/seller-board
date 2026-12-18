@@ -112,8 +112,8 @@ async def start_sync(
 ) -> dict:
     """Queue one manual sync. `run_later(fn, *args)` runs it in-process after the response
     (inline runner, the local default); the worker runner leaves it to the sync worker.
-    `full`: forget the cursor so the run re-reads the 60-day window (e.g. after the order query
-    gained fields), audited with the queue event."""
+    `full`: the run also re-reads the 60-day window (e.g. after the order query gained fields),
+    besides the changes since the cursor; audited with the queue event."""
     job_id = uuid4()
     async with db.transaction(workspace) as session:
         row = await connection(session, workspace, actor, connector_id, write=True, lock=True)
@@ -134,7 +134,7 @@ async def start_sync(
         ):
             raise AppError(409, "SHOPIFY_SYNC_ACTIVE", "This store already has a sync in progress.")
         if full:
-            await connectors.reset_cursor(session, workspace, connector_id)
+            await connectors.request_full_window(session, workspace, connector_id)
         await _audit(
             session,
             workspace,
