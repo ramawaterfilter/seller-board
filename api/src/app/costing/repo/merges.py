@@ -42,7 +42,8 @@ async def is_target(session, workspace, variant_id) -> bool:
 
 
 async def sold_stores(session, workspace, variant_id) -> list:
-    """Stores with an order line (or a restatement) of the variant."""
+    """Stores with an order line, a restatement or a posted B2B line of the variant (profit
+    maps all three through cost.effective_variant, so all three bound effective_from)."""
     return list(
         (
             await session.execute(
@@ -50,7 +51,9 @@ async def sold_stores(session, workspace, variant_id) -> list:
                         JOIN ledger.order_header h ON h.id = l.order_id
                         WHERE h.workspace_id = :ws AND l.variant_id = :v
                         UNION SELECT d.store_id FROM ledger.order_restatement d
-                        WHERE d.workspace_id = :ws AND d.variant_id = :v"""),
+                        WHERE d.workspace_id = :ws AND d.variant_id = :v
+                        UNION SELECT f.store_id FROM b2b.v_posted_sales_fact f
+                        WHERE f.workspace_id = :ws AND f.variant_id = :v"""),
                 {"ws": workspace, "v": variant_id},
             )
         ).scalars()

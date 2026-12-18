@@ -207,6 +207,7 @@ function CollectionPolicy(p: CollectionsProps & { onSaved: () => void }) {
   return <Panel title="Collection policy" description="Loss rates are management estimates">
     <div className="flex flex-col gap-6">
       {error && <ErrorState message={error} />}
+      {list.error && <ErrorState message={list.error} retry={list.retry} />}
       {(list.data?.items ?? []).map(pol => {
         const f = edit[pol.legal_entity_id] ?? pol;
         const set = (patch: Partial<Policy>) => setEdit({ ...edit, [pol.legal_entity_id]: { ...f, ...patch } });

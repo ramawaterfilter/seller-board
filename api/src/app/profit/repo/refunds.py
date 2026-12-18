@@ -29,7 +29,7 @@ def refund_rows(conn, workspace, stores, start, end) -> list[dict]:
         FROM ledger.refund_event r JOIN ws.store s ON s.id = r.store_id
         LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
         LEFT JOIN ledger.order_header h ON h.id = r.order_id
-        CROSS JOIN LATERAL (SELECT {REFUND_VARIANT} AS v) ev
+        CROSS JOIN LATERAL (SELECT {REFUND_VARIANT} AS v OFFSET 0) ev
         LEFT JOIN cost.product_variant v ON v.id = ev.v
         LEFT JOIN cost.product p ON p.id = v.product_id
         LEFT JOIN LATERAL (

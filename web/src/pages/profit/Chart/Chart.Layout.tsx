@@ -57,7 +57,10 @@ export function Chart({ workspace, preview, onSessionExpired }: ChartProps) {
               y={Math.min(y(value), y(0))} height={Math.abs(y(0) - y(value))} style={SALES}>
               <title>{data.columns[i]}</title></rect>;
           })}
-          <polyline points={points.filter(Boolean).join(' ')} fill="none" style={PROFIT} />
+          {/* a missing period breaks the line: no straight segment across unknown profit */}
+          {points.reduce<string[][]>((runs, pt) => (pt === null ? runs.push([]) : runs[runs.length - 1].push(pt), runs), [[]])
+            .filter(run => run.length).map(run =>
+              <polyline key={run[0]} points={run.join(' ')} fill="none" style={PROFIT} />)}
         </svg>
         <DataTable caption="Chart values" rows={periods} rowKey={p => p.c} columns={[
           { key: 'period', header: 'Period', rowHeader: true, cell: p => p.c },

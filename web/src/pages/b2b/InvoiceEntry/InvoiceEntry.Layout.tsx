@@ -30,7 +30,8 @@ function ListPrice(p: InvoiceEntryProps & { line: LineDraft; customerId: string;
   const q = useApiGet<{ price: Quote | null }>(ask ? `/b2b/price-lists/quote?${new URLSearchParams({
     customer_id: p.customerId, variant_id: l.variant_id, qty: l.qty, doc_date: p.docDate })}` : null, p.workspace, p.onSessionExpired);
   const price = ask ? q.data?.price : undefined;
-  const hint = !ask ? undefined : q.loading ? 'Looking up the price list…' : price
+  const hint = !ask ? undefined : q.loading ? 'Looking up the price list…'
+    : q.error ? `Price list unavailable (${q.error}): enter a price` : price
     ? `From price list ${price.code}: ${price.list_price} ${price.currency} (from qty ${price.min_qty})`
     : 'No price-list price on this date: enter one';
   return <Field label="List price" hint={hint}>{c => <Input {...c} required={!p.fromList} inputMode="decimal" pattern={AMOUNT}

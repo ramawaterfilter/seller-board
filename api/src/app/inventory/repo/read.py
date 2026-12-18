@@ -60,8 +60,11 @@ def units_sold(conn, workspace: UUID, warehouse_ids: list, since: date, until: d
     duplicate's units count under its target (cost.effective_variant, owner decision 2026-12-17)."""
     return _all(
         conn,
-        f"""SELECT f.warehouse_id, cost.effective_variant(h.workspace_id, l.variant_id, {LOCAL_DAY})
-                    AS variant_id, {LOCAL_DAY} AS day, sum(l.qty_ordered) AS units
+        f"""SELECT f.warehouse_id, CASE WHEN EXISTS (SELECT 1 FROM cost.variant_merge m0
+                      WHERE m0.deleted_at IS NULL)
+                    THEN cost.effective_variant(h.workspace_id, l.variant_id, {LOCAL_DAY})
+                    ELSE l.variant_id END AS variant_id,
+                  {LOCAL_DAY} AS day, sum(l.qty_ordered) AS units
             FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
             JOIN ws.store s ON s.id = h.store_id
             JOIN inv.fulfilment_source f ON f.store_id = h.store_id

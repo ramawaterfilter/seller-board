@@ -9,6 +9,27 @@ async def list_with_cogs(session, workspace, today):
         (
             await session.execute(
                 text("""
+            -- one pass over order history, grouped by the variant each line counts under (a
+            -- merged duplicate's lines count under its target from effective_from; owner
+            -- decision 2026-12-17), instead of one pass per catalogue variant
+            WITH sold AS (
+              SELECT ev.v AS variant_id, sum(l.qty_ordered) AS units_sold,
+                     sum(l.qty_ordered) FILTER (WHERE NOT EXISTS (
+                       SELECT 1 FROM cost.cost_batch b
+                       WHERE b.variant_id = ev.v AND b.deleted_at IS NULL
+                         AND (b.store_id IS NULL OR b.store_id = h.store_id)
+                         AND b.receipt_date <= (h.order_ts AT TIME ZONE s.timezone)::date
+                     )) AS units_missing
+              FROM ledger.order_line l
+              JOIN ledger.order_header h ON h.id = l.order_id
+              JOIN ws.store s ON s.id = h.store_id
+              CROSS JOIN LATERAL (SELECT CASE
+                  WHEN EXISTS (SELECT 1 FROM cost.variant_merge m0 WHERE m0.deleted_at IS NULL)
+                  THEN cost.effective_variant(h.workspace_id, l.variant_id,
+                         (h.order_ts AT TIME ZONE s.timezone)::date)
+                  ELSE l.variant_id END AS v OFFSET 0) ev
+              WHERE h.workspace_id = :ws AND l.variant_id IS NOT NULL
+              GROUP BY ev.v)
             SELECT p.id, p.internal_sku, p.title, p.tags, p.hidden, p.revision AS product_revision,
                    p.cogs_method,
                    v.id AS variant_id, v.variant_sku, cb.unit_cost, cb.currency, cb.receipt_date,
@@ -30,23 +51,7 @@ async def list_with_cogs(session, workspace, today):
             LEFT JOIN cost.variant_merge m ON m.from_variant_id = v.id AND m.deleted_at IS NULL
             LEFT JOIN cost.product_variant tv ON tv.id = m.to_variant_id
             LEFT JOIN cost.product tp ON tp.id = tv.product_id
-            LEFT JOIN LATERAL (
-              SELECT sum(l.qty_ordered) AS units_sold,
-                     sum(l.qty_ordered) FILTER (WHERE NOT EXISTS (
-                       SELECT 1 FROM cost.cost_batch b
-                       WHERE b.variant_id = v.id AND b.deleted_at IS NULL
-                         AND (b.store_id IS NULL OR b.store_id = h.store_id)
-                         AND b.receipt_date <= (h.order_ts AT TIME ZONE s.timezone)::date
-                     )) AS units_missing
-              FROM ledger.order_line l
-              JOIN ledger.order_header h ON h.id = l.order_id
-              JOIN ws.store s ON s.id = h.store_id
-              -- a merged duplicate's lines count under its target (owner decision 2026-12-17)
-              WHERE (l.variant_id = v.id OR l.variant_id IN (
-                      SELECT x.from_variant_id FROM cost.variant_merge x
-                      WHERE x.to_variant_id = v.id AND x.deleted_at IS NULL))
-                AND cost.effective_variant(h.workspace_id, l.variant_id,
-                      (h.order_ts AT TIME ZONE s.timezone)::date) = v.id) u ON true
+            LEFT JOIN sold u ON u.variant_id = v.id
             WHERE p.workspace_id = :ws AND p.deleted_at IS NULL AND v.deleted_at IS NULL
             ORDER BY p.title, v.variant_sku"""),
                 {"ws": workspace, "today": today},

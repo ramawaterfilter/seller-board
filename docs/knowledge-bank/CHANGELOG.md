@@ -1568,3 +1568,24 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   every profit line / refund / restatement reader, inventory velocity and data quality, and the
   "Merge into…" / "Undo merge" / "Show merged products" controls on SCR-020. Open months only;
   closed months and their close hash are unchanged. Design in DECISIONS.md.
+
+## 2026-12-18 — run-and-audit pass (500s on the dashboard; four parallel audits)
+
+- Root cause of the 500s on `/profit/*`, `/products`, `/data-quality` after 0034: report queries
+  called `ws.posted_day` (~0.1 ms) up to three times per order line and `cost.effective_variant`
+  per line; the local DB also had no planner statistics (never ANALYZEd), so Postgres
+  nested-looped every order against every order line. Five parallel dashboard requests then
+  crossed the 5 s `statement_timeout`. Fixed: the posted-day CASE asks the closed-month question
+  inline (only moved rows call the function), merges are skipped by a once-per-statement
+  InitPlan, variant laterals use `OFFSET 0` (index scans kept), the product list counts units in
+  one grouped pass, `data_as_of` reads per connector; migration `0035_report_indexes` adds
+  `ledger.fee_event(order_id)` and `ing.raw_payload(connector_id, received_at)` and ANALYZEs the
+  ledger. Real store: P&L 5.2 s -> 0.4-0.7 s, data quality 6.2 s -> 0.4 s, products 1.4 s -> 0.1 s.
+  SQL fragments moved to `profit/repo/days.py` (module-size rule).
+- Audit fixes: a merge now bounds `effective_from` by posted B2B lines too (could change a closed
+  month); `GET /periods` and `/drift` need profit.read over all markets; the hidden manual ad-spend
+  connector answers 404, not 500, on connection routes; month key year 0000 is a 400; web: error
+  boundary around lazy screens, malformed %-escapes show "page not found", tables keep sr-only
+  labels inside their scroll box (390 px), dropped connections retry once, return profiles /
+  collection policy / price-list lookups show their load errors, the product table clamps its page
+  after a filter change, the chart line breaks at missing periods.

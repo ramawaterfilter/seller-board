@@ -58,6 +58,7 @@ export function ReturnProfiles({ workspace, csrf, preview, readOnly, onSessionEx
 
   return <>
     {error && <ErrorState message={error} />}
+    {list.error && <ErrorState message={list.error} retry={list.retry} />}
     {!readOnly && <Panel title="Add return cost profile" footer="Charged per physical return (refunds with returned items);
       the surcharge applies once per returned order by its destination country. RTO orders get the return shipping only.">
       <form aria-label="Add return cost profile" onSubmit={submit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

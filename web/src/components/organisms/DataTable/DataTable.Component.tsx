@@ -7,7 +7,7 @@ import type { DataTableProps } from './DataTable.Types';
 const ALIGN = { left: 'text-left', right: 'text-right tabular-nums' } as const;
 
 export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, empty, className }: DataTableProps<T>) {
-  return <div className={cx('min-w-0 overflow-x-auto', className)}>
+  return <div className={cx('relative min-w-0 overflow-x-auto', className)}>
     <table className="w-full border-collapse text-left">
       <caption className="sr-only">{caption}</caption>
       <thead><tr>{columns.map(c => <th key={c.key} scope="col"

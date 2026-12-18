@@ -26,7 +26,7 @@ def b2b_aggregates(
                sum(f.freight_borne * f.fx_rate) AS freight_borne,
                sum(f.qty * cb.unit_cost) AS cost, count(*) FILTER (WHERE f.variant_id IS NOT NULL AND cb.unit_cost IS NULL) AS cost_missing
         FROM b2b.v_posted_sales_fact f
-        CROSS JOIN LATERAL (SELECT {EFFECTIVE.format(ws="f.workspace_id", v="f.variant_id", day="f.day")} AS v) ev
+        CROSS JOIN LATERAL (SELECT {EFFECTIVE.format(ws="f.workspace_id", v="f.variant_id", day="f.day")} AS v OFFSET 0) ev
         LEFT JOIN LATERAL (
             SELECT b.unit_cost FROM cost.cost_batch b
             WHERE b.workspace_id = f.workspace_id AND b.variant_id = ev.v AND b.currency = 'INR'

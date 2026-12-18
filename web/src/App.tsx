@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { readPreference, writePreference } from './services/storage';
 import { api, ApiError } from './services/http';
 import { type Grant, type Identity } from './services/auth';
@@ -21,6 +21,17 @@ import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, t
 
 /* Per-route code splitting: each screen is its own chunk, fetched on first visit (Suspense
    fallback below). Login, the workspace picker and the tiny route stub stay eager (entry screens). */
+/** A screen that fails to load or render shows an error with a reload, not a blank app. */
+class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed
+      ? <ErrorState message="This screen could not be loaded." retry={() => window.location.reload()} />
+      : this.props.children;
+  }
+}
+
 function lazyPage<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
   return lazy(() => load().then(m => ({ default: m[name] })));
 }
@@ -87,6 +98,8 @@ const STOCK_TABS = [{ id: 'history', label: 'Stock history' }, { id: 'locations'
   { id: 'feeds', label: 'Stock feeds' }] as const;
 const EXPENSE_TABS = [{ id: 'expenses', label: 'Indirect expenses' }, { id: 'ad-spend', label: 'Manual ad spend' }] as const;
 
+const WORKSPACE_KEY = 'rci-workspace'; // a workspace id (preference, not PII)
+
 export function App() {
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [loading, setLoading] = useState(true);
@@ -124,7 +137,13 @@ export function App() {
 
   async function restoreSession(signal?: AbortSignal) {
     setLoading(true); setError('');
-    try { setIdentity(await api<Identity>('/me', { signal })); }
+    try {
+      const me = await api<Identity>('/me', { signal });
+      setIdentity(me);
+      // a reload keeps the workspace last picked in this browser, if the user still belongs to it
+      const last = readPreference(WORKSPACE_KEY);
+      if (last && me.workspace_ids.includes(last)) setWorkspace(last);
+    }
     catch (err) {
       if (signal?.aborted) return;
       setIdentity(null);
@@ -188,7 +207,7 @@ export function App() {
 
   if (!preview && (!workspace || location.path === '/workspaces')) return <WorkspacePicker identity={identity}
     error={error} theme={themeButton} onLogout={() => void logout()} signingOut={signingOut}
-    onPick={id => { setWorkspace(id); navigate(location.path === '/workspaces' || location.path.startsWith('/auth') ? HOME : location.path + location.search); }} />;
+    onPick={id => { setWorkspace(id); writePreference(WORKSPACE_KEY, id); navigate(location.path === '/workspaces' || location.path.startsWith('/auth') ? HOME : location.path + location.search); }} />;
 
   const match = matchRoute(location.path);
   const screen = match?.screen ?? null;
@@ -394,7 +413,8 @@ export function App() {
       {error && <ErrorState message={error} />}
       {!preview && grantError ? <ErrorState message={grantError} retry={() => setGrantAttempt(grantAttempt + 1)} />
         : !preview && !grants ? <Notice>Loading workspace permissions…</Notice>
-          : <Suspense fallback={<Notice>Loading screen…</Notice>}>{page()}</Suspense>}
+          : <ScreenBoundary key={location.path}>
+            <Suspense fallback={<Notice>Loading screen…</Notice>}>{page()}</Suspense></ScreenBoundary>}
     </AppShell>
   </DirectoryContext.Provider></LineageContext.Provider></FilterContext.Provider>;
 }

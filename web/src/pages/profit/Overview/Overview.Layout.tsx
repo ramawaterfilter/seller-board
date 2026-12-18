@@ -71,6 +71,7 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
       || r.label.toLowerCase().includes(needle) || (r.sku ?? '').toLowerCase().includes(needle));
   }, [products.data, search]);
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const shown = Math.min(page, pages - 1); // a filter change can shrink the list under the page
   const visible = COLUMNS.filter(c => !hidden.has(c.id));
 
   if (preview) return <Panel title="Business overview"><EmptyState title="Preview shows the layout only"
@@ -175,16 +176,16 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
         <span>{rows.length} groups · store-level fees and advertising are allocated by sales share; account-level adjustments stay in
           “Unallocated”</span>
         <span className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
-          <span>Page {page + 1} / {pages}</span>
-          <Button variant="secondary" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Next</Button>
+          <Button variant="secondary" disabled={shown === 0} onClick={() => setPage(shown - 1)}>Previous</Button>
+          <span>Page {shown + 1} / {pages}</span>
+          <Button variant="secondary" disabled={shown + 1 >= pages} onClick={() => setPage(shown + 1)}>Next</Button>
           <Field label="Rows per page">{control => <Select {...control} value={pageSize}
             onChange={e => { setPageSize(Number(e.target.value)); setPage(0); }}>
             {[50, 100, 200].map(n => <option key={n} value={n}>{n}</option>)}</Select>}</Field>
         </span></div>}>
       {products.error && <div className="px-4 pb-4"><ErrorState message={products.error} retry={products.retry} /></div>}
       <DataTable caption={`Product performance for ${periodLabel}`} columns={columns} rowKey={r => r.key}
-        rows={rows.slice(page * pageSize, (page + 1) * pageSize)} loading={products.loading && !products.data}
+        rows={rows.slice(shown * pageSize, (shown + 1) * pageSize)} loading={products.loading && !products.data}
         empty={{ title: 'No records match these filters', detail: 'Missing history is not a confirmed zero' }} />
     </Panel>
 

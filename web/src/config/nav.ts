@@ -125,8 +125,10 @@ export function matchRoute(pathname: string): RouteMatch | null {
   for (const pattern of PATTERNS) {
     const m = pattern.regex.exec(pathname);
     if (m) {
-      return { screen: pattern.id, params: Object.fromEntries(
-        pattern.keys.map((key, i) => [key, decodeURIComponent(m[i + 1])])) };
+      try {
+        return { screen: pattern.id, params: Object.fromEntries(
+          pattern.keys.map((key, i) => [key, decodeURIComponent(m[i + 1])])) };
+      } catch { return null; } // malformed %-escape (URIError): page not found
     }
   }
   return null;
