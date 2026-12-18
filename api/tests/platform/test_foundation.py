@@ -77,3 +77,18 @@ def test_openapi(client):
         == "#/components/schemas/ErrorEnvelope"
     )
     assert isinstance(client.app, FastAPI)
+
+
+def test_unexpected_error_is_logged_with_its_trace_id_but_answers_generically(client, caplog):
+    @client.app.get("/test-crash")
+    def crash():
+        raise RuntimeError("synthetic failure detail")
+
+    with caplog.at_level("ERROR", logger="rci.api"):
+        response = client.get("/test-crash")
+    assert response.status_code == 500
+    body = response.json()["error"]
+    assert body["message"] == "An unexpected error occurred." and "synthetic" not in response.text
+    logged = [r for r in caplog.records if r.name == "rci.api"]
+    assert logged and body["trace_id"] in logged[0].getMessage()
+    assert "synthetic failure detail" in str(logged[0].exc_info[1])  # the operator sees the cause
