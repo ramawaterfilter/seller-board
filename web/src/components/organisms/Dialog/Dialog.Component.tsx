@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { IconButton } from '../../atoms/IconButton';
 import type { DialogProps } from './Dialog.Types';
 
-export function Dialog({ open, title, onClose, children }: DialogProps) {
+export function Dialog({ open, title, onClose, children, wide }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -24,7 +24,7 @@ export function Dialog({ open, title, onClose, children }: DialogProps) {
   }, [open]);
   // Width cap matches the legacy dialog: 640 px, never wider than 92 % of the viewport.
   return <dialog ref={ref} aria-modal="true" aria-labelledby={titleId}
-    className="m-auto max-w-[min(40rem,92vw)] rounded-xl border border-line bg-surface p-0 text-text shadow-high backdrop:bg-overlay"
+    className={(wide ? 'm-auto w-[min(64rem,96vw)] max-w-[96vw] ' : 'm-auto max-w-[min(40rem,92vw)] ') + 'rounded-xl border border-line bg-surface p-0 text-text shadow-high backdrop:bg-overlay'}
     onCancel={event => { event.preventDefault(); onClose(); }}
     onClose={onClose}>
     <div className="flex items-center justify-between gap-2 px-5 pt-4">

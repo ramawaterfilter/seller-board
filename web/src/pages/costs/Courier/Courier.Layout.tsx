@@ -24,7 +24,7 @@ const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
 const CHARGE_KEYS = ['forward_charge', 'return_charge', 'cod_charge', 'rto_charge', 'other_charge'] as const;
 const charges = (c: Charge): MoneyValue[] => CHARGE_KEYS.map(k => c[k]).filter(m => m.amount !== '0.0000');
 
-export function CourierActuals({ workspace, csrf, preview, readOnly, onSessionExpired, stores }: CourierActualsProps) {
+export function CourierActuals({ workspace, csrf, preview, readOnly, onSessionExpired, stores, onImported }: CourierActualsProps) {
   const status = useApiGet<{ enabled: boolean }>(preview || !workspace ? null : '/courier/status', workspace, onSessionExpired);
   const enabled = !!status.data?.enabled;
   const queue = useApiGet<Queue>(enabled ? '/courier/charges?match_status=open' : null, workspace, onSessionExpired);
@@ -54,6 +54,7 @@ export function CourierActuals({ workspace, csrf, preview, readOnly, onSessionEx
       const content = await file.text();
       setResult(await send<ImportResult>('POST', '/courier/imports', workspace, csrf,
         { store_id: storeId || stores[0]?.id, provider_code: provider, file_name: file.name, content }));
+      onImported?.();
     });
   }
   const patch = (c: Charge, body: Record<string, string>) =>

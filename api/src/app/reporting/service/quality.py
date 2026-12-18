@@ -28,6 +28,7 @@ CHECKS = {
     "SHIPPING_ESTIMATED": ("Estimated shipping", "warning", "SCR-033"),
     "UNCLASSIFIED_FEE": ("Unclassified fees", "warning", "SCR-032"),
     "COURIER_UNMATCHED": ("Unmatched courier charges", "warning", "SCR-033"),
+    "COURIER_PARTIAL": ("Orders without courier charges", "warning", "SCR-033"),
     "UNMAPPED_LOCATION": ("Unmapped locations", "warning", "SCR-100"),
     "SOURCE_STALE": ("Stale source", "warning", "SCR-114"),
     "PAYMENT_FEE_ESTIMATED": ("Estimated payment fees", "info", "SCR-135"),
@@ -54,6 +55,16 @@ def _check(code, count, detail, amount=None, share=None, source=None) -> dict:
         "screen": screen,
         "source": source,
     }
+
+
+def lacks_cogs(cell) -> bool:
+    """A sold variant cell without COGS (shared with the missing data panel)."""
+    c = cell.c
+    return bool(cell.variant) and ("COGS_MISSING" in c.flags or (c.cogs is None and c.units))
+
+
+def is_estimated_shipping(cell) -> bool:
+    return bool(cell.c.shipping_costs) and "FULFILMENT_ESTIMATE" in cell.c.flags
 
 
 def _sum(cells, attr: str) -> Decimal:
@@ -106,11 +117,7 @@ def quality(conn, workspace, stores: list[dict], currency: str, start: date, end
             )
         )
 
-    no_cogs = {
-        c.variant
-        for c in cells
-        if c.variant and ("COGS_MISSING" in c.c.flags or (c.c.cogs is None and c.c.units))
-    }
+    no_cogs = {c.variant for c in cells if lacks_cogs(c)}
     # Hidden products (SCR-020 display filter) leave data-quality checks; totals keep them. A
     # merged duplicate's closed-month lines keep their own (missing) COGS, but it is not reported:
     # its open-month sales use the target's cost (owner decision 2026-12-17).
@@ -128,7 +135,7 @@ def quality(conn, workspace, stores: list[dict], currency: str, start: date, end
     # charge and a pick & pack estimate counts its shipping as estimated; split the flag per
     # component in report.add_fulfilment if that case shows up.
     shipped = [c for c in cells if c.c.shipping_costs is not None]
-    estimated = [c for c in shipped if c.c.shipping_costs and "FULFILMENT_ESTIMATE" in c.c.flags]
+    estimated = [c for c in shipped if is_estimated_shipping(c)]
     if estimated:
         part = _sum(estimated, "shipping_costs")
         checks.append(
@@ -177,6 +184,19 @@ def quality(conn, workspace, stores: list[dict], currency: str, start: date, end
                 f"{_plural(n['courier'], 'courier charge', 'courier charges')} not matched to an"
                 " order (kept in shipping costs)",
                 amount=-_sum(unmatched, "shipping_costs"),
+            )
+        )
+
+    # Courier actuals exist but no profile: these orders carry no shipping / return cost.
+    # ponytail: counts shipping and return legs (an order can have both); the panel lists orders.
+    partial = sum(1 for c in cells if "COURIER_PARTIAL" in c.c.flags)
+    if partial:
+        checks.append(
+            _check(
+                "COURIER_PARTIAL",
+                partial,
+                f"{_plural(partial, 'shipping or return cost', 'shipping or return costs')}"
+                " without a courier charge or a profile (not counted)",
             )
         )
 

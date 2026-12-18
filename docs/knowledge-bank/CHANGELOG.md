@@ -1609,3 +1609,18 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   order cost lines are read once per book (were read twice). Outputs on the real store identical
   (13 report endpoints); compare / trends 42 -> 39 statements; audit worst case (fee rule + a
   closed month, one month) 23 s -> 2.2 s on the 20k-order test workspace.
+
+## 2026-12-18 — WP-34 Missing data panel (owner approved)
+
+- "Missing data" button on the SCR-130 bar opens a dialog with tabs COGS · Courier · Payment
+  fees · Other, for the bar's own scope and period. New read endpoint
+  `GET /data-quality/items?kind=cogs|courier|payment_fees` (one order-grain book; first 500
+  rows, `total` = full count). COGS tab: products sold without a cost, "Download as cost CSV"
+  (sku, receipt_date = first sale day, blank unit_cost) and the existing cost import (compact).
+  Courier tab: orders whose shipping / return cost is estimated or not counted, with the
+  existing courier invoice import. Payment fees: estimated orders (actuals come from payouts).
+  Other: remaining checks with Fix links. Uploads only for costing.write users; no new storage.
+- New bar check `COURIER_PARTIAL` ("Orders without courier charges").
+- Fix: a payment-fee rule with no shipping profile and no courier charge flagged every order
+  COURIER_PARTIAL ("Some orders without courier charges"); the flag now needs courier actuals
+  to exist (regression test). Spec / plan: docs/superpowers/{specs,plans}/2026-12-18-missing-data-panel*.

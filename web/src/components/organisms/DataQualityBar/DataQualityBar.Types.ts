@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import type { ScreenId } from '../../../routes';
+import type { StoreRef } from '../MissingData/MissingData.Types';
 import type { MoneyValue } from '../../../services/profit';
 
 export type Severity = 'error' | 'warning' | 'info';
@@ -26,4 +28,7 @@ export interface DataQualityBarProps {
   onSessionExpired: () => void;
   go: (screen: ScreenId) => void;
   note?: string;
+  /** Upload areas in the Missing data dialog; absent for read-only users. */
+  renderCogsUpload?: (done: () => void) => ReactNode;
+  renderCourierUpload?: (stores: StoreRef[], done: () => void) => ReactNode;
 }

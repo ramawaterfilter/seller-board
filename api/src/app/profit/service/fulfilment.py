@@ -109,8 +109,9 @@ def add_fulfilment(
             c.shipping_costs = sum(
                 (convert(a, cur, day, c) for a, cur in actuals[head["order_id"]]["shipping"]), ZERO
             )
-        elif not shipping:  # actuals only, no profile: not modelled, but say it is partial
-            c.flags.add("COURIER_PARTIAL")
+        elif not shipping:  # no profile: shipping is modelled only through courier actuals
+            if present["shipping"]:  # some exist, this order has none: say it is partial
+                c.flags.add("COURIER_PARTIAL")
         else:
             estimated = True
             costs = []

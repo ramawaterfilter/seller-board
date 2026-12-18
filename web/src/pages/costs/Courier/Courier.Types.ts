@@ -20,4 +20,6 @@ export interface Queue {
 export interface CourierActualsProps {
   workspace: string; csrf: string; preview: boolean; readOnly: boolean; onSessionExpired: () => void;
   stores: { id: string; name: string }[];
+  /** Runs after a successful import (missing data dialog refresh). */
+  onImported?: () => void;
 }

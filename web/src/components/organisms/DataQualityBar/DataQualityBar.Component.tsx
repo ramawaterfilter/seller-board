@@ -2,13 +2,14 @@
    REQ-081). Server-computed checks only: null count / amount / share render nothing (never 0).
    The expanded flag is the only value kept as a preference (`rci.quality.expanded`). */
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, CircleCheck, Info, OctagonX, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleCheck, Info, ListChecks, OctagonX, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { Badge, type BadgeTone } from '../../atoms/Badge';
 import { Money } from '../../atoms/Money';
 import { When } from '../../atoms/When';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { usePreference } from '../../../hooks/usePreference';
 import { useReportFilter } from '../../../hooks/useReportFilter';
+import { MissingData } from '../MissingData';
 import { ROUTES, type ScreenId } from '../../../routes';
 import { cx } from '../../../utils/cx';
 import { percent } from '../../../utils/format';
@@ -26,13 +27,14 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 // Sync instants carry no store; show them in the viewer's own timezone, named explicitly.
 const VIEWER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function DataQualityBar({ workspace, preview, onSessionExpired, go, note }: DataQualityBarProps) {
+export function DataQualityBar({ workspace, preview, onSessionExpired, go, note, renderCogsUpload, renderCourierUpload }: DataQualityBarProps) {
   const { filter } = useReportFilter();
   const live = !preview && !!workspace;
   const quality = useApiGet<DataQuality>(live ? `/data-quality?${reportQuery(filter)}` : null, workspace, onSessionExpired);
   const [stored, store] = usePreference(KEY);
   const expanded = stored === '1';
   const [announcement, setAnnouncement] = useState('');
+  const [missing, setMissing] = useState(false);
   const announced = useRef<number | null>(null);
   const data = quality.data;
 
@@ -67,6 +69,13 @@ export function DataQualityBar({ workspace, preview, onSessionExpired, go, note 
       <Badge tone={pill.tone} label={pill.text} />
       <span className="sr-only">{expanded ? ', hide details' : ', show details'}</span>
       {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</button>}
+    {data && data.issue_count > 0 && <button type="button" onClick={() => setMissing(true)}
+      className={cx('inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md px-2 text-sm text-text underline underline-offset-2 '
+        + 'hover:bg-surface-alt transition-colors duration-150 ease-standard', FOCUS)}>
+      <ListChecks size={16} aria-hidden="true" />Missing data</button>}
+    {data && <MissingData open={missing} onClose={() => setMissing(false)} workspace={workspace} onSessionExpired={onSessionExpired}
+      query={reportQuery(filter)} checks={data.checks} go={go} onChanged={quality.retry}
+      renderCogsUpload={renderCogsUpload} renderCourierUpload={renderCourierUpload} />}
     {data && expanded && <div id="dq-details" className="grid basis-full gap-3">
       {data.checks.length > 0 && <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Data quality checks">
         {data.checks.map(check => {

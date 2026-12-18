@@ -30,8 +30,8 @@ function summary(r: ImportResult) {
 }
 
 export function CostImport(p: CostImportProps) {
-  const history = useApiGet<{ items: AppliedFile[] }>(p.preview || !p.workspace ? null : '/cost-import', p.workspace, p.onSessionExpired);
-  const feeds = useApiGet<{ items: Feed[] }>(p.preview || !p.workspace ? null : '/cogs-feeds', p.workspace, p.onSessionExpired);
+  const history = useApiGet<{ items: AppliedFile[] }>(p.preview || !p.workspace || p.compact ? null : '/cost-import', p.workspace, p.onSessionExpired);
+  const feeds = useApiGet<{ items: Feed[] }>(p.preview || !p.workspace || p.compact ? null : '/cogs-feeds', p.workspace, p.onSessionExpired);
   const { busy, error, run } = useRunner(p.onSessionExpired, () => { history.retry(); feeds.retry(); });
   const [file, setFile] = useState({ name: 'product-costs.csv', content: '' });
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -43,6 +43,7 @@ export function CostImport(p: CostImportProps) {
   const go = (mode: 'validate_only' | 'commit') => void run(async () => {
     const r = await send<ImportResult>('POST', '/cost-import', p.workspace, p.csrf, { mode, file_name: file.name, content: file.content });
     setResult(r); setValidated(mode === 'validate_only' && !r.errors.length ? file.content : '');
+    if (mode === 'commit') p.onApplied?.();
   });
   const feedColumns: DataColumn<Feed>[] = [
     { key: 'feed', header: 'Feed', rowHeader: true, cell: f => <>{f.name}<Text block tone="muted" size="xs">{f.url}</Text></> },
@@ -82,7 +83,7 @@ export function CostImport(p: CostImportProps) {
       {result.errors.length > 0 && <DataTable caption="Problems" columns={PROBLEMS} rows={result.errors.map((e, i) => ({ ...e, i }))}
         rowKey={e => String(e.i)} className="mt-4" />}
     </Panel>}
-    {feedProblems && <Panel title={`Problems in the last run of ${feedProblems.name}`} flush>
+    {!p.compact && <>{feedProblems && <Panel title={`Problems in the last run of ${feedProblems.name}`} flush>
       <DataTable caption="Feed problems" columns={PROBLEMS} rows={feedProblems.last_errors.map((e, i) => ({ ...e, i }))} rowKey={e => String(e.i)} />
     </Panel>}
     <Panel title="Recurring cost feeds" flush
@@ -100,6 +101,6 @@ export function CostImport(p: CostImportProps) {
     <Panel title="Applied files" flush>
       <DataTable caption="Applied cost files" columns={HISTORY} rows={history.data?.items ?? []} rowKey={h => h.id}
         loading={history.loading && !history.data} empty={{ title: 'Nothing applied yet', detail: 'Applied files appear here.' }} />
-    </Panel>
+    </Panel></>}
   </div>;
 }

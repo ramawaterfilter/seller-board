@@ -261,6 +261,10 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   "Warehouses & locations" and "Stock feeds" on SCR-064 (?tab=locations|feeds; no register SCR
   id fits). Feed locations are stored with the existing location_map source '3pl_file'.
   Owner step: create warehouses, map the 4 Shopify locations, add the published Sheet CSV link.
+- WP-34 Missing data panel (2026-12-18): SCR-130 bar "Missing data" dialog (tabs COGS /
+  Courier / Payment fees / Other) over `GET /data-quality/items`, with the existing cost and
+  courier imports in place; COURIER_PARTIAL is a bar check and is no longer raised by a
+  payment-fee rule alone.
 
 ## Verification
 

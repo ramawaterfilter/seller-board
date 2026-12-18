@@ -407,7 +407,14 @@ export function App() {
         active={screen} onSelect={go} />}
       filters={screen && isReporting(screen) && <ReportFilters directory={directory} />}
       quality={screen && <DataQualityBar workspace={workspace} preview={preview} onSessionExpired={expireSession} go={go}
-        note="Sign in to a workspace to see source freshness; each figure shows its own flags" />}
+        note="Sign in to a workspace to see source freshness; each figure shows its own flags"
+        {...(!preview && !demo && has('costing.write') && {
+          renderCogsUpload: (done: () => void) => <CostImport workspace={workspace} csrf={common.csrf} preview={false}
+            readOnly={false} onSessionExpired={expireSession} compact onApplied={done} />,
+          renderCourierUpload: (stores: { id: string; name: string }[], done: () => void) => <CourierActuals
+            workspace={workspace} csrf={common.csrf} preview={false} readOnly={false} onSessionExpired={expireSession}
+            stores={stores} onImported={done} />,
+        })} />}
       footnote={meta ? [...meta.features].slice(0, 6).join(' / ') : 'Missing data is never shown as zero'}
       overlays={<CommandPalette open={searching} onOpen={openSearch} onClose={() => setSearching(false)}
         onPick={id => { setSearching(false); go(id); }} />}>
