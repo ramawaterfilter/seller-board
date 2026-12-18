@@ -39,7 +39,8 @@ totalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney
 totalTaxSet { shopMoney { amount currencyCode } } currentTotalDiscountsSet { shopMoney { amount currencyCode } }
 totalShippingPriceSet { shopMoney { amount currencyCode } } currentTotalPriceSet { shopMoney { amount currencyCode } }
 totalRefundedSet { shopMoney { amount currencyCode } } taxLines { title rate priceSet { shopMoney { amount currencyCode } } }
-transactions(first: 10) { id kind status gateway processedAt amountSet { shopMoney { amount currencyCode } } }
+transactions(first: 10) { id kind status gateway processedAt amountSet { shopMoney { amount currencyCode } }
+fees { id type amount { amount currencyCode } taxAmount { amount currencyCode } } }
 refunds(first: 5) { id createdAt totalRefundedSet { shopMoney { amount currencyCode } } refundLineItems(first: 10) { nodes {
 quantity restockType lineItem { id } subtotalSet { shopMoney { amount currencyCode } }
 totalTaxSet { shopMoney { amount currencyCode } } } pageInfo { hasNextPage } } } }
@@ -50,15 +51,5 @@ LINES = """
 query RciOrderLines($id: ID!, $after: String) { order(id: $id) { id lineItems(first: 100, after: $after) {
 nodes { id sku quantity variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } }
 discountedTotalSet { shopMoney { amount currencyCode } } taxLines { priceSet { shopMoney { amount currencyCode } } } }
-pageInfo { hasNextPage endCursor } } } }
-"""
-
-# CON-06 Shopify Payments balance transactions (fee per order transaction; DISC-11 verified
-# 2026-12-18 against the Admin GraphQL schema: ShopifyPaymentsAccount.balanceTransactions).
-BALANCE_TRANSACTIONS = """
-query RciBalanceTransactions($after: String, $query: String) { shopifyPaymentsAccount {
-balanceTransactions(first: 100, after: $after, query: $query, sortKey: PROCESSED_AT) { nodes {
-id type test transactionDate sourceType amount { amount currencyCode } fee { amount currencyCode }
-net { amount currencyCode } associatedOrder { id } associatedPayout { id status } }
 pageInfo { hasNextPage endCursor } } } }
 """

@@ -134,6 +134,14 @@ async def advance_cursor(session, workspace, connector_id, newest) -> None:
     )
 
 
+async def reset_cursor(session, workspace, connector_id) -> None:
+    """Next sync re-reads the first-run window (orders of the last 60 days)."""
+    await session.execute(
+        text("UPDATE ing.connector SET sync_cursor = NULL WHERE id = :id AND workspace_id = :ws"),
+        {"id": connector_id, "ws": workspace},
+    )
+
+
 async def record_sync_error(session, workspace, connector_id, error: str) -> None:
     await session.execute(
         text("""UPDATE ing.connector SET last_error_at=now(),last_error=:err,

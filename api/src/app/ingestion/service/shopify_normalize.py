@@ -165,47 +165,53 @@ def orders(conn, workspace, connector_id, store: StoreRef, tax_inclusive: bool) 
     }
 
 
-# CON-06: processing fees of payments and refunds are the order's payment fee (CALC-022); any
-# other balance-transaction type with a fee keeps its own code and lands in Unclassified.
-PAYMENT_FEE_TYPES = {"CHARGE", "REFUND", "CHARGE_ADJUSTMENT", "REFUND_ADJUSTMENT"}
+# Shopify Payments fees on order transactions (OrderTransaction.fees, read_orders; verified
+# 2026-12-18): the processing fee is the order's payment fee (CALC-022); any other fee type keeps
+# its own code and stays in totals as Unclassified until mapped (GV-011).
 PAYMENT_FEE_CODE = "SHOPIFY_PAYMENTS_FEE"
 
 
 def payment_fees(conn, workspace, connector_id, store: StoreRef) -> dict:
-    """Raw balance transactions -> ledger.fee_event (cost negative, a returned fee positive),
-    linked to the order by its Shopify id. Idempotent: an event already written is a duplicate.
-    An actual fee replaces the order's payment-fee estimate (CALC-105 via has_actual_payment_fee)."""
-    rows = repo.latest(conn, workspace, connector_id, "balance_transaction")
-    if rows:
-        register_fee_code(conn, store, PAYMENT_FEE_CODE, "payment_fee")
-    result, written = WriteResult(), 0
-    for r in rows:
-        body = r["body"]
-        fee = Decimal(body["fee"]["shopMoney"]["amount"])
-        if body.get("test") or fee == 0:
-            continue
-        kind = body.get("type") or "UNKNOWN"
-        posted = datetime.fromisoformat(body["transactionDate"].replace("Z", "+00:00"))
-        before = result.duplicates
-        write_fee(
-            conn,
-            store,
-            Fee(
-                external_event_id=body["id"],
-                external_order_id=(body.get("associatedOrder") or {}).get("id"),
-                event_group="ShopifyPayments",
-                fee_code=PAYMENT_FEE_CODE
-                if kind in PAYMENT_FEE_TYPES
-                else f"SHOPIFY_PAYMENTS_{kind}",
-                posted_ts=posted,
-                amount=-fee,
-                currency=body["fee"]["shopMoney"]["currencyCode"],
-            ),
-            r["id"],
-            "ingest",
-            result,
-        )
-        written += result.duplicates == before
+    """Fees of successful order transactions -> ledger.fee_event (cost negative), linked to the
+    order. Idempotent per fee id. An order with an actual fee drops its rule estimate
+    (has_actual_payment_fee). PayPal and other gateways carry no fees here (CON-07)."""
+    result, written, registered = WriteResult(), 0, False
+    for r in repo.latest(conn, workspace, connector_id, "order"):
+        for t in r["body"].get("transactions") or []:
+            if t.get("status") != "SUCCESS":
+                continue
+            for f in t.get("fees") or []:
+                fee = Decimal(f["amount"]["shopMoney"]["amount"])
+                if fee == 0:
+                    continue
+                if not registered:
+                    register_fee_code(conn, store, PAYMENT_FEE_CODE, "payment_fee")
+                    registered = True
+                kind = (f.get("type") or "unknown").upper()
+                tax = f.get("taxAmount")
+                before = result.duplicates
+                write_fee(
+                    conn,
+                    store,
+                    Fee(
+                        external_event_id=f["id"],
+                        external_order_id=r["external_id"],
+                        event_group="ShopifyPayments",
+                        fee_code=PAYMENT_FEE_CODE
+                        if kind == "PROCESSING_FEE"
+                        else f"SHOPIFY_PAYMENTS_{kind}",
+                        posted_ts=datetime.fromisoformat(
+                            (t.get("processedAt") or r["body"]["createdAt"]).replace("Z", "+00:00")
+                        ),
+                        amount=-fee,
+                        currency=f["amount"]["shopMoney"]["currencyCode"],
+                        tax_amount=-Decimal(tax["shopMoney"]["amount"]) if tax else None,
+                    ),
+                    r["id"],
+                    "ingest",
+                    result,
+                )
+                written += result.duplicates == before
     return {
         "fees_written": written,
         "fees_unchanged": result.duplicates,

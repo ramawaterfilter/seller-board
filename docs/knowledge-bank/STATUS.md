@@ -269,9 +269,8 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   audits (84 files); see CHANGELOG for the list and the items left for later.
 - SKU mapping (2026-12-18): unmatched channel SKUs are mapped to a product from the Missing
   data COGS tab (`POST /products/sku-map`), past orders replayed from raw.
-- CON-06 Shopify Payments fees (2026-12-18): balance transactions synced and normalized to
-  payment-fee events; owner step: grant `read_shopify_payments_accounts` (payouts scope alone is
-  denied), release/approve the app version, then sync.
+- Shopify Payments fees (2026-12-18): actual per-order fees from order transactions
+  (read_orders) replace payment-fee estimates; PayPal stays estimated (CON-07).
 
 ## Verification
 

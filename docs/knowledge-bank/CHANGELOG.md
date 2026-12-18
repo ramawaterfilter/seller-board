@@ -1657,14 +1657,14 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   -> PTSFRRL (36 orders) mapped. Left: 8 custom line items, PrimeEasy (hidden, 2 units).
 - CI: the API job skips the web-lint hook (no Node there); the web job runs `npm run lint`.
 
-## 2026-12-18 — CON-06 Shopify Payments fees (owner request; WP-35)
+## 2026-12-18 — Shopify Payments fees from order transactions (owner request; WP-35)
 
-- Sync reads `shopifyPaymentsAccount.balanceTransactions` (rolling 120 days) when a payments
-  scope is granted; raw `balance_transaction` keeps fees, amounts, type, order id and payout
-  id/status only. Normalize writes each fee to `ledger.fee_event` (`SHOPIFY_PAYMENTS_FEE` on the
-  `payment_fee` line for CHARGE / REFUND / their adjustments; other types keep their own code ->
+- The order sync now reads `transactions { fees }` (read_orders only); the raw order keeps fee id,
+  type, amount and tax. Normalize writes each successful transaction's fee to `ledger.fee_event`
+  (`SHOPIFY_PAYMENTS_FEE` on the `payment_fee` line; other fee types keep their own code ->
   Unclassified); an order with an actual fee no longer gets the rule estimate (CALC-022/105).
-- The connection keeps `payment_fees` = synced | scope_missing | not_activated (Channels card).
-- Verified (DISC-11): `ShopifyPaymentsAccount` needs `read_shopify_payments_accounts`;
-  `read_shopify_payments_payouts` alone is denied (local UK store, 2026-12-18). PayPal fees
-  stay estimated until CON-07 (DISC-12).
+- A first attempt through `shopifyPaymentsAccount.balanceTransactions` was removed: it needs
+  `read_shopify_payments_accounts`, which the store's app does not get (payouts scope alone is
+  denied), and two fee sources would double-count. Payout bridge stays open (DISC-11).
+- Live UK store: actual fee 1.5% + GBP 0.25 vs the 1.7% + 0.25 rule. PayPal stays estimated
+  (CON-07). Orders older than the 60-day sync window keep their estimate.

@@ -650,14 +650,6 @@ class FakeClient:
         from app.ingestion.connectors.shopify import queries
 
         done = {"hasNextPage": False, "endCursor": None}
-        if operation == queries.BALANCE_TRANSACTIONS:
-            self.searches.append(variables["query"])
-            node = balance_node(91, "gid://shopify/Order/91", "12.50")
-            return {
-                "shopifyPaymentsAccount": {
-                    "balanceTransactions": {"nodes": [node], "pageInfo": done}
-                }
-            }
         if operation == queries.PRODUCTS:
             return {
                 "products": {
@@ -745,7 +737,7 @@ def test_sync_first_window_then_cursor_and_auto_normalize(env, monkeypatch):
             "shop_name": "SYNTH sync",
             "currency": "INR",
             "timezone": "Asia/Kolkata",
-            "scopes": ["read_orders", "read_shopify_payments_accounts"],
+            "scopes": ["read_orders"],
         }
 
     monkeypatch.setattr(svc, "probe", fake_probe)
@@ -757,19 +749,6 @@ def test_sync_first_window_then_cursor_and_auto_normalize(env, monkeypatch):
     assert client.searches[0].startswith(
         "created_at:>="
     )  # first run: the 60-day window read_orders allows
-    assert client.searches[1].startswith("processed_at:>=")  # CON-06 payments window
-    with env["engine"].connect() as c:
-        fee = c.execute(
-            text("""SELECT f.amount, h.external_order_id FROM ledger.fee_event f
-                    JOIN ledger.order_header h ON h.id = f.order_id WHERE f.store_id = :s"""),
-            {"s": store},
-        ).one()
-    assert fee == (Decimal("-12.5000"), "gid://shopify/Order/91")
-    listed = call(env, "GET", "/connectors/shopify").json()
-    shown = next(
-        c for c in listed.get("connections", listed.get("items", [])) if c["id"] == str(cid)
-    )
-    assert shown["payment_fees"] == "synced"
     with env["engine"].connect() as c:
         row = c.execute(
             text("SELECT sync_cursor, normalized_at FROM ing.connector WHERE id = :c"), {"c": cid}
@@ -784,8 +763,10 @@ def test_sync_first_window_then_cursor_and_auto_normalize(env, monkeypatch):
     )
     call(env, "POST", f"/connectors/shopify/{cid}/sync")
     assert (
-        "updated_at:>='2026-12-11T04:00:00+00:00'" in client.searches[2:]
+        client.searches[1] == "updated_at:>='2026-12-11T04:00:00+00:00'"
     )  # later runs: changes since the cursor
+    call(env, "POST", f"/connectors/shopify/{cid}/sync?full=true")
+    assert client.searches[2].startswith("created_at:>=")  # full: the 60-day window again
 
 
 @pytest.mark.db
@@ -831,49 +812,50 @@ def test_mapping_an_unmatched_sku_rematches_past_orders(env):
     assert missing.status_code == 404 and missing.json()["error"]["code"] == "NOT_FOUND"
 
 
-def balance_node(n, order_id, fee, kind="CHARGE", test=False):
-    money = lambda a: {"amount": a, "currencyCode": "INR"}  # noqa: E731
+def fee_node(n, amount, kind="processing_fee"):
     return {
-        "id": f"gid://shopify/ShopifyPaymentsBalanceTransaction/{n}",
+        "id": f"gid://shopify/TransactionFee/{n}",
         "type": kind,
-        "test": test,
-        "transactionDate": "2026-11-21T09:00:00Z",
-        "sourceType": kind,
-        "amount": money("1000.00"),
-        "fee": money(fee),
-        "net": money("975.00"),
-        "associatedOrder": {"id": order_id, "name": "#SYNTH"} if order_id else None,
-        "associatedPayout": {"id": "gid://shopify/ShopifyPaymentsPayout/1", "status": "PAID"},
-        "adjustmentReason": "not kept",
+        "amount": {"amount": amount, "currencyCode": "INR"},
+        "taxAmount": {"amount": "0.0", "currencyCode": "INR"},
+        "rate": "0.015",  # not kept
     }
 
 
-def test_balance_transaction_raw_record_keeps_fees_only():
-    b = body("balance_transaction", balance_node(1, "gid://shopify/Order/1", "25.00"))
-    assert b["fee"] == {"shopMoney": {"amount": "25.0000", "currencyCode": "INR"}}
-    assert b["associatedOrder"] == {"id": "gid://shopify/Order/1"}  # order name not kept
-    assert "adjustmentReason" not in b
+def test_order_transaction_fees_are_kept_in_the_raw_record():
+    node = order_node(1)
+    node["transactions"][0]["fees"] = [fee_node(1, "35.48")]
+    fees = body("order", node)["transactions"][0]["fees"]
+    assert fees == [
+        {
+            "id": "gid://shopify/TransactionFee/1",
+            "type": "processing_fee",
+            "amount": {"shopMoney": {"amount": "35.4800", "currencyCode": "INR"}},
+            "taxAmount": {"shopMoney": {"amount": "0.0000", "currencyCode": "INR"}},
+        }
+    ]
 
 
 @pytest.mark.db
 @pytest.mark.req("REQ-123")
 def test_shopify_payments_fees_replace_the_estimate_per_order(env):
-    """CON-06: a balance transaction's processing fee becomes the order's payment fee (negative,
-    `payment_fee` line); test transactions and zero fees are skipped; other fee types stay in
-    totals as Unclassified; re-normalizing writes nothing twice."""
+    """CALC-022: the processing fee on a successful order transaction becomes the order's payment
+    fee (negative, `payment_fee` line); a failed transaction's fee and zero fees are skipped;
+    another fee type stays in totals as Unclassified; re-normalizing writes nothing twice."""
     cid = env["connector"]
     order = order_node(9201, created="2026-11-21T10:00:00+05:30")
+    sale = order["transactions"][0]
+    sale["fees"] = [fee_node(1, "35.48"), fee_node(2, "4.00", "currency_conversion_fee")]
+    failed = sale | {"id": "gid://shopify/OrderTransaction/92012", "status": "FAILURE"}
+    failed["fees"] = [fee_node(3, "9.99")]
+    zero = sale | {"id": "gid://shopify/OrderTransaction/92013", "fees": [fee_node(4, "0.00")]}
+    order["transactions"] = [sale, failed, zero]
     raw(env, "order", order)
     for ln in line_nodes(9201):
         raw(env, "order_line", ln, parent=order["id"])
-    raw(env, "balance_transaction", balance_node(1, order["id"], "25.00"))
-    raw(env, "balance_transaction", balance_node(2, order["id"], "9.99", test=True))
-    raw(env, "balance_transaction", balance_node(3, order["id"], "0.00", kind="REFUND"))
-    raw(env, "balance_transaction", balance_node(4, None, "15.00", kind="CHARGEBACK_FEE"))
     out = call(env, "POST", f"/connectors/shopify/{cid}/normalize").json()["payment_fees"]
-    assert out["fees_written"] == 2 and out["unclassified_fee_codes"] == [
-        "SHOPIFY_PAYMENTS_CHARGEBACK_FEE"
-    ]
+    assert out["fees_written"] == 2
+    assert out["unclassified_fee_codes"] == ["SHOPIFY_PAYMENTS_CURRENCY_CONVERSION_FEE"]
     with env["engine"].connect() as c:
         rows = c.execute(
             text("""SELECT f.fee_code, f.amount, t.pnl_line, h.external_order_id
@@ -883,9 +865,14 @@ def test_shopify_payments_fees_replace_the_estimate_per_order(env):
                     ORDER BY f.fee_code"""),
             {"s": env["store"]},
         ).all()
-    assert [(r[0], r[1], r[2], r[3]) for r in rows] == [
-        ("SHOPIFY_PAYMENTS_CHARGEBACK_FEE", Decimal("-15.0000"), "unclassified", None),
-        ("SHOPIFY_PAYMENTS_FEE", Decimal("-25.0000"), "payment_fee", order["id"]),
+    assert [tuple(r) for r in rows] == [
+        (
+            "SHOPIFY_PAYMENTS_CURRENCY_CONVERSION_FEE",
+            Decimal("-4.0000"),
+            "unclassified",
+            order["id"],
+        ),
+        ("SHOPIFY_PAYMENTS_FEE", Decimal("-35.4800"), "payment_fee", order["id"]),
     ]
     again = call(env, "POST", f"/connectors/shopify/{cid}/normalize").json()["payment_fees"]
     assert again["fees_written"] == 0 and again["fees_unchanged"] == 2
