@@ -5,6 +5,7 @@ Posted B2B documents and expenses join the same cells."""
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import cache
 from uuid import UUID
 
 from app.profit.domain import calcs, pnl
@@ -21,6 +22,20 @@ from app.profit.service.fulfilment import (
 from app.profit.service.fx import Fx
 
 
+class Lookups:
+    """Workspace-wide reads a book needs (FX rates, labels, cost profiles, fee rules, active
+    stores), read once and shared by every book one request builds (compare, trends, mix,
+    per-store close totals). Build it after the request's writes, never before."""
+
+    def __init__(self, conn, workspace: UUID):
+        self._conn, self._workspace, self._seen = conn, workspace, {}
+
+    def get(self, name: str):  # a read.<name>(conn, workspace) result
+        if name not in self._seen:
+            self._seen[name] = getattr(read, name)(self._conn, self._workspace)
+        return self._seen[name]
+
+
 def build_book(
     conn,
     workspace: UUID,
@@ -29,9 +44,11 @@ def build_book(
     end: date,
     currency: str,
     grain: str = "variant",
+    lookups: Lookups | None = None,
 ) -> Book:
-    fx = Fx(read.rates(conn, workspace))
-    book = Book(currency, [], labels=read.variant_labels(conn, workspace), grain=grain)
+    look = lookups or Lookups(conn, workspace)
+    fx = Fx(look.get("rates"))
+    book = Book(currency, [], labels=look.get("variant_labels"), grain=grain)
     by_id = {s["id"]: s for s in stores}
     ids = list(by_id)
 
@@ -98,11 +115,14 @@ def build_book(
         c = Components(orders=int(row["orders"]))
         finish(Cell(by_id[row["store_id"]], row["day"], None, c, detail=row["detail"]))
     add_b2b(conn, workspace, book, by_id, ids, start, end, convert, grain)
-    actuals = courier_actuals(read.courier_actuals(conn, workspace, ids))
-    add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert, actuals)
-    add_returns(conn, workspace, book, by_id, ids, start, end, convert, actuals)
+    actuals = courier_actuals(read.courier_actuals(conn, workspace, ids, start, end))
+    present = read.courier_actuals(conn, workspace, ids, start, end, presence=True)[0]
+    lines = cache(lambda: read.order_cost_lines(conn, workspace, ids, start, end))  # read once
+    costs = (actuals, present, look, lines)
+    add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert, *costs)
+    add_returns(conn, workspace, book, by_id, ids, start, end, convert, *costs)
     add_courier_unallocated(conn, workspace, book, by_id, ids, start, end, convert)
-    add_expenses(conn, workspace, book, by_id, start, end, convert)
+    add_expenses(conn, workspace, book, by_id, start, end, convert, look)
     return book
 
 
@@ -160,7 +180,9 @@ def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, 
         )
 
 
-def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: date, convert):
+def add_expenses(
+    conn, workspace, book: Book, by_id: dict, start: date, end: date, convert, lookups=None
+):
     """WP-10: indirect expenses (CALC-024 recognition) and variable rules (CALC-091) become
     store-day expense cells. A workspace-wide indirect expense is allocated across every
     active store by that day's sales share (equal split on a day without sales), so a
@@ -168,7 +190,7 @@ def add_expenses(conn, workspace, book: Book, by_id: dict, start: date, end: dat
     rules = read.expenses(conn, workspace, start, end)
     if not rules:
         return
-    all_stores = read.active_store_ids(conn, workspace)
+    all_stores = (lookups or Lookups(conn, workspace)).get("active_store_ids")
     weights: dict[tuple, Decimal] = defaultdict(lambda: ZERO)
     unweighable: set = set()  # days where a store's sales share is unknown (no FX rate)
     for row in read.daily_store_sales(conn, workspace, start, end):

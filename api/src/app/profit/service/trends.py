@@ -23,7 +23,12 @@ TREND_METRICS = (*MONEY, *RATIOS, "orders", "units", "returned_units")
 def trends(conn, workspace, user, f: Filters, metric, compare) -> dict:
     stores, currency, today = context_of(conn, workspace, user, f)
     start, end = period_range(conn, workspace, stores, f, today)
-    book = report.build_book(conn, workspace, stores, start, end, currency) if stores else None
+    look = report.Lookups(conn, workspace)  # shared with the comparison book
+    book = (
+        report.build_book(conn, workspace, stores, start, end, currency, lookups=look)
+        if stores
+        else None
+    )
     body = envelope(conn, workspace, stores, currency, start, end, book)
     cells = book.cells if book else []
     months = sorted({c.day.strftime("%Y-%m") for c in cells})
@@ -42,7 +47,7 @@ def trends(conn, workspace, user, f: Filters, metric, compare) -> dict:
     prior: dict = {}
     prior_all = None
     if window:
-        other = report.build_book(conn, workspace, stores, *window, currency)
+        other = report.build_book(conn, workspace, stores, *window, currency, lookups=look)
         book.lineage |= other.lineage
         prior = {r["key"]: r["components"] for r in report.products(other, "sku")}
         prior_all = report.total(other.cells)

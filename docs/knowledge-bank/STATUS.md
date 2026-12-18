@@ -332,9 +332,9 @@ uv.lock exists. Commands and limitations are recorded in CHANGELOG.md.
 2026-12-18 run-and-audit pass: the dashboard 500s are fixed (per-row posted-day / merge
 function calls + missing planner statistics; migration 0035_report_indexes); security, logic,
 performance and web audits ran in parallel and their confirmed findings are fixed (CHANGELOG).
-Apply 0035 on the local DB. Still open from the performance audit: courier actuals read all
-history per book, and a book re-reads its lookups (14-17 statements; two books for compare /
-trends). `npm run lint` runs ESLint 9 (owner approved 2026-12-18; also a pre-commit hook).
+Apply 0035 on the local DB. Performance audit items done (courier actuals windowed per book;
+lookups shared by the books of one request). Not done: a raw-date pre-filter on posted-day
+queries (relies on PERIOD_NOT_ENDED, which the DB does not enforce). `npm run lint` runs ESLint 9 (owner approved 2026-12-18; also a pre-commit hook).
 
 
 Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16), branch

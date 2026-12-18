@@ -122,7 +122,12 @@ def pnl_table(conn, workspace, user, f: Filters, grain, basis, compare) -> dict:
     start, end = period_range(conn, workspace, stores, f, today)
     if grain == "day" and (end - start).days > 92:
         raise AppError(400, "VALIDATION_ERROR", "Daily P&L is limited to 93 days.")
-    book = report.build_book(conn, workspace, stores, start, end, currency) if stores else None
+    look = report.Lookups(conn, workspace)  # shared with the comparison book
+    book = (
+        report.build_book(conn, workspace, stores, start, end, currency, lookups=look)
+        if stores
+        else None
+    )
     columns = report.by_period(book, grain) if book else {}
     lines_of = pnl.compat_lines if basis == "compat" else pnl.cm_lines
     grand = report.total(book.cells) if book else pnl.Components()
@@ -141,7 +146,7 @@ def pnl_table(conn, workspace, user, f: Filters, grain, basis, compare) -> dict:
     window = report.compare_range(start, end, compare) if book else None
     prior = None
     if window:  # REQ-118: previous period or YoY, same filters
-        other = report.build_book(conn, workspace, stores, *window, currency)
+        other = report.build_book(conn, workspace, stores, *window, currency, lookups=look)
         prior = report.total(other.cells)
         book.lineage |= other.lineage
 

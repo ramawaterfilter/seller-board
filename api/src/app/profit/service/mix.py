@@ -55,6 +55,7 @@ def mix(conn, workspace, stores: list[dict], start, end, currency: str, basis, f
     ic = {str(d["doc_id"]) for d in docs}
     flags: set[str] = set()
     lineage: set[int] = set()
+    look = report.Lookups(conn, workspace)  # one read for every currency x grain book
 
     def value(c: Components | None) -> Decimal | None:
         c = c or Components()
@@ -74,7 +75,7 @@ def mix(conn, workspace, stores: list[dict], start, end, currency: str, basis, f
         ):
             if not part:
                 continue
-            book = report.build_book(conn, workspace, part, start, end, cur, grain)
+            book = report.build_book(conn, workspace, part, start, end, cur, grain, look)
             lineage.update(book.lineage)
             for cell in book.cells:
                 key = (cell.store["legal_entity_id"], _bucket(cell, ic))

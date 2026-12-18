@@ -6,7 +6,7 @@ from datetime import date
 from decimal import Decimal
 
 from app.profit.repo import close as repo
-from app.profit.service.book import build_book
+from app.profit.service.book import Lookups, build_book
 from app.profit.service.cells import total
 
 Q4 = Decimal("0.0001")
@@ -25,8 +25,9 @@ def month_totals(conn, workspace, start: date, end: date, store=None) -> dict:
     (no reporting-currency FX, so a new rate for another currency is not drift); 4 dp strings,
     flags sorted."""
     out = {}
+    look = Lookups(conn, workspace)  # one read for every store's book
     for row in repo.active_stores(conn, workspace, store):
-        book = build_book(conn, workspace, [row], start, end, row["currency"])
+        book = build_book(conn, workspace, [row], start, end, row["currency"], lookups=look)
         out[str(row["id"])] = {k: _wire(v) for k, v in asdict(total(book.cells)).items()}
     return out
 

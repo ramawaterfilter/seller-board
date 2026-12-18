@@ -488,30 +488,31 @@ def return_lines(conn, workspace, stores, start, end) -> list[dict]:
     )
 
 
-def courier_actuals(conn, workspace, stores) -> list[dict]:
+def courier_actuals(conn, workspace, stores, start, end, presence=False) -> list[dict]:
     """CALC-105 actual courier components per matched order and currency (positive costs).
     Shipping = forward + COD + other; returns = return + RTO. GST on charges is input tax,
-    treated as recoverable until the entity setting exists (F2)."""
+    treated as recoverable until the entity setting exists (F2). Only orders the book can touch:
+    posted in [start, end], or with a return posted there (its estimate is skipped for the
+    actual). presence=True: one row - does any order of the stores carry either component?"""
     day = ORDER_DAY
-    return [
-        dict(r)
-        for r in conn.execute(
-            text(f"""
-        SELECT h.id AS order_id, h.store_id, {day} AS day, h.ship_country, h.ship_region,
-               c.currency,
+    window = f"""AND ({day} BETWEEN :from AND :to OR EXISTS (SELECT 1 FROM ledger.refund_event r
+              WHERE r.order_id = h.id AND {RETURN_DAY} BETWEEN :from AND :to))"""
+    grouped = f"""
+        SELECT h.id AS order_id, h.store_id, {"NULL::date" if presence else day} AS day,
+               h.ship_country, h.ship_region, c.currency,
                sum(c.forward_charge + c.cod_charge + c.other_charge) AS shipping,
                sum(c.return_charge + c.rto_charge) AS returns
         FROM ing.courier_charge c
         JOIN ledger.order_header h ON h.id = c.matched_order_id
         JOIN ws.store s ON s.id = h.store_id
         WHERE {APPLIED.format(h="h")} AND h.workspace_id = :ws AND h.store_id = ANY(:stores)
-          AND NOT {COSTS_DROPPED}
-        GROUP BY h.id, h.store_id, {day}, h.ship_country, h.ship_region, c.currency"""),
-            {"ws": workspace, "stores": stores},
-        )
-        .mappings()
-        .all()
-    ]
+          AND NOT {COSTS_DROPPED} {"" if presence else window}
+        GROUP BY 1, 2, 3, 4, 5, 6"""
+    if presence:
+        grouped = f"""SELECT coalesce(bool_or(shipping <> 0), false) AS shipping,
+                             coalesce(bool_or(returns <> 0), false) AS returns FROM ({grouped}) g"""
+    params = {"ws": workspace, "stores": stores, "from": start, "to": end}
+    return [dict(r) for r in conn.execute(text(grouped), params).mappings().all()]
 
 
 def courier_unallocated(conn, workspace, stores, start, end) -> list[dict]:

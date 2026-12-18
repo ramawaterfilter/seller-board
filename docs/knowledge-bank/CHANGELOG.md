@@ -1597,3 +1597,15 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   dev dependencies: eslint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks, globals.
   Pre-commit hook `web-lint`. Findings fixed: two memo dependencies that changed every render
   (Products, Regions); two justified exceptions (lazy screen props, XML control-character strip).
+
+## 2026-12-18 — WP-08 courier window and shared book lookups
+
+- `read.courier_actuals` reads only orders a book can touch: posted in its period, or with a
+  return posted there (the estimate of such a return is still skipped for the actual); a
+  `presence` mode keeps the all-history "courier actuals exist" answer for configured lines and
+  COURIER_PARTIAL. Regression test (fails without the return clause).
+- `book.Lookups`: FX rates, labels, fulfilment / return profiles, payment-fee rules and active
+  stores are read once per request and shared by compare / trends / mix / per-store close books;
+  order cost lines are read once per book (were read twice). Outputs on the real store identical
+  (13 report endpoints); compare / trends 42 -> 39 statements; audit worst case (fee rule + a
+  closed month, one month) 23 s -> 2.2 s on the 20k-order test workspace.
