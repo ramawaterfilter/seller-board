@@ -1589,3 +1589,11 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   labels inside their scroll box (390 px), dropped connections retry once, return profiles /
   collection policy / price-list lookups show their load errors, the product table clamps its page
   after a filter change, the chart line breaks at missing periods.
+
+## 2026-12-18 — WP-02 ESLint (owner approved)
+
+- `npm run lint` = ESLint 9 flat config (`web/eslint.config.js`): JS + typescript-eslint
+  recommended and the React hooks rules (type-aware rules off; `tsc -b` gates types). New exact
+  dev dependencies: eslint, @eslint/js, typescript-eslint, eslint-plugin-react-hooks, globals.
+  Pre-commit hook `web-lint`. Findings fixed: two memo dependencies that changed every render
+  (Products, Regions); two justified exceptions (lazy screen props, XML control-character strip).

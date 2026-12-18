@@ -37,7 +37,7 @@ export function Regions({ workspace, preview, onSessionExpired }: RegionsProps) 
   const [metric, setMetric] = useState<MapMetric>('sales');
   const [geo, setGeo] = useState('');
   const [open, setOpen] = useState<string | null>(null);
-  const items = body.data?.items ?? [];
+  const items = useMemo(() => body.data?.items ?? [], [body.data]);
   const geos = useMemo(() => {  // fixed order: India, US, UK, Europe
     const present = new Set(items.map(r => geoOf(r.key)));
     return Object.keys(GEOS).filter(g => present.has(g));

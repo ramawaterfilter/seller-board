@@ -32,7 +32,7 @@ export function Products({ workspace, csrf, preview, readOnly, onSessionExpired,
   const products = useApiGet<{ items: ProductItem[]; as_of: string }>(
     preview || !workspace ? null : '/products', workspace, onSessionExpired);
   const { busy, error, run } = useRunner(onSessionExpired, () => { products.retry(); setSelected(new Set()); });
-  const all = products.data?.items ?? [];
+  const all = useMemo(() => products.data?.items ?? [], [products.data]);
   const hiddenCount = new Set(all.filter(p => p.hidden).map(p => p.product_id)).size;
   const mergedCount = all.filter(p => p.merged_into).length;
   const rows = useMemo(() => all.filter(p => {

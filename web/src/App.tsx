@@ -32,6 +32,7 @@ class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- lazy() accepts any screen's props
 function lazyPage<K extends string, M extends Record<K, ComponentType<any>>>(load: () => Promise<M>, name: K) {
   return lazy(() => load().then(m => ({ default: m[name] })));
 }
