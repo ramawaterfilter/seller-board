@@ -334,7 +334,7 @@ function calls + missing planner statistics; migration 0035_report_indexes); sec
 performance and web audits ran in parallel and their confirmed findings are fixed (CHANGELOG).
 Apply 0035 on the local DB. Still open from the performance audit: courier actuals read all
 history per book, and a book re-reads its lookups (14-17 statements; two books for compare /
-trends). `npm run lint` has no script (no ESLint installed; adding it is a new dependency).
+trends). `npm run lint` runs ESLint 9 (owner approved 2026-12-18; also a pre-commit hook).
 
 
 Architecture migration (WEB_ARCHITECTURE_PLAN.md, approved 2026-12-16), branch
