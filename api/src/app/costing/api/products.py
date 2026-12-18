@@ -4,8 +4,8 @@ Profit figures are computed on read, so a change applies to the next report requ
 from uuid import UUID
 
 from app.costing.api.common import READ, WRITE, money
-from app.costing.api.schemas import BatchBody, BatchPatch, MergeBody, ProductPatch
-from app.costing.service import merges
+from app.costing.api.schemas import BatchBody, BatchPatch, MergeBody, ProductPatch, SkuMapBody
+from app.costing.service import merges, sku_maps
 from app.costing.service import products as service
 from app.platform.http.deps import database, selected_workspace
 from fastapi import APIRouter, Depends, Query, Request
@@ -86,6 +86,22 @@ async def update_product(
         body.hidden,
     )
     return {"product_id": row["id"], "hidden": row["hidden"], "revision": row["revision"]}
+
+
+@router.post("/products/sku-map", status_code=201)
+async def map_sku(
+    body: SkuMapBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
+):
+    """Link an unmatched SKU to a product and re-match the store's past orders carrying it."""
+    return await sku_maps.map_sku(
+        database(request),
+        workspace,
+        user["id"],
+        request.state.trace_id,
+        body.store_id,
+        body.channel_sku.strip(),
+        body.variant_id,
+    )
 
 
 @router.post("/products/variants/{from_variant_id}/merge", status_code=201)

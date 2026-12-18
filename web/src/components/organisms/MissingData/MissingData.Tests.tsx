@@ -11,11 +11,14 @@ const BODIES: Record<string, unknown> = {
   cogs: { ...base, kind: 'cogs', total: 2, items: [
     { variant_id: 'v1', sku: 'SYNTH-A', title: 'Filter A', store: 'SYNTH UK', currency: 'GBP', units: 5, first_day: '2026-12-02', last_day: '2026-12-09' },
     { variant_id: 'v2', sku: null, title: 'No SKU', store: 'SYNTH UK', currency: 'GBP', units: 1, first_day: '2026-12-03', last_day: '2026-12-03' },
-  ] },
+  ], unmapped: [{ store_id: 's1', store: 'SYNTH UK', channel_sku: 'Appstle_subscription_SYNTH', units: 9, orders: 9, first_day: '2026-12-01' }] },
   courier: { ...base, kind: 'courier', total: 1, items: [
     { order_id: 'o1', order_ref: '#1001', store: 'SYNTH UK', day: '2026-12-04', issue: 'missing' }] },
 };
 const fetchMock = vi.fn(async (url: string) => {
+  if (String(url).startsWith('/api/v1/products')) return new Response(JSON.stringify({ items: [
+    { variant_id: 'v9', sku: 'PKC2', title: 'KokoCarb Cartridges', hidden: false },
+    { variant_id: 'v8', sku: 'OLD', title: 'Hidden one', hidden: true }] }), { status: 200 });
   const kind = new URL(String(url), 'http://x').searchParams.get('kind') ?? '';
   return new Response(JSON.stringify(BODIES[kind] ?? { ...base, kind, total: 0, items: [] }), { status: 200 });
 });
@@ -61,6 +64,19 @@ describe('REQ-081', () => {
       fireEvent.click(screen.getByRole('button', { name: /Fix/ }));
       expect(props.go).toHaveBeenCalledWith('SCR-032');
       expect(props.onClose).toHaveBeenCalled();
+    });
+
+    it('maps an unmatched SKU to a visible product and refreshes', async () => {
+      const mapSku = vi.fn(async () => ({}));
+      render(<MissingData {...props} mapSku={mapSku} />);
+      expect(await screen.findByRole('rowheader', { name: 'Appstle_subscription_SYNTH' })).toBeDefined();
+      const pick = await screen.findByRole('combobox', { name: 'Product for Appstle_subscription_SYNTH' });
+      await screen.findByRole('option', { name: 'KokoCarb Cartridges · PKC2' });
+      expect(screen.queryByRole('option', { name: /Hidden one/ })).toBeNull();
+      fireEvent.change(pick, { target: { value: 'v9' } });
+      fireEvent.click(screen.getByRole('button', { name: /Map Appstle_subscription_SYNTH/ }));
+      await waitFor(() => expect(mapSku).toHaveBeenCalledWith('s1', 'Appstle_subscription_SYNTH', 'v9'));
+      await waitFor(() => expect(props.onChanged).toHaveBeenCalled());
     });
 
     it('fetches nothing while closed', async () => {

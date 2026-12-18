@@ -6,6 +6,7 @@ from app.costing.service.merges import merged_variant_ids
 from app.costing.service.products import hidden_variant_ids
 from app.profit.service import report
 from app.profit.service.refunds import order_label
+from app.reporting.repo import quality as quality_repo
 from app.reporting.service.quality import is_estimated_shipping, lacks_cogs
 
 LIMIT = 500  # rows returned per list; `total` is the full count
@@ -85,7 +86,14 @@ def missing_items(conn, workspace, stores: list[dict], currency, start, end, kin
         excluded = dict.fromkeys(merged_variant_ids(conn, workspace), "merged")
         excluded |= dict.fromkeys(hidden_variant_ids(conn, workspace), "hidden")
         total, rows, others = cogs_rows(book.cells, excluded, book.labels)
-        return {"total": total, "items": rows, "others": others}
+        names = {s["id"]: s["name"] for s in stores}
+        params = {"ws": workspace, "stores": [s["id"] for s in stores], "from": start, "to": end}
+        unmapped = [
+            r | {"store_id": str(r["store_id"]), "store": names.get(r["store_id"])}
+            for r in quality_repo.unmapped_skus(conn, params)
+        ]
+        others = [r for r in others if r["note"] != "unmapped"]  # listed per SKU in `unmapped`
+        return {"total": total, "items": rows, "others": others, "unmapped": unmapped}
     total, rows = order_rows(book.cells, kind)
     heads = report.order_headers(conn, workspace, [r["order_id"] for r in rows])
     for r in rows:

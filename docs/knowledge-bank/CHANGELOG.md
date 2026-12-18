@@ -1644,3 +1644,15 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
 - Left for later (reported by the audits): Field hint height in bottom-aligned rows, a shared
   reason dialog to replace remaining window.prompt (B2B posting), store-timezone source for
   feed / import times, register names as screen descriptions, chart axes.
+
+## 2026-12-18 — Map unmatched SKUs to products (owner request)
+
+- `POST /products/sku-map {store_id, channel_sku, variant_id}` (costing.write, audited
+  `sku.mapped`): adds a manual cost.sku_map row (valid from 1970) and replays the store's
+  raw Shopify orders carrying that SKU (ledger revision cause `replay`; closed months post the
+  difference to the first open month via the writer, REQ-174). 409 `SKU_ALREADY_MAPPED`.
+- Missing data COGS tab lists unmatched SKUs per store and SKU with a product picker and Map.
+- Owner data (local): the 3 hidden subscription-plan variants were merged into their real
+  products; `Appstle_subscription_PKC2` -> PKC2 (97 orders) and `Appstle_subscription_PTSFRRL`
+  -> PTSFRRL (36 orders) mapped. Left: 8 custom line items, PrimeEasy (hidden, 2 units).
+- CI: the API job skips the web-lint hook (no Node there); the web job runs `npm run lint`.

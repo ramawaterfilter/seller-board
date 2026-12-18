@@ -38,6 +38,14 @@ class ProductPatch(Strict):
     hidden: bool
 
 
+class SkuMapBody(Strict):
+    """Map an unmatched channel SKU of a store to a product (spec §4.2, never guessed)."""
+
+    store_id: UUID
+    channel_sku: str = Field(min_length=1, max_length=200)
+    variant_id: UUID
+
+
 class MergeBody(Strict):
     """Merge a duplicate variant into this target (owner decision 2026-12-17; CALC-087)."""
 

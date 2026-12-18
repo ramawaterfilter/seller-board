@@ -27,7 +27,7 @@ const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 // Sync instants carry no store; show them in the viewer's own timezone, named explicitly.
 const VIEWER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function DataQualityBar({ workspace, preview, onSessionExpired, go, note, renderCogsUpload, renderCourierUpload }: DataQualityBarProps) {
+export function DataQualityBar({ workspace, preview, onSessionExpired, go, note, renderCogsUpload, renderCourierUpload, mapSku }: DataQualityBarProps) {
   const { filter } = useReportFilter();
   const live = !preview && !!workspace;
   const quality = useApiGet<DataQuality>(live ? `/data-quality?${reportQuery(filter)}` : null, workspace, onSessionExpired);
@@ -75,7 +75,7 @@ export function DataQualityBar({ workspace, preview, onSessionExpired, go, note,
       <ListChecks size={16} aria-hidden="true" />Missing data</button>}
     {data && <MissingData open={missing} onClose={() => setMissing(false)} workspace={workspace} onSessionExpired={onSessionExpired}
       query={reportQuery(filter)} checks={data.checks} go={go} onChanged={quality.retry}
-      renderCogsUpload={renderCogsUpload} renderCourierUpload={renderCourierUpload} />}
+      renderCogsUpload={renderCogsUpload} renderCourierUpload={renderCourierUpload} mapSku={mapSku} />}
     {data && expanded && <div id="dq-details" className="grid basis-full gap-3">
       {data.checks.length > 0 && <ul className="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Data quality checks">
         {data.checks.map(check => {

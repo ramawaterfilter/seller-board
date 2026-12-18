@@ -76,3 +76,23 @@ def store_sources(conn, workspace, ids):
         FROM ws.store s WHERE s.workspace_id = :ws AND s.id = ANY(:stores) ORDER BY s.name"""),
         {"ws": workspace, "stores": ids},
     ).mappings()
+
+
+def unmapped_skus(conn, params: dict) -> list[dict]:
+    """Order lines with no product (SKU_UNMAPPED) per store and channel SKU, by store-local order
+    day: what a person maps on the missing data panel."""
+    return [
+        dict(r)
+        for r in conn.execute(
+            text("""
+        SELECT h.store_id, coalesce(l.channel_sku, '') AS channel_sku,
+               sum(l.qty_ordered) AS units, count(DISTINCT h.id) AS orders,
+               min((h.order_ts AT TIME ZONE s.timezone)::date) AS first_day
+        FROM ledger.order_line l JOIN ledger.order_header h ON h.id = l.order_id
+        JOIN ws.store s ON s.id = h.store_id
+        WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND l.variant_id IS NULL
+          AND (h.order_ts AT TIME ZONE s.timezone)::date BETWEEN :from AND :to
+        GROUP BY 1, 2 ORDER BY units DESC, channel_sku LIMIT 500"""),
+            params,
+        ).mappings()
+    ]

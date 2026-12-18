@@ -136,3 +136,12 @@ def add_sku_map(conn, params: dict):
                 RETURNING id"""),
         params,
     ).scalar_one_or_none()
+
+
+async def store_exists(session, workspace, store_id) -> bool:
+    return (
+        await session.execute(
+            text("SELECT 1 FROM ws.store WHERE id = :s AND workspace_id = :ws"),
+            {"s": store_id, "ws": workspace},
+        )
+    ).first() is not None

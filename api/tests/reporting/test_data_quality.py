@@ -434,3 +434,31 @@ def test_payment_fee_rule_alone_does_not_flag_orders_without_courier_charges():
     assert "COURIER_PARTIAL" not in run(False)
     assert "PAYMENT_FEE_PENDING" in run(False)
     assert "COURIER_PARTIAL" in run(True)  # courier charges exist elsewhere: this order lacks one
+
+
+@pytest.mark.req("REQ-081")
+def test_missing_cogs_lists_unmatched_skus_per_sku(env):
+    store = env["stores"]["IN"]
+    with env["engine"].begin() as c:
+        p = {"ws": env["ws"], "s": store}
+        connector = c.execute(
+            text("SELECT id FROM ing.connector WHERE workspace_id=:ws AND store_id=:s"), p
+        ).scalar_one()
+        entity = c.execute(text("SELECT legal_entity_id FROM ws.store WHERE id=:s"), p).scalar_one()
+        line = OrderLine("SYNTH-DQ-2-L1", "SYNTH-NOMATCH", 3, Decimal("0.00"), Decimal("0.00"))
+        order = Order(
+            "SYNTH-DQ-2",
+            "fulfilled",
+            datetime(2026, 11, 28, 6, 30, tzinfo=UTC),
+            "INR",
+            (line,),
+            Decimal("0.00"),
+        )
+        ingest(
+            c, StoreRef(store, env["ws"], "shopify", entity, connector), [order], cause="backfill"
+        )
+    body = items(env, "cogs", f"store={store}&period=custom&from=2026-11-28&to=2026-11-28")
+    assert [
+        (u["channel_sku"], u["units"], u["orders"], u["store_id"]) for u in body["unmapped"]
+    ] == [("SYNTH-NOMATCH", 3, 1, store)]
+    assert all(r["note"] != "unmapped" for r in body["others"])  # listed per SKU instead

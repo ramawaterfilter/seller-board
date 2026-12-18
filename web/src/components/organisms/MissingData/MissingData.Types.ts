@@ -16,12 +16,18 @@ export interface OrderItem {
   issue?: 'estimated' | 'missing'; fee?: MoneyValue | null;
 }
 export interface StoreRef { id: string; name: string }
+/** Order lines whose SKU matches no product, per store and SKU. */
+export interface UnmappedSku { store_id: string; store: string | null; channel_sku: string; units: number; orders: number; first_day: string }
+/** Product choices for mapping (GET /products). */
+export interface ProductChoice { variant_id: string; sku: string | null; title: string; hidden: boolean }
 
 /** GET /api/v1/data-quality/items (first 500 rows; `total` is the full count). */
 export interface MissingItems<T> {
   kind: string; from: string; to: string; currency: string; total: number; items: T[]; stores: StoreRef[];
   /** COGS only: hidden / merged products and lines without a product match (not in the count). */
   others?: CogsItem[];
+  /** COGS only: unmatched SKUs a person can map to a product. */
+  unmapped?: UnmappedSku[];
 }
 
 export interface MissingDataProps {
@@ -38,4 +44,6 @@ export interface MissingDataProps {
   /** Upload areas; absent for read-only users. */
   renderCogsUpload?: (done: () => void) => ReactNode;
   renderCourierUpload?: (stores: StoreRef[], done: () => void) => ReactNode;
+  /** Map an unmatched SKU to a product (POST /products/sku-map); absent for read-only users. */
+  mapSku?: (storeId: string, channelSku: string, variantId: string) => Promise<unknown>;
 }

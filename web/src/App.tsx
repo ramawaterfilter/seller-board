@@ -1,6 +1,6 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { readPreference, writePreference } from './services/storage';
-import { api, ApiError } from './services/http';
+import { api, ApiError, send } from './services/http';
 import { type Grant, type Identity } from './services/auth';
 import { ThemeToggle as ThemeButton } from './components/molecules/ThemeToggle';
 import { EmptyState } from './components/templates';
@@ -414,6 +414,8 @@ export function App() {
           renderCourierUpload: (stores: { id: string; name: string }[], done: () => void) => <CourierActuals
             workspace={workspace} csrf={common.csrf} preview={false} readOnly={false} onSessionExpired={expireSession}
             stores={stores} onImported={done} />,
+          mapSku: (storeId: string, channelSku: string, variantId: string) => send('POST', '/products/sku-map',
+            workspace, common.csrf, { store_id: storeId, channel_sku: channelSku, variant_id: variantId }),
         })} />}
       footnote="Missing data is never shown as zero"
       overlays={<CommandPalette open={searching} onOpen={openSearch} onClose={() => setSearching(false)}

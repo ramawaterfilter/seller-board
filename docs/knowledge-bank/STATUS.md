@@ -267,6 +267,8 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   payment-fee rule alone.
 - UI/UX pass (2026-12-18): shared alignment / table / channel-label fixes plus five per-area
   audits (84 files); see CHANGELOG for the list and the items left for later.
+- SKU mapping (2026-12-18): unmatched channel SKUs are mapped to a product from the Missing
+  data COGS tab (`POST /products/sku-map`), past orders replayed from raw.
 
 ## Verification
 

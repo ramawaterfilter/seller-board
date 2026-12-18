@@ -240,7 +240,7 @@ def env():
             text("INSERT INTO ws.role(id,workspace_id,name) VALUES (:id,:ws,'ops')"),
             {"id": role, "ws": ws},
         )
-        for fn in ("connectors.manage", "profit.read", "inventory.write"):
+        for fn in ("connectors.manage", "profit.read", "inventory.write", "costing.write"):
             c.execute(
                 text("""INSERT INTO ws.permission_scope(workspace_id,user_id,role_id,function_code,product_scope,market_scope)
                               VALUES (:ws,:u,:r,:f,'*','*')"""),
@@ -765,3 +765,46 @@ def test_sync_first_window_then_cursor_and_auto_normalize(env, monkeypatch):
     assert (
         client.searches[1] == "updated_at:>='2026-12-11T04:00:00+00:00'"
     )  # later runs: changes since the cursor
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-123")
+def test_mapping_an_unmatched_sku_rematches_past_orders(env):
+    """Owner request 2026-12-18: a line whose SKU matches no product (e.g. a subscription app's
+    renewal line) is mapped by a person; the store's past orders carrying it are replayed from raw
+    so the line gets the product (revision 'replay'), and the SKU cannot be mapped twice."""
+    cid = env["connector"]
+    order = order_node(9101, created="2026-11-20T10:00:00+05:30")
+    line = line_nodes(9101)[0] | {"sku": "SYNTH-APPSTLE-1", "variant": None}
+    raw(env, "order", order)
+    raw(env, "order_line", line, parent=order["id"])
+    assert call(env, "POST", f"/connectors/shopify/{cid}/normalize").status_code == 200
+
+    line_sql = """SELECT l.variant_id FROM ledger.order_line l JOIN ledger.order_header h
+                  ON h.id = l.order_id WHERE h.workspace_id = :ws AND l.channel_sku = :k"""
+    with env["engine"].connect() as c:
+        assert c.execute(text(line_sql), {"ws": env["ws"], "k": "SYNTH-APPSTLE-1"}).all() == [
+            (None,)
+        ]
+        target = c.execute(
+            text("SELECT id FROM cost.product_variant WHERE workspace_id = :ws LIMIT 1"),
+            {"ws": env["ws"]},
+        ).scalar_one()
+    body = {"store_id": str(env["store"]), "channel_sku": "SYNTH-APPSTLE-1"}
+    r = call(env, "POST", "/products/sku-map", json=body | {"variant_id": str(target)})
+    assert r.status_code == 201, r.text
+    assert r.json()["orders_rematched"] == 1
+    with env["engine"].connect() as c:
+        assert c.execute(text(line_sql), {"ws": env["ws"], "k": "SYNTH-APPSTLE-1"}).all() == [
+            (target,)
+        ]
+        causes = c.execute(
+            text("""SELECT r.cause FROM ledger.revision r JOIN ledger.order_header h
+                    ON h.id = r.entity_id WHERE h.external_order_id = :e"""),
+            {"e": order["id"]},
+        ).scalars()
+        assert "replay" in set(causes)
+    again = call(env, "POST", "/products/sku-map", json=body | {"variant_id": str(target)})
+    assert again.status_code == 409 and again.json()["error"]["code"] == "SKU_ALREADY_MAPPED"
+    missing = call(env, "POST", "/products/sku-map", json=body | {"variant_id": str(uuid4())})
+    assert missing.status_code == 404 and missing.json()["error"]["code"] == "NOT_FOUND"

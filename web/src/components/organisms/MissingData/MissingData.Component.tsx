@@ -3,14 +3,14 @@
    come from /data-quality/items for the bar's own scope and period, so they match the flags. */
 import { Suspense, useState } from 'react';
 import { Download } from 'lucide-react';
-import { Badge, Button, MoneyText, Text } from '../../atoms';
+import { Badge, Button, MoneyText, Select, Text } from '../../atoms';
 import { Notice, Tabs } from '../../molecules';
 import { useApiGet } from '../../../hooks/useApiGet';
 import { ROUTES, type ScreenId } from '../../../routes';
 import { download } from '../../../utils/xlsx';
 import { DataTable, type DataColumn } from '../DataTable';
 import { Dialog } from '../Dialog';
-import type { CogsItem, MissingDataProps, MissingItems, MissingTab, OrderItem } from './MissingData.Types';
+import type { CogsItem, MissingDataProps, MissingItems, MissingTab, OrderItem, ProductChoice, UnmappedSku } from './MissingData.Types';
 
 /** Checks each tab lists; everything else goes to "Other". */
 const LISTED = new Set(['COGS_MISSING', 'SHIPPING_ESTIMATED', 'COURIER_PARTIAL', 'PAYMENT_FEE_ESTIMATED']);
@@ -66,6 +66,35 @@ export function MissingData(p: MissingDataProps) {
   const data = list.data?.kind === tab ? list.data : undefined;
   const loading = list.loading && !data;
 
+  const unmapped = data?.unmapped ?? [];
+  const products = useApiGet<{ items: ProductChoice[] }>(p.mapSku && tab === 'cogs' && unmapped.length ? '/products' : null,
+    p.workspace, p.onSessionExpired);
+  const choices = (products.data?.items ?? []).filter(c => !c.hidden);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [mapping, setMapping] = useState('');
+  const [mapError, setMapError] = useState('');
+  const rowKey = (u: UnmappedSku) => `${u.store_id}|${u.channel_sku}`;
+  async function map(u: UnmappedSku) {
+    if (!p.mapSku || !picked[rowKey(u)]) return;
+    setMapping(rowKey(u)); setMapError('');
+    try { await p.mapSku(u.store_id, u.channel_sku, picked[rowKey(u)]); done(); }
+    catch (err) { setMapError(err instanceof Error ? err.message : 'The SKU could not be mapped.'); }
+    finally { setMapping(''); }
+  }
+  const UNMAPPED: DataColumn<UnmappedSku>[] = [
+    { key: 'sku', header: 'SKU on the order', rowHeader: true, cell: u => <Text breakAll>{u.channel_sku || '(no SKU)'}</Text> },
+    { key: 'store', header: 'Store', cell: u => u.store ?? '—' },
+    { key: 'units', header: 'Units', align: 'right', cell: u => u.units },
+    { key: 'first', header: 'First sale', cell: u => u.first_day },
+    ...(p.mapSku ? [{ key: 'map', header: 'Map to product', cell: (u: UnmappedSku) => <span className="flex flex-wrap items-center gap-2">
+      <Select aria-label={`Product for ${u.channel_sku}`} value={picked[rowKey(u)] ?? ''} disabled={!u.channel_sku}
+        onChange={e => setPicked({ ...picked, [rowKey(u)]: e.target.value })}>
+        <option value="">{products.loading ? 'Loading products…' : 'Choose a product'}</option>
+        {choices.map(c => <option key={c.variant_id} value={c.variant_id}>{c.title}{c.sku ? ` · ${c.sku}` : ''}</option>)}</Select>
+      <Button variant="secondary" disabled={!picked[rowKey(u)] || !!mapping} loading={mapping === rowKey(u)}
+        aria-label={`Map ${u.channel_sku}`} onClick={() => void map(u)}>Map</Button></span> }] : []),
+  ];
+
   function costCsv() {
     const rows = [...(data?.items ?? []), ...(data?.others ?? [])].filter(r => r.sku);
     download('csv', 'missing-cogs', 'Missing COGS',
@@ -89,6 +118,12 @@ export function MissingData(p: MissingDataProps) {
             <Text tone="muted">Also sold without a cost, but left out of the data-quality count. Their sales still count in
               totals with COGS missing: add a cost, or merge a duplicate into the real product on Products &amp; COGS.</Text>
             <DataTable caption="Other products without COGS" columns={OTHERS} rows={data.others} rowKey={r => r.variant_id} />
+          </>}
+          {unmapped.length > 0 && <>
+            <Text tone="muted">Order lines whose SKU matches no product (for example a subscription app's renewal lines).
+              {p.mapSku ? ' Map each SKU to the product it ships; past orders are re-matched and get that product\'s cost.' : ''}</Text>
+            {mapError && <Notice tone="warning">{mapError}</Notice>}
+            <DataTable caption="SKUs without a product" columns={UNMAPPED} rows={unmapped} rowKey={rowKey} />
           </>}
           {p.renderCogsUpload && <Suspense fallback={null}>{p.renderCogsUpload(done)}</Suspense>}
         </>}

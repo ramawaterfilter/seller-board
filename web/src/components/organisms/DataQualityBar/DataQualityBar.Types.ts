@@ -31,4 +31,5 @@ export interface DataQualityBarProps {
   /** Upload areas in the Missing data dialog; absent for read-only users. */
   renderCogsUpload?: (done: () => void) => ReactNode;
   renderCourierUpload?: (stores: StoreRef[], done: () => void) => ReactNode;
+  mapSku?: (storeId: string, channelSku: string, variantId: string) => Promise<unknown>;
 }

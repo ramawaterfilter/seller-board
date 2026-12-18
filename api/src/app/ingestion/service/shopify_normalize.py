@@ -156,6 +156,32 @@ def orders(conn, workspace, connector_id, store: StoreRef, tax_inclusive: bool) 
     }
 
 
+def rematch(conn, workspace, store_id, skus: set[str]) -> int:
+    """After a manual SKU map: re-write the latest raw orders of the store that carry one of these
+    SKUs, so their lines get the mapped product (ledger revision cause 'replay'; a closed month's
+    order posts its difference to the first open month, REQ-174). Non-Shopify stores: 0 (their
+    future lines match through the map)."""
+    connector_id = repo.shopify_connector_of(conn, workspace, store_id)
+    if connector_id is None:
+        return 0
+    row, store = store_for(conn, workspace, connector_id)
+    lines_by_order: dict = defaultdict(list)
+    for r in repo.latest(conn, workspace, connector_id, "order_line"):
+        lines_by_order[r["body"].get("parent_id")].append(r["body"])
+    result, rewritten = WriteResult(), 0
+    for r in repo.latest(conn, workspace, connector_id, "order"):
+        try:
+            order, _, _ = map_order(
+                r["body"], lines_by_order.get(r["external_id"], []), row["tax_basis"] != "exclusive"
+            )
+        except (ValueError, KeyError, TypeError):
+            continue  # malformed orders stay in raw, as in normalize
+        if any(line.channel_sku in skus for line in order.lines):
+            write_order(conn, store, order, r["id"], "replay", result)
+            rewritten += 1
+    return rewritten
+
+
 def normalize(conn, workspace, connector_id: UUID, today=None) -> dict:
     """Catalogue first (so lines map to variants), then inventory, then orders and refunds."""
     repo.set_workspace(conn, workspace)
