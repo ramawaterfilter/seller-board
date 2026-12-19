@@ -39,7 +39,8 @@ totalPriceSet { shopMoney { amount currencyCode } } subtotalPriceSet { shopMoney
 totalTaxSet { shopMoney { amount currencyCode } } currentTotalDiscountsSet { shopMoney { amount currencyCode } }
 totalShippingPriceSet { shopMoney { amount currencyCode } } currentTotalPriceSet { shopMoney { amount currencyCode } }
 totalRefundedSet { shopMoney { amount currencyCode } } taxLines { title rate priceSet { shopMoney { amount currencyCode } } }
-transactions(first: 10) { id kind status gateway processedAt amountSet { shopMoney { amount currencyCode } } }
+transactions(first: 10) { id kind status gateway processedAt amountSet { shopMoney { amount currencyCode } }
+fees { id type amount { amount currencyCode } taxAmount { amount currencyCode } } }
 refunds(first: 5) { id createdAt totalRefundedSet { shopMoney { amount currencyCode } } refundLineItems(first: 10) { nodes {
 quantity restockType lineItem { id } subtotalSet { shopMoney { amount currencyCode } }
 totalTaxSet { shopMoney { amount currencyCode } } } pageInfo { hasNextPage } } } }

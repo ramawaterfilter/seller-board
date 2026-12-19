@@ -33,6 +33,7 @@ FIELDS = {
     ),
     "order_line": ("id", "sku", "quantity"),
 }
+ALL_HISTORY_FROM = "2006-01-01"  # before any Shopify store existed
 MONEY_FIELDS = (
     "currentTotalPriceSet",
     "totalRefundedSet",
@@ -106,6 +107,19 @@ def safe_record(kind: str, node: dict, parent_id: str | None = None, salt: str =
                 "gateway": _text(t.get("gateway"), 80),
                 "processedAt": t.get("processedAt"),
                 "amountSet": _money(t["amountSet"]),
+                # Shopify Payments fees (read_orders; empty for other gateways): CALC-022 actuals
+                "fees": [
+                    {
+                        "id": _text(f.get("id"), 120),
+                        "type": _text(f.get("type"), 40),
+                        "amount": _money({"shopMoney": f["amount"]}),
+                        "taxAmount": _money({"shopMoney": f["taxAmount"]})
+                        if f.get("taxAmount")
+                        else None,
+                    }
+                    for f in t.get("fees") or []
+                    if isinstance(f.get("id"), str)
+                ],
             }
             for t in node.get("transactions") or []
         ]
@@ -364,12 +378,15 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
             # Incremental by updated_at after the first run; the first run is bounded to the 60
             # days read_orders allows (read_all_orders approval: DISC-10, BACKFILL_LIMIT).
             cursor = row.get("sync_cursor")
+            window = f"created_at:>={(datetime.now(UTC) - timedelta(days=60)).date().isoformat()}"
+            if "read_all_orders" in metadata["scopes"]:  # granted (DISC-10): all history
+                window = f"created_at:>={ALL_HISTORY_FROM}"
             if cursor:
                 search = f"updated_at:>='{cursor.astimezone(UTC).isoformat()}'"
+                if (row.get("config") or {}).get("full_window"):  # ?full=true: both, so no
+                    search = f"{window} OR {search}"  # change to an older order is skipped
             else:
-                search = (
-                    f"created_at:>={(datetime.now(UTC) - timedelta(days=60)).date().isoformat()}"
-                )
+                search = window
             async for nodes in pages(client, queries.ORDERS, "orders", {"query": search}):
                 await record_page(database, workspace, user, connector_id, "order", nodes, job_id)
                 for node in nodes:

@@ -27,6 +27,17 @@ def find_taxonomy(conn, params: dict):
     ).one_or_none()
 
 
+def insert_known(conn, params: dict) -> None:
+    """A provider-documented fee code with its P&L line; an existing row (perhaps reclassified
+    by a person on SCR-032) is left as it is."""
+    conn.execute(
+        text("""
+            INSERT INTO ledger.fee_taxonomy(workspace_id,channel,fee_code,pnl_line)
+            VALUES (:ws,:channel,:code,:line) ON CONFLICT DO NOTHING"""),
+        params,
+    )
+
+
 def insert_unclassified(conn, params: dict) -> None:
     conn.execute(
         text("""

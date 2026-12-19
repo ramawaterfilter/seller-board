@@ -52,6 +52,7 @@ function shown<T>(data: MissingItems<T> | undefined) {
 
 export function MissingData(p: MissingDataProps) {
   const [tab, setTab] = useState<MissingTab>('cogs');
+  const [mapped, setMapped] = useState<Set<string>>(new Set());
   const count = (...codes: string[]) => p.checks.filter(c => codes.includes(c.code)).reduce((n, c) => n + (c.count ?? 0), 0);
   const other = p.checks.filter(c => !LISTED.has(c.code));
   const tabs: { id: MissingTab; label: string }[] = [
@@ -63,10 +64,11 @@ export function MissingData(p: MissingDataProps) {
   const path = p.open && tab !== 'other' ? `/data-quality/items?kind=${tab}&${p.query}` : null;
   const list = useApiGet<MissingItems<CogsItem & OrderItem>>(path, p.workspace, p.onSessionExpired);
   const done = () => { list.retry(); p.onChanged(); };
-  const data = list.data?.kind === tab ? list.data : undefined;
-  const loading = list.loading && !data;
+  // a reload (filter change, after an upload) shows loading, never the previous period's rows
+  const data = !list.loading && list.data?.kind === tab ? list.data : undefined;
+  const loading = list.loading;
 
-  const unmapped = data?.unmapped ?? [];
+  const unmapped = (data?.unmapped ?? []).filter(u => !mapped.has(`${u.store_id}|${u.channel_sku}`));
   const products = useApiGet<{ items: ProductChoice[] }>(p.mapSku && tab === 'cogs' && unmapped.length ? '/products' : null,
     p.workspace, p.onSessionExpired);
   const choices = (products.data?.items ?? []).filter(c => !c.hidden);
@@ -77,7 +79,7 @@ export function MissingData(p: MissingDataProps) {
   async function map(u: UnmappedSku) {
     if (!p.mapSku || !picked[rowKey(u)]) return;
     setMapping(rowKey(u)); setMapError('');
-    try { await p.mapSku(u.store_id, u.channel_sku, picked[rowKey(u)]); done(); }
+    try { await p.mapSku(u.store_id, u.channel_sku, picked[rowKey(u)]); setMapped(new Set(mapped).add(rowKey(u))); done(); }
     catch (err) { setMapError(err instanceof Error ? err.message : 'The SKU could not be mapped.'); }
     finally { setMapping(''); }
   }
@@ -87,18 +89,19 @@ export function MissingData(p: MissingDataProps) {
     { key: 'units', header: 'Units', align: 'right', cell: u => u.units },
     { key: 'first', header: 'First sale', cell: u => u.first_day },
     ...(p.mapSku ? [{ key: 'map', header: 'Map to product', cell: (u: UnmappedSku) => <span className="flex flex-wrap items-center gap-2">
-      <Select aria-label={`Product for ${u.channel_sku}`} value={picked[rowKey(u)] ?? ''} disabled={!u.channel_sku}
+      <Select aria-label={`Product for ${u.channel_sku || `(no SKU) ${u.store ?? ''}`}`} value={picked[rowKey(u)] ?? ''} disabled={!u.channel_sku}
         onChange={e => setPicked({ ...picked, [rowKey(u)]: e.target.value })}>
         <option value="">{products.loading ? 'Loading products…' : 'Choose a product'}</option>
         {choices.map(c => <option key={c.variant_id} value={c.variant_id}>{c.title}{c.sku ? ` · ${c.sku}` : ''}</option>)}</Select>
       <Button variant="secondary" disabled={!picked[rowKey(u)] || !!mapping} loading={mapping === rowKey(u)}
-        aria-label={`Map ${u.channel_sku}`} onClick={() => void map(u)}>Map</Button></span> }] : []),
+        aria-label={`Map ${u.channel_sku || `(no SKU) ${u.store ?? ''}`}`} onClick={() => void map(u)}>Map</Button></span> }] : []),
   ];
 
   function costCsv() {
-    const rows = [...(data?.items ?? []), ...(data?.others ?? [])].filter(r => r.sku);
+    // merged duplicates' rows sit in closed months (the import refuses them); titles are untrusted
+    const rows = [...(data?.items ?? []), ...(data?.others ?? []).filter(r => r.note !== 'merged')].filter(r => r.sku);
     download('csv', 'missing-cogs', 'Missing COGS',
-      [COST_COLUMNS, ...rows.map(r => [r.sku, r.first_day, '', r.currency, r.title ?? ''])]);
+      [COST_COLUMNS, ...rows.map(r => [r.sku, r.first_day, '', r.currency, (r.title ?? '').replace(/^[=+\-@\t\r]+/, '')])]);
   }
 
   return <Dialog open={p.open} title="Missing data" onClose={p.onClose} wide>

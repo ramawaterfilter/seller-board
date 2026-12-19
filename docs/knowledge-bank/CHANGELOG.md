@@ -1656,3 +1656,45 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   products; `Appstle_subscription_PKC2` -> PKC2 (97 orders) and `Appstle_subscription_PTSFRRL`
   -> PTSFRRL (36 orders) mapped. Left: 8 custom line items, PrimeEasy (hidden, 2 units).
 - CI: the API job skips the web-lint hook (no Node there); the web job runs `npm run lint`.
+
+## 2026-12-18 — Shopify Payments fees from order transactions (owner request; WP-35)
+
+- The order sync now reads `transactions { fees }` (read_orders only); the raw order keeps fee id,
+  type, amount and tax. Normalize writes each successful transaction's fee to `ledger.fee_event`
+  (`SHOPIFY_PAYMENTS_FEE` on the `payment_fee` line; other fee types keep their own code ->
+  Unclassified); an order with an actual fee no longer gets the rule estimate (CALC-022/105).
+- A first attempt through `shopifyPaymentsAccount.balanceTransactions` was removed: it needs
+  `read_shopify_payments_accounts`, which the store's app does not get (payouts scope alone is
+  denied), and two fee sources would double-count. Payout bridge stays open (DISC-11).
+- Live UK store: actual fee 1.5% + GBP 0.25 vs the 1.7% + 0.25 rule. PayPal stays estimated
+  (CON-07). Orders older than the 60-day sync window keep their estimate.
+
+## 2026-12-19 — Audit (4 parallel reviewers) and fixes
+
+- Correctness:
+  - Late actual payment fee vs a closed month (REQ-174): the closed month keeps its estimate; the
+    posting month gets the actual plus a reversal of that estimate (profit/repo/fees.py,
+    `add_late_fee_reversals`; `has_actual_payment_fee` ignores fees recorded after the close).
+  - SKU map replay only rewrites orders that still have an unmatched line and were written from
+    their latest raw version (a newer raw version and its refunds are left to normalize).
+  - `sync?full=true` keeps the cursor and reads `created_at` window OR `updated_at` since cursor
+    (flag cleared on success), so changes to older orders are not skipped.
+  - A fee is written only once its order is in the ledger; fee ids already stored (or repeated
+    on another transaction of the order) are skipped.
+  - COURIER_PARTIAL uses each store's own courier presence (not other stores in view).
+  - Mapped SKU is matched exactly (not trimmed); blank SKU -> 400.
+- Performance: the fee step reads stored fee ids once (no 4 queries per known fee per sync);
+  SKU replay narrows to affected orders.
+- Security / web: CSV exports neutralise formula cells (leading apostrophe; the cost import
+  strips it again and still refuses formulas); Missing data CSV skips merged rows and strips
+  formula characters from titles; fee ids length-checked at raw write; accessible names contain
+  the visible label (Summary, Claims, Purchase orders); Missing data shows loading on reload,
+  cannot map a row twice, labels rows without SKU.
+- Owner decisions 2026-12-19: PayPal fees stay estimated; the Shopify Payments fee rule is now
+  1.5% + GBP 0.25 (actual observed rate; applies to all still-estimated prepaid orders incl.
+  PayPal); read_all_orders requested - when granted, a first or `full=true` sync reads all order
+  history (`created_at:>=2006-01-01`). Unmapped Shopify locations: TheFbaPrep UK, Uk Warehouse,
+  Orange Connex Australia, "Carlton House, Aylmer Road" (owner to decide).
+- Migration `0036_sync_job_index`: `ing.sync_job (connector_id, queued_at DESC)` for the
+  scheduler's latest-job lookup (`ing.due_sync_connectors` scanned every job per connector:
+  4.6 s -> 0.27 s at 51k jobs; the scheduler tests timed out on the long-lived test DB).

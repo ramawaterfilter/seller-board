@@ -59,9 +59,11 @@ async def start_sync(
     connector_id: UUID,
     request: Request,
     background: BackgroundTasks,
+    full: bool = False,
     workspace=Depends(selected_workspace),
     user=Depends(csrf_protected),
 ):
+    """`full=true` re-reads the 60-day order window instead of changes since the last sync."""
     return await service.start_sync(
         database(request),
         request.app.state.settings,
@@ -70,6 +72,7 @@ async def start_sync(
         request.state.trace_id,
         connector_id,
         background.add_task,
+        full,
     )
 
 

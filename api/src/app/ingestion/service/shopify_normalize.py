@@ -8,6 +8,7 @@ variant, SKU map by Shopify variant id) and inventory snapshots through the loca
 
 from collections import defaultdict
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -16,7 +17,15 @@ from app.errors import AppError
 from app.ingestion.domain.shopify_map import map_order
 from app.ingestion.repo import normalize as repo
 from app.inventory.service import stock_feeds as stock_sources
-from app.ledger.service.writer import StoreRef, WriteResult, write_order, write_refund
+from app.ledger.domain.facts import Fee
+from app.ledger.service.writer import (
+    StoreRef,
+    WriteResult,
+    register_fee_code,
+    write_fee,
+    write_order,
+    write_refund,
+)
 
 
 def store_for(conn, workspace, connector_id) -> tuple[dict, StoreRef]:
@@ -156,29 +165,98 @@ def orders(conn, workspace, connector_id, store: StoreRef, tax_inclusive: bool) 
     }
 
 
+# Shopify Payments fees on order transactions (OrderTransaction.fees, read_orders; verified
+# 2026-12-18): the processing fee is the order's payment fee (CALC-022); any other fee type keeps
+# its own code and stays in totals as Unclassified until mapped (GV-011).
+PAYMENT_FEE_CODE = "SHOPIFY_PAYMENTS_FEE"
+
+
+def payment_fees(conn, workspace, connector_id, store: StoreRef) -> dict:
+    """Fees of successful order transactions -> ledger.fee_event (cost negative), linked to the
+    order. Idempotent per fee id. An order with an actual fee drops its rule estimate
+    (has_actual_payment_fee). PayPal and other gateways carry no fees here (CON-07)."""
+    result, written, registered, known = WriteResult(), 0, False, 0
+    in_ledger = repo.written_orders(conn, workspace, store.id)
+    seen = repo.payment_fee_ids(conn, workspace, store.id)  # one read, not 4 queries per fee
+    for r in repo.latest(conn, workspace, connector_id, "order"):
+        if r["external_id"] not in in_ledger:
+            continue  # order not written yet (invalid or lines missing): its fees wait for it
+        for t in r["body"].get("transactions") or []:
+            if t.get("status") != "SUCCESS":
+                continue
+            for f in t.get("fees") or []:
+                fee = Decimal(f["amount"]["shopMoney"]["amount"])
+                if fee == 0:
+                    continue
+                if f["id"] in seen:  # stored already, or on another transaction of the order
+                    known += 1
+                    continue
+                seen.add(f["id"])
+                if not registered:
+                    register_fee_code(conn, store, PAYMENT_FEE_CODE, "payment_fee")
+                    registered = True
+                kind = (f.get("type") or "unknown").upper()
+                tax = f.get("taxAmount")
+                before = result.duplicates
+                write_fee(
+                    conn,
+                    store,
+                    Fee(
+                        external_event_id=f["id"],
+                        external_order_id=r["external_id"],
+                        event_group="ShopifyPayments",
+                        fee_code=PAYMENT_FEE_CODE
+                        if kind == "PROCESSING_FEE"
+                        else f"SHOPIFY_PAYMENTS_{kind}",
+                        posted_ts=datetime.fromisoformat(
+                            (t.get("processedAt") or r["body"]["createdAt"]).replace("Z", "+00:00")
+                        ),
+                        amount=-fee,
+                        currency=f["amount"]["shopMoney"]["currencyCode"],
+                        tax_amount=-Decimal(tax["shopMoney"]["amount"]) if tax else None,
+                    ),
+                    r["id"],
+                    "ingest",
+                    result,
+                )
+                written += result.duplicates == before
+    return {
+        "fees_written": written,
+        "fees_unchanged": known + result.duplicates,
+        "unclassified_fee_codes": sorted(result.unclassified_fee_codes),
+    }
+
+
 def rematch(conn, workspace, store_id, skus: set[str]) -> int:
-    """After a manual SKU map: re-write the latest raw orders of the store that carry one of these
-    SKUs, so their lines get the mapped product (ledger revision cause 'replay'; a closed month's
-    order posts its difference to the first open month, REQ-174). Non-Shopify stores: 0 (their
-    future lines match through the map)."""
+    """After a manual SKU map: re-write the orders that still have an unmatched line for these
+    SKUs, from the raw version they were last written from (ledger revision 'replay'; a closed
+    month's order posts its difference to the first open month, REQ-174). An order whose newer
+    raw version is not normalized yet is left to normalize, which also writes its refunds and
+    applies the map. Non-Shopify stores: 0 (their future lines match through the map)."""
     connector_id = repo.shopify_connector_of(conn, workspace, store_id)
     if connector_id is None:
         return 0
+    targets = repo.orders_with_unmapped(conn, workspace, store_id, sorted(skus))
+    if not targets:
+        return 0
     row, store = store_for(conn, workspace, connector_id)
+    written = repo.written_orders(conn, workspace, store_id)
     lines_by_order: dict = defaultdict(list)
     for r in repo.latest(conn, workspace, connector_id, "order_line"):
-        lines_by_order[r["body"].get("parent_id")].append(r["body"])
+        if r["body"].get("parent_id") in targets:
+            lines_by_order[r["body"]["parent_id"]].append(r["body"])
     result, rewritten = WriteResult(), 0
     for r in repo.latest(conn, workspace, connector_id, "order"):
+        if r["external_id"] not in targets or written.get(r["external_id"]) != r["id"]:
+            continue
         try:
             order, _, _ = map_order(
                 r["body"], lines_by_order.get(r["external_id"], []), row["tax_basis"] != "exclusive"
             )
         except (ValueError, KeyError, TypeError):
             continue  # malformed orders stay in raw, as in normalize
-        if any(line.channel_sku in skus for line in order.lines):
-            write_order(conn, store, order, r["id"], "replay", result)
-            rewritten += 1
+        write_order(conn, store, order, r["id"], "replay", result)
+        rewritten += 1
     return rewritten
 
 
@@ -191,6 +269,7 @@ def normalize(conn, workspace, connector_id: UUID, today=None) -> dict:
         "catalogue": catalogue(conn, workspace, connector_id, store),
         "inventory": inventory(conn, workspace, connector_id, store, day),
         "orders": orders(conn, workspace, connector_id, store, row["tax_basis"] != "exclusive"),
+        "payment_fees": payment_fees(conn, workspace, connector_id, store),
         "day": day.isoformat(),
     }
     repo.save_summary(conn, workspace, connector_id, summary)

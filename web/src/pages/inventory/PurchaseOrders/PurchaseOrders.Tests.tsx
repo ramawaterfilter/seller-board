@@ -67,10 +67,10 @@ describe('REQ-059 / REQ-086 Purchase orders (SCR-061)', () => {
     routes[1] = ['/inventory/purchase-orders', { items: [{ ...PO, status: 'ordered' }] }];
     try {
       withFilter(<PurchaseOrders {...props} csrf="c" readOnly={false} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Cancel PO-SYNTH-002' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel order PO-SYNTH-002' }));
       expect(writes()).toHaveLength(0);
       fireEvent.click(screen.getByRole('button', { name: 'Keep order' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel PO-SYNTH-002' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel order PO-SYNTH-002' }));
       fireEvent.click(screen.getByRole('button', { name: 'Confirm cancel PO-SYNTH-002' }));
       await waitFor(() => expect(writes()).toHaveLength(1));
       expect(JSON.parse(String(writes()[0][1]?.body))).toEqual({ revision: 3, status: 'cancelled' });

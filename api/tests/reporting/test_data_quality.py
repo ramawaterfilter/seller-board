@@ -412,7 +412,7 @@ def test_payment_fee_rule_alone_does_not_flag_orders_without_courier_charges():
     from types import SimpleNamespace as NS
 
     from app.profit.service.cells import Book
-    from app.profit.service.fulfilment import add_fulfilment
+    from app.profit.service.fulfilment import add_fulfilment, presence
 
     store = {"id": "s1", "name": "SYNTH store", "shipping_policy": "sum"}
     rule = {"store_id": None, "payment_method": "any", "starts_on": date(2026, 1, 1)}
@@ -422,9 +422,10 @@ def test_payment_fee_rule_alone_does_not_flag_orders_without_courier_charges():
     line |= {"variant_id": None, "has_actual_payment_fee": False, "payment_method": "card"}
     line |= {"ship_country": "GB", "ship_region": None}
 
-    def run(present_shipping):
+    def run(present_shipping, store_with_actuals="s1"):
         book = Book("GBP", [])
-        present = {"shipping": present_shipping, "returns": False}
+        row = {"store_id": store_with_actuals, "shipping": present_shipping, "returns": False}
+        present = presence([row])
         days = (date(2026, 12, 1), date(2026, 12, 31))
         convert = lambda a, cur, day, c: a  # noqa: E731
         args = (book, {"s1": store}, ["s1"], *days, convert, {}, present, lookups)
@@ -434,6 +435,8 @@ def test_payment_fee_rule_alone_does_not_flag_orders_without_courier_charges():
     assert "COURIER_PARTIAL" not in run(False)
     assert "PAYMENT_FEE_PENDING" in run(False)
     assert "COURIER_PARTIAL" in run(True)  # courier charges exist elsewhere: this order lacks one
+    # another store's courier actuals never flag this store's orders (per-store presence)
+    assert "COURIER_PARTIAL" not in run(True, store_with_actuals="s2")
 
 
 @pytest.mark.req("REQ-081")

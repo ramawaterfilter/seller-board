@@ -75,7 +75,7 @@ export function PurchaseOrders({ workspace, csrf, preview, readOnly, onSessionEx
         <Button variant="danger" loading={busy} onClick={() => { setCancelling(''); patch(po, 'cancelled'); }}
           aria-label={`Confirm cancel ${po.number}`}>Confirm cancel</Button>
         <Button variant="ghost" disabled={busy} onClick={() => setCancelling('')}>Keep order</Button></>
-        : <Button variant="ghost" disabled={busy} onClick={() => setCancelling(po.id)} aria-label={`Cancel ${po.number}`}>Cancel order</Button>)}
+        : <Button variant="ghost" disabled={busy} onClick={() => setCancelling(po.id)} aria-label={`Cancel order ${po.number}`}>Cancel order</Button>)}
     </div> },
   ];
 

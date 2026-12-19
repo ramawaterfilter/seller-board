@@ -93,6 +93,30 @@ def written_orders(conn, workspace, store_id) -> dict:
     )
 
 
+def payment_fee_ids(conn, workspace, store_id) -> set:
+    """Shopify Payments fee ids already in the ledger for the store (skip them on re-normalize)."""
+    return set(
+        conn.execute(
+            text("""SELECT external_event_id FROM ledger.fee_event
+                    WHERE workspace_id = :ws AND store_id = :s AND event_group = 'ShopifyPayments'"""),
+            {"ws": workspace, "s": store_id},
+        ).scalars()
+    )
+
+
+def orders_with_unmapped(conn, workspace, store_id, skus: list[str]) -> set:
+    """External ids of the store's orders that still have an unmatched line for these SKUs."""
+    return set(
+        conn.execute(
+            text("""SELECT DISTINCT h.external_order_id FROM ledger.order_line l
+                    JOIN ledger.order_header h ON h.id = l.order_id
+                    WHERE h.workspace_id = :ws AND h.store_id = :s
+                      AND l.variant_id IS NULL AND l.channel_sku = ANY(:skus)"""),
+            {"ws": workspace, "s": store_id, "skus": skus},
+        ).scalars()
+    )
+
+
 def reconciliation(conn, workspace, connector_id, store_id, tz) -> list[dict]:
     return [
         dict(r)

@@ -633,3 +633,25 @@ def test_feed_fetch_guards_without_network(monkeypatch):
     with pytest.raises(AppError) as err:
         feed_fetch._NoRedirect().redirect_request()
     assert err.value.code == "FEED_REDIRECT_REFUSED"
+
+
+@pytest.mark.req("REQ-026")
+def test_cost_import_undoes_the_export_formula_guard_but_still_refuses_formulas(env):
+    """An exported cell guarded with a leading apostrophe ('-, '=) round-trips: the apostrophe
+    is removed, and a cell that is then a formula is still refused."""
+    content = "sku,receipt_date,unit_cost,currency,comment\n'=cmd,2026-10-01,1,INR,\n"
+    out = call(
+        env,
+        "POST",
+        "/cost-import",
+        json={"mode": "validate_only", "file_name": "guard.csv", "content": content},
+    ).json()
+    assert [e["code"] for e in out["errors"]] == ["FORMULA_REJECTED"]
+    guarded = "sku,receipt_date,unit_cost,currency,comment\nSKU-CANDLE-2,2026-10-03,1,INR,'-note\n"
+    out = call(
+        env,
+        "POST",
+        "/cost-import",
+        json={"mode": "validate_only", "file_name": "guard2.csv", "content": guarded},
+    ).json()
+    assert out["errors"] == []
