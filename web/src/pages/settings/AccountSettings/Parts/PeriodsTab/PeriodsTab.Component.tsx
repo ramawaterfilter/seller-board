@@ -19,16 +19,17 @@ export function PeriodsTab({ workspace, tz, stores, write, fail, canClose, canRe
   const [target, setTarget] = useState('');    // store of the month being added
   const [check, setCheck] = useState<Drift | null>(null);
   const [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const query = store ? `?store=${encodeURIComponent(store)}` : '';
       const body = await api<{ periods: Period[]; late_postings: LatePosting[] }>(`/periods${query}`,
-        { headers: { 'X-Workspace-Id': workspace } });
+        { headers: { 'X-Workspace-Id': workspace }, signal });
+      if (signal?.aborted) return;  // a newer store filter / unmount: drop the stale answer
       setPeriods(body.periods); setLate(body.late_postings);
-    } catch (err) { fail(err, 'Could not load the periods.'); }
-    finally { setLoading(false); }
+    } catch (err) { if (!signal?.aborted) fail(err, 'Could not load the periods.'); }
+    finally { if (!signal?.aborted) setLoading(false); }
   }, [workspace, store, fail]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const abort = new AbortController(); void load(abort.signal); return () => abort.abort(); }, [load]);
 
   const act = async (path: string, body: object, success: string) => {
     if (await write('POST', path, body, success, false)) await load();

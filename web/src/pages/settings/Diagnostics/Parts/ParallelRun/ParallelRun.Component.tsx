@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useContext, useState, type FormEvent } from 'react';
 import Decimal from 'decimal.js';
 import { CheckCircle2, CircleDashed, Plus, RefreshCw, Upload } from 'lucide-react';
 import { ApiError } from '../../../../../services/http';
@@ -6,12 +6,13 @@ import { Badge, Button, Input, Money, Select, Text, Textarea, When } from '../..
 import { Field, Notice, Panel } from '../../../../../components/molecules';
 import { DataTable, type DataColumn } from '../../../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../../../components/templates';
+import { DirectoryContext } from '../../../../../hooks/useWorkspaceDirectory';
 import { send } from '../../../../../services/http';
 import { useApiGet } from '../../../../../hooks/useApiGet';
 import { percent } from '../../../../../utils/format';
 import { useRunner } from '../../../../../hooks/useRunner';
 import type {
-  ImportError, ImportResponse, ImportRow, ParallelRunProps, Result, Run, RunDetail, RunStatus, StoreOption, Tolerance,
+  ImportError, ImportResponse, ImportRow, ParallelRunProps, Result, Run, RunDetail, RunStatus, Tolerance,
 } from './ParallelRun.Types';
 
 /* SCR-114 Diagnostics · Parallel run (F-B16, REQ-083, CALC-051). Compares the compat P&L with
@@ -60,7 +61,7 @@ export function ParallelRun(p: ParallelRunProps) {
   const [filter, setFilter] = useState('all');
   const results = useApiGet<{ currency: string; items: Result[] }>(off || !id ? null
     : `/parallel-runs/${id}/results?grain=${grain}&status=${filter}`, p.workspace, p.onSessionExpired);
-  const stores = useApiGet<{ stores: StoreOption[] }>(off || !canWrite ? null : '/stores', p.workspace, p.onSessionExpired);
+  const { stores } = useContext(DirectoryContext);  // the shell's active stores (no second /stores)
   const tolerances = useApiGet<{ items: Tolerance[] }>(off ? null : '/parallel-run-tolerances', p.workspace, p.onSessionExpired);
   const refresh = () => { runs.retry(); detail.retry(); results.retry(); tolerances.retry(); };
   const { busy, error, run } = useRunner(p.onSessionExpired, refresh);
@@ -210,7 +211,7 @@ export function ParallelRun(p: ParallelRunProps) {
       arithmetic parity; As configured shows the intended differences, and each one must be explained.">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Store">{f => <Select {...f} required value={draft.store_id} onChange={e => setDraft({ ...draft, store_id: e.target.value })}>
-          <option value="">Choose…</option>{(stores.data?.stores ?? []).filter(s => s.active && s.channel !== 'b2b')
+          <option value="">Choose…</option>{stores.filter(s => s.channel !== 'b2b')
             .map(s => <option key={s.id} value={s.id}>{s.name} · {s.currency}</option>)}</Select>}</Field>
         <Field label="Name">{f => <Input {...f} required maxLength={120} value={draft.name}
           onChange={e => setDraft({ ...draft, name: e.target.value })} />}</Field>

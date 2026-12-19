@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { Badge, Button, Input, MoneyText, Select, Text, When } from '../../../components/atoms';
 import { Field, Flags, Panel } from '../../../components/molecules';
-import { DataTable, type DataColumn } from '../../../components/organisms';
+import { DataTable, PAGE_SIZES, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { profitPath, type Metrics, type OrderItem, type OrderItems as OrderItemsBody } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';
@@ -16,7 +16,6 @@ import type { OrderItemsProps, OrderSort } from './OrderItems.Types';
    expenses are allocated by sales share (CALC-023) so orders add up to the P&L. Orders left
    out by inclusion rules or returned to origin are not listed. */
 const REFUND_LABELS = { none: 'Completed', partial: 'Partially refunded', full: 'Fully refunded' };
-const PAGE = 50;
 const COLUMNS: DataColumn<OrderItem>[] = [
   { key: 'order', header: 'Order', rowHeader: true, cell: o => <>{o.order_ref ?? 'Unknown order'}<Text block tone="muted" size="xs">
     {o.placed_at && o.timezone ? <When value={o.placed_at} tz={o.timezone} /> : '—'}</Text></> },
@@ -36,6 +35,7 @@ export function OrderItems({ workspace, preview, onSessionExpired }: OrderItemsP
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<OrderSort>('date');
   const [offset, setOffset] = useState(0);
+  const [PAGE, setPage] = useState<number>(PAGE_SIZES[0]);  // server pages: 20 / 50 / 100
   useEffect(() => setOffset(0), [q, sort, filter]);
   const body = useApiGet<OrderItemsBody>(preview || !workspace ? null
     : profitPath('order-items', filter, { q, sort, offset: String(offset), limit: String(PAGE) }), workspace, onSessionExpired);
@@ -69,12 +69,15 @@ export function OrderItems({ workspace, preview, onSessionExpired }: OrderItemsP
     footer={data && <div className="flex flex-wrap items-center justify-between gap-2">
       <span>{data.total} orders · page {Math.floor(offset / PAGE) + 1} of {Math.max(1, Math.ceil(data.total / PAGE))}
         {' '}· net profit includes allocated fees, advertising and expenses</span>
-      <span className="flex gap-2">
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="w-32"><Select aria-label="Orders per page" value={PAGE}
+          onChange={e => { setPage(Number(e.target.value)); setOffset(0); }}>
+          {PAGE_SIZES.map(n => <option key={n} value={n}>{n} / page</option>)}</Select></span>
         <Button variant="secondary" disabled={offset === 0} onClick={() => setOffset(offset - PAGE)}>Previous</Button>
         <Button variant="secondary" disabled={offset + PAGE >= data.total} onClick={() => setOffset(offset + PAGE)}>Next</Button>
       </span></div>}>
     {body.error && <div className="px-4 pb-4"><ErrorState message={body.error} retry={body.retry} /></div>}
-    {(data || !body.error) && <DataTable columns={COLUMNS} rows={data?.items ?? []} rowKey={o => o.order_id}
+    {(data || !body.error) && <DataTable columns={COLUMNS} rows={data?.items ?? []} rowKey={o => o.order_id} paginate={false}
       caption={data ? `Orders ${data.from} to ${data.to}, ${data.currency}` : 'Orders'} loading={body.loading && !data}
       empty={q ? { title: 'No order matches', detail: 'Search looks at order references and SKUs' }
         : { title: 'No orders in this period', detail: 'Missing history is not a confirmed zero' }} />}

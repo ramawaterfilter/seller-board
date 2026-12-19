@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Metrics } from '../../../services/profit';
 import { DEFAULT_FILTER } from '../../../utils/reportFilter';
 import { FilterContext } from '../../../hooks/useReportFilter';
+import { DirectoryContext } from '../../../hooks/useWorkspaceDirectory';
 import { SummaryDashboard } from '.';
 
 /* SCR-003 summary dashboard (F-A05, REQ-005). Synthetic stores and amounts only. */
@@ -63,9 +64,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const onOpenStore = vi.fn();
 function renderSummary() {
-  return render(<FilterContext.Provider value={{ filter: DEFAULT_FILTER, setFilter: () => undefined }}>
-    <SummaryDashboard workspace="ws-1" preview={false} onSessionExpired={() => undefined} onOpenStore={onOpenStore} />
-  </FilterContext.Provider>);
+  // the shell provides its active stores (the dashboard no longer fetches /stores itself)
+  const directory = { reportingCurrency: 'GBP', demo: false, stores: STORES.filter(s => s.active), entities: [] };
+  return render(<DirectoryContext.Provider value={directory}>
+    <FilterContext.Provider value={{ filter: DEFAULT_FILTER, setFilter: () => undefined }}>
+      <SummaryDashboard workspace="ws-1" preview={false} onSessionExpired={() => undefined} onOpenStore={onOpenStore} />
+    </FilterContext.Provider></DirectoryContext.Provider>);
 }
 const groups = () => screen.getAllByRole('region').filter(r => r.hasAttribute('data-metric-tile'));
 

@@ -18,6 +18,7 @@ from app.platform.audit import append_audit
 log = logging.getLogger("rci.stock_feeds")
 feed_owned = repo.feed_owned
 upsert_shopify_snapshot = repo.upsert_shopify_snapshot  # ingestion's Shopify normaliser
+shopify_snapshot_keys = repo.shopify_snapshot_keys
 
 
 def apply(conn, workspace: UUID, content: str, now: datetime, commit: bool) -> dict:

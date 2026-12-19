@@ -83,17 +83,31 @@ def catalogue(conn, workspace, connector_id, store: StoreRef) -> dict:
 
 
 def inventory(conn, workspace, connector_id, store: StoreRef, day) -> dict:
-    """Latest inventory levels -> one snapshot per warehouse and variant for the store's day."""
-    variant_of_item = {}
+    """Latest inventory levels -> one snapshot per warehouse and variant for the store's day.
+    Owner decision 2026-12-19: several Shopify listings can share a SKU (copies, drafts, archived
+    sale listings, tests), each with its own stock count; only ACTIVE listings count, summed per
+    SKU. A listing is matched by its Shopify variant id, else by its SKU."""
+    status = {
+        r["external_id"]: r["body"].get("status")
+        for r in repo.latest(conn, workspace, connector_id, "product")
+    }
+    item_of = {}  # inventory item -> (variant gid, SKU key, product status)
     for r in repo.latest(conn, workspace, connector_id, "variant"):
-        item = (r["body"].get("inventoryItem") or {}).get("id")
+        body = r["body"]
+        item = (body.get("inventoryItem") or {}).get("id")
         if item:
-            variant_of_item[item] = r["external_id"]
-    sku_map = repo.variants_by_shopify_gid(conn, workspace, store.id)
+            key = (body.get("sku") or r["external_id"])[:120]
+            item_of[item] = (
+                r["external_id"],
+                key,
+                status.get((body.get("product") or {}).get("id")),
+            )
+    by_gid = repo.variants_by_shopify_gid(conn, workspace, store.id)
+    by_sku = repo.variants_by_channel_sku(conn, workspace, store.id)
     locations = repo.shopify_locations(conn, workspace)  # name -> warehouse | None (not stock)
     feed_counts = stock_sources.feed_owned(conn, workspace)  # these count from a stock feed
     totals: dict = defaultdict(lambda: [0, 0])
-    unmapped_locations, unmapped_items = set(), 0
+    unmapped_locations, unmapped_items, inactive = set(), 0, 0
     for r in repo.latest(conn, workspace, connector_id, "inventory_level"):
         body = r["body"]
         if body["location"]["name"] not in locations:
@@ -102,13 +116,21 @@ def inventory(conn, workspace, connector_id, store: StoreRef, day) -> dict:
         warehouse = locations[body["location"]["name"]]
         if warehouse is None or warehouse in feed_counts:
             continue  # "not stock", or the warehouse counts from a feed (never both)
-        variant = sku_map.get(variant_of_item.get(body.get("parent_id")))
+        gid, key, product_status = item_of.get(body.get("parent_id"), (None, None, None))
+        if product_status != "ACTIVE":
+            inactive += 1  # draft / unlisted / archived listing: its count is not stock
+            continue
+        variant = by_gid.get(gid) or by_sku.get(key)
         if variant is None:
             unmapped_items += 1
             continue
         q = {x["name"]: int(x["quantity"] or 0) for x in body.get("quantities") or []}
         totals[(warehouse, variant)][0] += max(0, q.get("available", 0))
         totals[(warehouse, variant)][1] += max(0, q.get("committed", 0))
+    stale = stock_sources.shopify_snapshot_keys(conn, workspace, day) - set(totals)
+    for warehouse, variant in stale:  # no active listing any more: zero, not yesterday's pick
+        if warehouse not in feed_counts:
+            totals[(warehouse, variant)] = [0, 0]
     for (warehouse, variant), (available, reserved) in totals.items():
         stock_sources.upsert_shopify_snapshot(
             conn,
@@ -125,6 +147,7 @@ def inventory(conn, workspace, connector_id, store: StoreRef, day) -> dict:
         "snapshots": len(totals),
         "unmapped_locations": sorted(unmapped_locations),
         "unmapped_items": unmapped_items,
+        "inactive_listings": inactive,
     }
 
 
@@ -133,10 +156,14 @@ def orders(conn, workspace, connector_id, store: StoreRef, tax_inclusive: bool) 
     for r in repo.latest(conn, workspace, connector_id, "order_line"):
         lines_by_order[r["body"].get("parent_id")].append(r["body"])
     done = repo.written_orders(conn, workspace, store.id)
+    rekey = repo.orders_keyed_by_line_id(conn, workspace, store.id)
     result, flags = WriteResult(), defaultdict(int)
     written = skipped = refunds = invalid = 0
     for r in repo.latest(conn, workspace, connector_id, "order"):
-        if done.get(r["external_id"]) == r["id"]:
+        named = r["external_id"] in rekey and any(
+            ln.get("customName") for ln in lines_by_order.get(r["external_id"], [])
+        )
+        if done.get(r["external_id"]) == r["id"] and not named:
             skipped += 1
             continue
         try:

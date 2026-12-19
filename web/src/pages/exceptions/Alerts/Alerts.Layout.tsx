@@ -20,13 +20,16 @@ export function Alerts({ workspace, preview, onSessionExpired, csrf, readOnly }:
   const { filter } = useReportFilter();
   const [status, setStatus] = useState<'open' | 'resolved' | 'all'>('open');
   const [priority, setPriority] = useState('');
-  const list = useApiGet<AlertList>(preview || !workspace ? null : `/alerts?status=${status}&priority=${priority}`, workspace, onSessionExpired);
+  // checks run once on open; the list waits for them (one load, not one before and one after)
+  const auto = !preview && !!workspace && !readOnly;
+  const [checked, setChecked] = useState(!auto);
+  const list = useApiGet<AlertList>(preview || !workspace || !checked ? null : `/alerts?status=${status}&priority=${priority}`, workspace, onSessionExpired);
   const { busy, error, run } = useRunner(onSessionExpired, list.retry);
   const [result, setResult] = useState<{ raised: number; cleared: number } | null>(null);
   const ran = useRef(false);
   const check = () => void run(async () => setResult(await send('POST',
-    profitPath('run', filter).replace('/profit/', '/alerts/'), workspace, csrf)));
-  useEffect(() => { if (!preview && workspace && !readOnly && !ran.current) { ran.current = true; check(); } });
+    profitPath('run', filter).replace('/profit/', '/alerts/'), workspace, csrf))).finally(() => setChecked(true));
+  useEffect(() => { if (auto && !ran.current) { ran.current = true; check(); } });
   if (preview) return <Panel title="Alerts"><EmptyState title="Preview shows the layout only"
     detail="Sign in to a workspace to load exceptions" /></Panel>;
   const data = list.data;

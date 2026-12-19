@@ -254,6 +254,17 @@ def write_snapshot(conn, workspace: UUID, warehouse_id, variant_id, day, availab
     )
 
 
+def shopify_snapshot_keys(conn, workspace, day) -> set:
+    """(warehouse, variant) of the day's Shopify-sourced snapshots (to zero stale ones)."""
+    return set(
+        conn.execute(
+            text("""SELECT warehouse_id, variant_id FROM inv.stock_snapshot
+                    WHERE workspace_id = :ws AND day = :d AND source = 'shopify'"""),
+            {"ws": workspace, "d": day},
+        ).all()
+    )
+
+
 def upsert_shopify_snapshot(conn, params: dict) -> None:
     conn.execute(
         text("""INSERT INTO inv.stock_snapshot (workspace_id, warehouse_id, variant_id, day,

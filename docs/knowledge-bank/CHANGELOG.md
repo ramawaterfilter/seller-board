@@ -1698,3 +1698,22 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
 - Migration `0036_sync_job_index`: `ing.sync_job (connector_id, queued_at DESC)` for the
   scheduler's latest-job lookup (`ing.due_sync_connectors` scanned every job per connector:
   4.6 s -> 0.27 s at 51k jobs; the scheduler tests timed out on the long-lived test DB).
+
+## 2026-12-19 — Stock from active listings; pagination on long lists (owner decisions)
+
+- Shopify locations mapped (owner): TheFbaPrep UK (3pl) and Uk Warehouse (other) count stock;
+  Orange Connex Australia and "Carlton House, Aylmer Road" are "not stock".
+- Several Shopify listings share a SKU (copies, drafts, archived sale listings, tests), each with
+  its own count. Stock now sums ACTIVE listings per SKU only (matched by variant id, else SKU);
+  today's stale snapshots from the old one-listing pick are zeroed. Local store: 0 unmatched
+  items, 364 inactive listings ignored (e.g. P24C2D2 at Uk Warehouse 67 = 57 + 10).
+- DataTable pages lists longer than 20 rows (20 / 50 / 100); Order items (server paging, default
+  20) and Product performance (own pager) offer the same sizes.
+- Custom order items (no product, no SKU): the line sync now reads the item name (kept only for
+  lines without a variant) and keys the line by it, so one SKU map covers every order with that
+  code and a name equal to an existing SKU (e.g. WFS02) matches; lines keyed by line id are
+  re-keyed once their raw carries the name.
+- Console / network sweep of every page by 4 agents: no console errors or warnings, no 4xx/5xx.
+  Fixed: Account settings Periods / Privacy / History cancel their load on unmount (stale-response
+  race); Alerts loads its list once after the on-open check; Summary and Parallel run use the
+  shell's store list. Kept: cost pages' own /stores (they label inactive stores).

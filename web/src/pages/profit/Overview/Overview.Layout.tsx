@@ -4,7 +4,7 @@ import { Badge, Button, Checkbox, IconButton, Input, MoneyText, Select, Text } f
 import { Field, Flags, MorePopover, Notice, Panel, StatCard } from '../../../components/molecules';
 import { MetricLine, MetricTile, type MetricTileTone } from '../../../components/molecules/MetricTile';
 import { TargetRule, type ProgressItem } from '../../../components/molecules/TargetRule';
-import { DataTable, Dialog, LineageButton, type DataColumn } from '../../../components/organisms';
+import { DataTable, Dialog, LineageButton, PAGE_SIZES, type DataColumn } from '../../../components/organisms';
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { profitPath, type Metrics, type ProductRow, type Products, type Summary, type Tile, type Tiles } from '../../../services/profit';
 import { useApiGet } from '../../../hooks/useApiGet';
@@ -188,10 +188,10 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
           </span>
           <Field label="Rows per page">{control => <Select {...control} value={pageSize}
             onChange={e => { setPageSize(Number(e.target.value)); setPage(0); }}>
-            {[20, 50, 100, 200].map(n => <option key={n} value={n}>{n}</option>)}</Select>}</Field>
+            {PAGE_SIZES.map(n => <option key={n} value={n}>{n}</option>)}</Select>}</Field>
         </span></div>}>
       {products.error && <div className="px-4 pb-4"><ErrorState message={products.error} retry={products.retry} /></div>}
-      <DataTable caption={`Product performance for ${periodLabel}`} columns={columns} rowKey={r => r.key}
+      <DataTable caption={`Product performance for ${periodLabel}`} columns={columns} rowKey={r => r.key} paginate={false}
         rows={rows.slice(shown * pageSize, (shown + 1) * pageSize)} loading={products.loading && !products.data}
         empty={{ title: 'No records match these filters', detail: 'Missing history is not a confirmed zero' }} />
     </Panel>

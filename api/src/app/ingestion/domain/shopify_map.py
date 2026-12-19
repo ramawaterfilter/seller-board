@@ -88,7 +88,11 @@ def map_order(
         shipping_tax = ZERO
     out_lines = []
     for i, ln in enumerate(lines):
-        sku = ln.get("sku") or (ln.get("variant") or {}).get("id") or ln["id"]
+        # SKU, else the variant id, else a custom item's name (staff type a product code there;
+        # one SKU map then covers every order with it), else the line id
+        sku = (
+            ln.get("sku") or (ln.get("variant") or {}).get("id") or ln.get("customName") or ln["id"]
+        )
         if not ln.get("sku"):
             flags.add("SKU_MISSING")
         out_lines.append(

@@ -55,12 +55,14 @@ describe('REQ-016 Order items (SCR-017)', () => {
     await screen.findByRole('rowheader', { name: /SYNTH-IN-20261001-01/ });
     expect(screen.getByText('Partially refunded')).toBeDefined();
     expect(screen.getByText(/Karnataka/)).toBeDefined();
-    expect(screen.getByText(/120 orders · page 1 of 3/)).toBeDefined();
+    expect(screen.getByText(/120 orders · page 1 of 6/)).toBeDefined();  // 20 per page by default
     fireEvent.change(screen.getByLabelText('Order or SKU'), { target: { value: 'SKU-GF' } });
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(urls().some(u => u.includes('q=SKU-GF'))).toBe(true));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    await waitFor(() => expect(urls().some(u => u.includes('offset=50'))).toBe(true));
+    await waitFor(() => expect(urls().some(u => u.includes('offset=20&limit=20'))).toBe(true));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Orders per page' }), { target: { value: '100' } });
+    await waitFor(() => expect(urls().some(u => u.includes('offset=0&limit=100'))).toBe(true));
     const results = await axe.run(container);
     expect(results.violations.map(v => `${v.id}: ${v.help}`)).toEqual([]);
   });
