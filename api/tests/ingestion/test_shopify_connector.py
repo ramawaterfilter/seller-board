@@ -259,6 +259,20 @@ def test_query_error_mapping(monkeypatch, result, code):
     assert code_of(lambda: asyncio.run(client.query("{x}"))) == code
 
 
+def test_query_retries_a_transient_network_failure(monkeypatch):
+    """One timeout / 5xx among ~1,700 sync requests must not abort the whole sync."""
+    client = ShopifyClient(DOMAIN, OFFLINE)
+    blip = AppError(502, "SHOPIFY_UNAVAILABLE", "u")
+    left = scripted(monkeypatch, client, [blip, blip, OK])
+    assert asyncio.run(client.query("{x}")) == {"x": 1} and left == []
+
+
+def test_query_gives_up_after_four_unavailable_attempts(monkeypatch):
+    client = ShopifyClient(DOMAIN, OFFLINE)
+    scripted(monkeypatch, client, [AppError(502, "SHOPIFY_UNAVAILABLE", "u")] * 4)
+    assert code_of(lambda: asyncio.run(client.query("{x}"))) == "SHOPIFY_UNAVAILABLE"
+
+
 def test_query_does_not_retry_revocation(monkeypatch):
     client = ShopifyClient(DOMAIN, OFFLINE)
     scripted(monkeypatch, client, [AppError(403, "CONNECTOR_REVOKED", "r"), OK])

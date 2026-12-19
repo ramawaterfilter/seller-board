@@ -1717,3 +1717,5 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   Fixed: Account settings Periods / Privacy / History cancel their load on unmount (stale-response
   race); Alerts loads its list once after the on-open check; Summary and Parallel run use the
   shell's store list. Kept: cost pages' own /stores (they label inactive stores).
+- Shopify client retries a transient SHOPIFY_UNAVAILABLE (network / 5xx) like throttling (3
+  retries, backoff): one blip among ~1,700 full-sync requests no longer aborts the sync.
