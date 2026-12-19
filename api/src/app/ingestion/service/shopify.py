@@ -33,6 +33,7 @@ FIELDS = {
     ),
     "order_line": ("id", "sku", "quantity"),
 }
+ALL_HISTORY_FROM = "2006-01-01"  # before any Shopify store existed
 MONEY_FIELDS = (
     "currentTotalPriceSet",
     "totalRefundedSet",
@@ -378,6 +379,8 @@ async def run_sync(database, settings, workspace, user, connector_id, job_id, tr
             # days read_orders allows (read_all_orders approval: DISC-10, BACKFILL_LIMIT).
             cursor = row.get("sync_cursor")
             window = f"created_at:>={(datetime.now(UTC) - timedelta(days=60)).date().isoformat()}"
+            if "read_all_orders" in metadata["scopes"]:  # granted (DISC-10): all history
+                window = f"created_at:>={ALL_HISTORY_FROM}"
             if cursor:
                 search = f"updated_at:>='{cursor.astimezone(UTC).isoformat()}'"
                 if (row.get("config") or {}).get("full_window"):  # ?full=true: both, so no

@@ -773,6 +773,14 @@ def test_sync_first_window_then_cursor_and_auto_normalize(env, monkeypatch):
     call(env, "POST", f"/connectors/shopify/{cid}/sync")
     assert client.searches[3] == "updated_at:>='2026-12-11T04:00:00+00:00'"  # flag cleared
 
+    async def all_orders_probe(settings, connector):
+        _, meta = await fake_probe(settings, connector)
+        return client, meta | {"scopes": [*meta["scopes"], "read_all_orders"]}
+
+    monkeypatch.setattr(svc, "probe", all_orders_probe)
+    call(env, "POST", f"/connectors/shopify/{cid}/sync?full=true")
+    assert client.searches[4].startswith("created_at:>=2006-01-01 OR")  # read_all_orders: all
+
 
 @pytest.mark.db
 @pytest.mark.req("REQ-123")

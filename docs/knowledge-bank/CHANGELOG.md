@@ -1690,3 +1690,8 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   formula characters from titles; fee ids length-checked at raw write; accessible names contain
   the visible label (Summary, Claims, Purchase orders); Missing data shows loading on reload,
   cannot map a row twice, labels rows without SKU.
+- Owner decisions 2026-12-19: PayPal fees stay estimated; the Shopify Payments fee rule is now
+  1.5% + GBP 0.25 (actual observed rate; applies to all still-estimated prepaid orders incl.
+  PayPal); read_all_orders requested - when granted, a first or `full=true` sync reads all order
+  history (`created_at:>=2006-01-01`). Unmapped Shopify locations: TheFbaPrep UK, Uk Warehouse,
+  Orange Connex Australia, "Carlton House, Aylmer Road" (owner to decide).
