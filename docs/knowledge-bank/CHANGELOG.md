@@ -1695,3 +1695,6 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   PayPal); read_all_orders requested - when granted, a first or `full=true` sync reads all order
   history (`created_at:>=2006-01-01`). Unmapped Shopify locations: TheFbaPrep UK, Uk Warehouse,
   Orange Connex Australia, "Carlton House, Aylmer Road" (owner to decide).
+- Migration `0036_sync_job_index`: `ing.sync_job (connector_id, queued_at DESC)` for the
+  scheduler's latest-job lookup (`ing.due_sync_connectors` scanned every job per connector:
+  4.6 s -> 0.27 s at 51k jobs; the scheduler tests timed out on the long-lived test DB).
