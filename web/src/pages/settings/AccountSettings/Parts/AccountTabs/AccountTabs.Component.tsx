@@ -122,13 +122,15 @@ export function PrivacyTab({ workspace, tz, disabled, write, fail }: {
   const [items, setItems] = useState<PrivacyRequest[]>([]);
   const [note, setNote] = useState('');
   const [confirmDeletion, setConfirmDeletion] = useState(false);
-  const load = useCallback(async () => {
+  // signal: the mount load is cancelled on unmount / workspace change (no stale response)
+  const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      setItems((await api<{ items: PrivacyRequest[] }>('/privacy-requests',
-        { headers: { 'X-Workspace-Id': workspace } })).items);
-    } catch (err) { fail(err, 'Could not load privacy requests.'); }
+      const body = await api<{ items: PrivacyRequest[] }>('/privacy-requests',
+        { headers: { 'X-Workspace-Id': workspace }, signal });
+      if (!signal?.aborted) setItems(body.items);
+    } catch (err) { if (!signal?.aborted) fail(err, 'Could not load privacy requests.'); }
   }, [workspace, fail]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const abort = new AbortController(); void load(abort.signal); return () => abort.abort(); }, [load]);
 
   async function request(kind: 'export' | 'deletion') {
     setConfirmDeletion(false);
@@ -184,18 +186,19 @@ export function HistoryTab({ workspace, tz, fail }: { workspace: string; tz: str
   const [items, setItems] = useState<AuditRow[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const load = useCallback(async (before?: string) => {
+  const load = useCallback(async (before?: string, signal?: AbortSignal) => {
     setLoading(true);
     try {
       const page = await api<{ items: AuditRow[]; next_before_id: string | null }>(
         `/audit-log?limit=50${before ? `&before_id=${encodeURIComponent(before)}` : ''}`,
-        { headers: { 'X-Workspace-Id': workspace } });
+        { headers: { 'X-Workspace-Id': workspace }, signal });
+      if (signal?.aborted) return;
       setItems(current => before ? [...current, ...page.items] : page.items);
       setNext(page.next_before_id);
-    } catch (err) { fail(err, 'Could not load the change history.'); }
-    finally { setLoading(false); }
+    } catch (err) { if (!signal?.aborted) fail(err, 'Could not load the change history.'); }
+    finally { if (!signal?.aborted) setLoading(false); }
   }, [workspace, fail]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const abort = new AbortController(); void load(undefined, abort.signal); return () => abort.abort(); }, [load]);
 
   const columns: DataColumn<AuditRow>[] = [
     { key: 'when', header: 'When', cell: row => <When value={row.occurred_at} tz={tz} /> },

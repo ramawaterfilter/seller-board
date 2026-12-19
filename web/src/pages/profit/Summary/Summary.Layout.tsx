@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useState, type ReactNode } from 'react';
 import Decimal from 'decimal.js';
 import { api, ApiError } from '../../../services/http';
 import { Badge, Button, Checkbox, MoneyText, Text } from '../../../components/atoms';
@@ -10,6 +10,7 @@ import { ReportTable, type ReportColumn } from '../../../components/organisms/Re
 import { EmptyState, ErrorState } from '../../../components/templates';
 import { profitPath, type Metrics, type MoneyValue, type Pnl, type PnlRow, type Summary } from '../../../services/profit';
 import { useReportFilter } from '../../../hooks/useReportFilter';
+import { DirectoryContext } from '../../../hooks/useWorkspaceDirectory';
 import { signedPercent } from '../../../utils/format';
 import { LINE_LABELS, TOTAL_LINES } from '../../../utils/pnl';
 import type { Account, Loaded, MoneyKey, Store, SummaryDashboardProps } from './Summary.Types';
@@ -74,14 +75,14 @@ export function SummaryDashboard({ workspace, preview, onSessionExpired, onOpenS
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
 
+  const directory = useContext(DirectoryContext);  // the shell's active stores (no second /stores)
   useEffect(() => {
-    if (preview || !workspace) return;
+    if (preview || !workspace || !directory.reportingCurrency) return;  // directory still loading
     const controller = new AbortController();
     const get = <T,>(path: string) => api<T>(path, { headers: { 'X-Workspace-Id': workspace }, signal: controller.signal });
     setData(null); setError('');
     (async () => {
-      const scoped = (await get<{ stores: Store[] }>('/stores')).stores.filter(s => s.active
-        && (filter.entity === 'consolidated' || s.legal_entity_id === filter.entity)
+      const scoped = (directory.stores as Store[]).filter(s => (filter.entity === 'consolidated' || s.legal_entity_id === filter.entity)
         && (!filter.channel || s.channel === filter.channel) && (!filter.store || s.id === filter.store));
       const [total, accounts] = await Promise.all([
         get<Pnl>(profitPath('pnl', filter, EXTRA)),
@@ -99,7 +100,7 @@ export function SummaryDashboard({ workspace, preview, onSessionExpired, onOpenS
       else setError(err instanceof Error ? err.message : 'Unable to load the summary.');
     });
     return () => controller.abort();
-  }, [workspace, preview, filter, attempt, onSessionExpired]);
+  }, [workspace, preview, filter, attempt, onSessionExpired, directory]);
 
   const title = 'Summary of all accounts';
   if (preview) return <Panel title={title}><EmptyState title="Preview shows the layout only"

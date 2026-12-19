@@ -273,6 +273,8 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   (read_orders) replace payment-fee estimates; PayPal stays estimated (CON-07).
 - Audit 2026-12-19: four parallel reviews (correctness, security, performance, web); all
   confirmed findings fixed with regression tests (see CHANGELOG).
+- 2026-12-19: stock counts active Shopify listings only (shared SKUs); long lists paginate
+  20 / 50 / 100.
 
 ## Verification
 

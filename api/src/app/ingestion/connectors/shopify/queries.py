@@ -49,7 +49,7 @@ pageInfo { hasNextPage endCursor } } }
 
 LINES = """
 query RciOrderLines($id: ID!, $after: String) { order(id: $id) { id lineItems(first: 100, after: $after) {
-nodes { id sku quantity variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } }
+nodes { id sku name quantity variant { id } originalUnitPriceSet { shopMoney { amount currencyCode } }
 discountedTotalSet { shopMoney { amount currencyCode } } taxLines { priceSet { shopMoney { amount currencyCode } } } }
 pageInfo { hasNextPage endCursor } } } }
 """

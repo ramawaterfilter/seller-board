@@ -1,12 +1,35 @@
 /* Layer: organisms > DataTable. Purpose: a readable data table: quiet 12 px headers, 14 px cells,
    hairline rows, right-aligned tabular numbers, explicit loading and empty rows. Scrolls inside its
    container on narrow screens instead of squeezing columns. */
+import { useState } from 'react';
+import { Button } from '../../atoms/Button';
+import { Select } from '../../atoms/Select';
 import { cx } from '../../../utils/cx';
 import type { DataTableProps } from './DataTable.Types';
 
 const ALIGN = { left: 'text-left', right: 'text-right tabular-nums' } as const;
+/** Page sizes for long lists (owner request 2026-12-19). */
+export const PAGE_SIZES = [20, 50, 100] as const;
 
-export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, empty, className }: DataTableProps<T>) {
+export function DataTable<T>({ caption, columns, rows: all, rowKey, loading = false, empty, className, paginate = true }: DataTableProps<T>) {
+  const [size, setSize] = useState<number>(PAGE_SIZES[0]);
+  const [page, setPage] = useState(0);
+  const paged = paginate && all.length > PAGE_SIZES[0];
+  const pages = Math.max(1, Math.ceil(all.length / size));
+  const shown = Math.min(page, pages - 1);  // a shorter list (filter, refresh) clamps the page
+  const rows = paged ? all.slice(shown * size, (shown + 1) * size) : all;
+  return <>{table()}{paged && !loading && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-2 text-sm text-muted">
+    <span className="tabular-nums">{shown * size + 1}–{Math.min(all.length, (shown + 1) * size)} of {all.length}</span>
+    <span className="w-32"><Select aria-label={`Rows per page, ${caption}`} value={size}
+      onChange={e => { setSize(Number(e.target.value)); setPage(0); }}>
+      {PAGE_SIZES.map(n => <option key={n} value={n}>{n} / page</option>)}</Select></span>
+    <Button variant="secondary" disabled={shown === 0} onClick={() => setPage(shown - 1)}
+      aria-label={`Previous page, ${caption}`}>Previous</Button>
+    <Button variant="secondary" disabled={shown + 1 >= pages} onClick={() => setPage(shown + 1)}
+      aria-label={`Next page, ${caption}`}>Next</Button>
+  </div>}</>;
+
+  function table() {
   return <div className={cx('relative min-w-0 overflow-x-auto', className)}>
     <table className="w-full border-collapse text-left">
       <caption className="sr-only">{caption}</caption>
@@ -29,4 +52,5 @@ export function DataTable<T>({ caption, columns, rows, rowKey, loading = false, 
       </tbody>
     </table>
   </div>;
+  }
 }

@@ -151,6 +151,8 @@ def safe_record(kind: str, node: dict, parent_id: str | None = None, salt: str =
                 }
             )
     if kind == "order_line":
+        if not node.get("variant"):  # a custom item typed into the order: its name is the code
+            result["customName"] = _text((node.get("name") or "").strip(), 120) or None
         result["taxLines"] = [
             {"priceSet": _money(t["priceSet"])} for t in node.get("taxLines") or []
         ]

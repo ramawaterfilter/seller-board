@@ -58,6 +58,18 @@ def variant_by_sku(conn, workspace, key):
 
 
 # ---- inventory ------------------------------------------------------------------------------
+def variants_by_channel_sku(conn, workspace, store_id) -> dict:
+    """channel SKU -> variant (the SKU map keeps one row per SKU; several Shopify variants can
+    share it, e.g. copies of a listing)."""
+    return dict(
+        conn.execute(
+            text("""SELECT channel_sku, variant_id FROM cost.sku_map
+                    WHERE workspace_id = :ws AND store_id = :s AND valid_to IS NULL"""),
+            {"ws": workspace, "s": store_id},
+        ).all()
+    )
+
+
 def variants_by_shopify_gid(conn, workspace, store_id) -> dict:
     return dict(
         conn.execute(
@@ -99,6 +111,20 @@ def payment_fee_ids(conn, workspace, store_id) -> set:
         conn.execute(
             text("""SELECT external_event_id FROM ledger.fee_event
                     WHERE workspace_id = :ws AND store_id = :s AND event_group = 'ShopifyPayments'"""),
+            {"ws": workspace, "s": store_id},
+        ).scalars()
+    )
+
+
+def orders_keyed_by_line_id(conn, workspace, store_id) -> set:
+    """Orders with a line still keyed by its Shopify line id (custom items before names were
+    fetched); normalize re-writes them once their raw lines carry the custom item name."""
+    return set(
+        conn.execute(
+            text("""SELECT DISTINCT h.external_order_id FROM ledger.order_line l
+                    JOIN ledger.order_header h ON h.id = l.order_id
+                    WHERE h.workspace_id = :ws AND h.store_id = :s
+                      AND l.channel_sku LIKE 'gid://shopify/LineItem/%'"""),
             {"ws": workspace, "s": store_id},
         ).scalars()
     )

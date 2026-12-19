@@ -1036,3 +1036,102 @@ def test_a_fee_waits_for_its_order_and_is_then_linked(env):
     call(env, "POST", f"/connectors/shopify/{cid}/normalize")
     with env["engine"].connect() as c:
         assert c.execute(text(fee_sql), params).all() == [(order["id"],)]
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-056")
+def test_stock_counts_active_listings_of_a_shared_sku_only(env):
+    """Owner decision 2026-12-19: listings sharing a SKU each carry a stock count; only ACTIVE
+    listings count (summed); an archived copy's count is ignored."""
+    cid = env["connector"]
+    with env["engine"].begin() as c:
+        c.execute(
+            text("UPDATE ing.connector SET store_id = :s WHERE id = :c AND store_id IS NULL"),
+            {"s": env["store"], "c": cid},
+        )
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")  # SKU-A: 37 from its own listing
+    for n, status, qty in ((31, "ACTIVE", 5), (32, "ARCHIVED", 100)):
+        raw(
+            env,
+            "product",
+            {
+                "id": f"gid://shopify/Product/{n}",
+                "title": f"SYNTH copy {n}",
+                "status": status,
+                "updatedAt": "2026-12-01T00:00:00Z",
+            },
+        )
+        raw(
+            env,
+            "variant",
+            {
+                "id": f"gid://shopify/ProductVariant/{n}",
+                "sku": "SYNTH-SKU-A",
+                "title": "Default Title",
+                "updatedAt": "2026-12-01T00:00:00Z",
+                "product": {"id": f"gid://shopify/Product/{n}"},
+                "inventoryItem": {"id": f"gid://shopify/InventoryItem/{n}"},
+            },
+        )
+        raw(
+            env,
+            "inventory_level",
+            {
+                "id": f"gid://shopify/InventoryLevel/{n}",
+                "location": {"id": "gid://shopify/Location/1", "name": "SYNTH Location"},
+                "quantities": [{"name": "available", "quantity": qty}],
+            },
+            f"gid://shopify/InventoryItem/{n}",
+        )
+    out = call(env, "POST", f"/connectors/shopify/{cid}/normalize").json()["inventory"]
+    assert out["inactive_listings"] >= 1
+    with env["engine"].connect() as c:
+        available = c.execute(
+            text("""SELECT s.available FROM inv.stock_snapshot s
+                    JOIN cost.sku_map m ON m.variant_id = s.variant_id AND m.store_id = :st
+                    WHERE s.warehouse_id = :w AND m.channel_sku = 'SYNTH-SKU-A'
+                    ORDER BY s.day DESC LIMIT 1"""),
+            {"w": env["wh"], "st": env["store"]},
+        ).scalar_one()
+    assert available == 42  # 37 + 5 (active copy); the archived copy's 100 is not stock
+
+
+def test_custom_item_name_is_kept_only_for_lines_without_a_variant():
+    custom = body("order_line", {"id": "gid://shopify/LineItem/1", "sku": None, "name": " WFS02 ",
+                                 "quantity": 1, "variant": None}, "gid://shopify/Order/1")  # fmt: skip
+    listed = body("order_line", {"id": "gid://shopify/LineItem/2", "sku": "A", "name": "Filter",
+                                 "quantity": 1, "variant": {"id": "gid://shopify/ProductVariant/1"}},
+                  "gid://shopify/Order/1")  # fmt: skip
+    assert custom["customName"] == "WFS02" and "customName" not in listed and "name" not in listed
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-123")
+def test_custom_line_is_rekeyed_by_its_name_and_matches_an_existing_sku(env):
+    """A custom item (no variant, no SKU) first synced without its name is keyed by its line id;
+    once its line arrives with the name (an existing SKU code), normalize re-keys the order once
+    and the line gets that product."""
+    cid = env["connector"]
+    with env["engine"].begin() as c:
+        c.execute(
+            text("UPDATE ing.connector SET store_id = :s WHERE id = :c AND store_id IS NULL"),
+            {"s": env["store"], "c": cid},
+        )
+    order = order_node(9601, created="2026-12-02T10:00:00+05:30")
+    lines = line_nodes(9601)
+    lines[1] = lines[1] | {"sku": None, "variant": None}  # the custom item
+    raw(env, "order", order)
+    for ln in lines:
+        raw(env, "order_line", ln, parent=order["id"])
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    line_sql = """SELECT l.channel_sku, l.variant_id IS NOT NULL FROM ledger.order_line l
+                  JOIN ledger.order_header h ON h.id = l.order_id
+                  WHERE h.external_order_id = :e AND h.workspace_id = :ws
+                    AND l.external_line_id = :l"""
+    params = {"e": order["id"], "ws": env["ws"], "l": lines[1]["id"]}
+    with env["engine"].connect() as c:
+        assert c.execute(text(line_sql), params).one() == (lines[1]["id"], False)
+    raw(env, "order_line", lines[1] | {"name": "SYNTH-SKU-B"}, parent=order["id"])
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    with env["engine"].connect() as c:
+        assert c.execute(text(line_sql), params).one() == ("SYNTH-SKU-B", True)

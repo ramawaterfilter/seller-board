@@ -147,7 +147,9 @@ class ShopifyClient:
                     {"Content-Type": "application/json", "X-Shopify-Access-Token": token},
                 )
             except AppError as exc:
-                if exc.code == "SHOPIFY_THROTTLED" and attempt < 3:
+                # reads are idempotent: a throttle or a transient network / 5xx blip is retried
+                # with backoff, so one failed request does not abort a whole sync
+                if exc.code in ("SHOPIFY_THROTTLED", "SHOPIFY_UNAVAILABLE") and attempt < 3:
                     await asyncio.sleep(max(2 ** (attempt + 1), getattr(exc, "retry_after", 0)))
                     continue
                 raise

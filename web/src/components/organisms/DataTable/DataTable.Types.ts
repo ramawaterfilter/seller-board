@@ -20,4 +20,7 @@ export interface DataTableProps<T> {
   loading?: boolean;
   empty?: { title: string; detail?: string };
   className?: string;
+  /** Lists longer than 20 rows page in the browser (20 / 50 / 100 per page); false when the screen
+      pages itself (server paging or its own pager). */
+  paginate?: boolean;
 }
