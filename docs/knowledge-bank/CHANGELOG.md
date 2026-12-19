@@ -1719,3 +1719,7 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   shell's store list. Kept: cost pages' own /stores (they label inactive stores).
 - Shopify client retries a transient SHOPIFY_UNAVAILABLE (network / 5xx) like throttling (3
   retries, backoff): one blip among ~1,700 full-sync requests no longer aborts the sync.
+- Migration `0037_raw_latest_index`: `ing.raw_payload (object_type, connector_id, external_id,
+  received_at DESC)` for "latest raw version per object" reads (normalize, location lists, the
+  data-quality bar). Every sync stores a new version of each inventory level; without it these
+  reads sorted every version (test DB: 2.47 s -> 0.01 s; the location-mapping test timed out).
