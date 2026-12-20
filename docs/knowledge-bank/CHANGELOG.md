@@ -1723,3 +1723,11 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   received_at DESC)` for "latest raw version per object" reads (normalize, location lists, the
   data-quality bar). Every sync stores a new version of each inventory level; without it these
   reads sorted every version (test DB: 2.47 s -> 0.01 s; the location-mapping test timed out).
+
+## 2026-12-20 — header Feedback button (mailto)
+
+- Top bar gets a "Send feedback" icon button (WP-02 shell) that opens the user's mail client with
+  the address from `VITE_FEEDBACK_EMAIL` (build-time, `web/.env.example`), subject
+  `RCI feedback · <screen>` and the page path / screen id prefilled (`web/src/utils/feedback`).
+  Hidden when the variable is empty. Chosen over an in-app inbox or SMTP sender: no secret, no
+  table; the app has no mail sender yet (`NullEmailSender`).
