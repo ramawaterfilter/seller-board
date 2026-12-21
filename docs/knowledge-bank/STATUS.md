@@ -95,7 +95,7 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   docs/runbooks/ci-and-branch-rules.md.
 
 - Replica M1 shell (2026-12-14): mockup IA, ROUTES-driven routing for all 70 screens,
-  URL report filters, Ctrl-K, screen-contract drawer, generated screen contracts; web
+  URL report filters, screen-contract drawer (dev builds; Ctrl-K search removed 2026-12-21), generated screen contracts; web
   tests 38 passed. Next: M2 ledger core + synthetic demo dataset (migration 0007).
 
 - Replica M2 ledger core (2026-12-14): migration 0007 (ledger, costing, FX, ad spend),
@@ -511,6 +511,9 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   network); Let's Encrypt certificate via DNS-01, valid to 2027-03-21; `rci-deploy.timer` (2 min)
   and `rci-backup.timer` (02:00) enabled. Remote users reach it over Tailscale with a hosts entry
   `100.89.7.57 rama-rci.duckdns.org`.
+- Removed from the server DB on 2026-12-21 (owner request): the `SYNTH Demo` workspace
+  (`579fd7c4-…`), its `finance` role and the synthetic user's grant on it; only Phoenix Water UK
+  remains. Local dev DB still has it (demo mode fixtures).
 - Done 2026-12-21 (owner): `sudo` install of the deploy and backup timers
   (`palnice` has no passwordless sudo); DuckDNS record for the RCI host; commit the edge Caddy /
   compose change in the support-desk repo (`.tmp/support-desk-edge.patch`; local edits there are

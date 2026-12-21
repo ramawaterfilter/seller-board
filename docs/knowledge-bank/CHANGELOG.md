@@ -1776,3 +1776,7 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   and test builds. `npm run build` drops them (bundle no longer contains "Screen contract"). The
   lineage drawer keeps its CALC ids. Owner request after the first server login.
 
+## 2026-12-21 — screen search removed (WP-02)
+- Owner request: the "Search screens" (Ctrl K) button, the sidebar "All screens" button and the
+  `CommandPalette` organism are deleted; `SEARCHABLE` stays as the route-coverage list used by tests.
+

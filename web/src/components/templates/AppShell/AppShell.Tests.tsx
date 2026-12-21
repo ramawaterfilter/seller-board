@@ -7,7 +7,6 @@ import { isReporting, moduleTag, releaseTag, screenTitle, tabLabel, tabsFor } fr
 import { EMPTY_DIRECTORY } from '../../../hooks/useWorkspaceDirectory';
 import { DataQualityBar } from '../../organisms/DataQualityBar';
 import { Tabs } from '../../molecules/Tabs';
-import { CommandPalette } from '../../organisms/CommandPalette';
 import { ReportFilters } from '../../organisms/ReportFilters';
 import { ScreenContractDrawer } from '../../organisms/ScreenContractDrawer';
 import { Sidebar } from '../../organisms/Sidebar';
@@ -22,8 +21,8 @@ function renderShell(id: ScreenId) {
   const tabs = tabsFor(id);
   const meta = SCREEN_CONTRACTS[id];
   return render(<AppShell
-    sidebar={<Sidebar screen={id} workspaceName="SYNTH Workspace" preview go={noop} onSearch={noop} />}
-    topBar={<TopBar directory={EMPTY_DIRECTORY} workspaceName="SYNTH Workspace" preview theme={null} onSearch={noop}
+    sidebar={<Sidebar screen={id} workspaceName="SYNTH Workspace" preview go={noop} />}
+    topBar={<TopBar directory={EMPTY_DIRECTORY} workspaceName="SYNTH Workspace" preview theme={null}
       onSwitchWorkspace={noop} onMyAccess={noop} onLogout={noop} signingOut={false} />}
     banner="Interface preview · No account access or business data"
     heading={{ module: moduleTag(id), title: screenTitle(id), description: ROUTES[id].name,
@@ -32,8 +31,7 @@ function renderShell(id: ScreenId) {
     tabs={tabs && <Tabs label="Related screens" tabs={tabs.map(t => ({ id: t, label: tabLabel(t) }))} active={id} onSelect={noop} />}
     filters={isReporting(id) && <ReportFilters directory={EMPTY_DIRECTORY} />}
     quality={<DataQualityBar workspace="" preview onSessionExpired={noop} go={noop} note="Preview" />}
-    footnote="Missing data is never shown as zero"
-    overlays={<CommandPalette open={false} onOpen={noop} onClose={noop} onPick={noop} />}>
+    footnote="Missing data is never shown as zero">
     <p>page body</p></AppShell>);
 }
 

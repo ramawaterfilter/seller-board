@@ -6,6 +6,4 @@ export interface SidebarProps {
   workspaceName: string;
   preview: boolean;
   go: (screen: ScreenId) => void;
-  /** Opens the screen search (command palette). */
-  onSearch: () => void;
 }

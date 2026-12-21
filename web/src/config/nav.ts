@@ -144,5 +144,5 @@ export function pathFor(screen: ScreenId, params: Record<string, string> = {}): 
     (_, key: string) => encodeURIComponent(params[key] ?? 'all'));
 }
 
-/** Screens offered by the Ctrl-K search: every routable screen. */
+/** Every routable screen (route coverage in tests). */
 export const SEARCHABLE: ScreenId[] = ROUTABLE;

@@ -7,7 +7,6 @@ export interface TopBarProps {
   preview: boolean;
   /** Theme toggle (owned by the app). */
   theme: ReactNode;
-  onSearch: () => void;
   onSwitchWorkspace: () => void;
   onMyAccess: () => void;
   onLogout: () => void;

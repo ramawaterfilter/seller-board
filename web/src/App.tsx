@@ -7,7 +7,7 @@ import { EmptyState } from './components/templates';
 import { DataQualityBar } from './components/organisms/DataQualityBar';
 import { LineageContext } from './components/organisms/LineageDrawer';
 import { Notice, Tabs } from './components/molecules';
-import { CommandPalette, ReportFilters, ScreenContractDrawer, Sidebar, TopBar } from './components/organisms';
+import { ReportFilters, ScreenContractDrawer, Sidebar, TopBar } from './components/organisms';
 import { AppShell, AuthLayout, ErrorState } from './components/templates';
 import { FilterContext } from './hooks/useReportFilter';
 import { DirectoryContext, useWorkspaceDirectory } from './hooks/useWorkspaceDirectory';
@@ -192,8 +192,6 @@ export function App() {
     setIdentity(null); setWorkspace('');
     window.history.replaceState(null, '', '/auth/login'); setLocation(currentLocation());
   }, []);
-  const [searching, setSearching] = useState(false);
-  const openSearch = useCallback(() => setSearching(true), []);
   const shellWorkspace = identity && !preview ? workspace : '';
   const directory = useWorkspaceDirectory(shellWorkspace, preview, expireSession);
   const filterValue = useMemo(() => ({ filter, setFilter }), [filter, setFilter]);
@@ -226,7 +224,7 @@ export function App() {
   function page() {
     if (location.path === '/settings') return <MyAccess identity={identity} workspace={workspace} grants={grants ?? []}
       preview={preview} canManageUsers={canManageUsers} onNavigate={path => navigate(path)} />;
-    if (!screen) return <EmptyState title="Page not found" detail="This address is not a screen of the workbench. Use the navigation or search (Ctrl K)." />;
+    if (!screen) return <EmptyState title="Page not found" detail="This address is not a screen of the workbench. Use the navigation." />;
     switch (screen) {
       case 'SCR-120':
       case 'SCR-010':
@@ -396,9 +394,9 @@ export function App() {
   return <FilterContext.Provider value={filterValue}><LineageContext.Provider value={lineage}>
     <DirectoryContext.Provider value={directory}>
     <AppShell
-      sidebar={<Sidebar screen={screen} workspaceName={workspaceName} preview={preview} go={go} onSearch={openSearch} />}
+      sidebar={<Sidebar screen={screen} workspaceName={workspaceName} preview={preview} go={go} />}
       topBar={<TopBar directory={directory} workspaceName={workspaceName} preview={preview} theme={themeButton}
-        onSearch={openSearch} onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
+        onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
         onLogout={() => void logout()} signingOut={signingOut} feedbackHref={feedbackHref(screen, location.path)} />}
       banner={preview ? 'Interface preview · No account access or business data' : undefined}
       heading={screen ? { module: SHOW_REGISTER_IDS ? moduleTag(screen) : undefined, title: screenTitle(screen),
@@ -420,8 +418,7 @@ export function App() {
             workspace, common.csrf, { store_id: storeId, channel_sku: channelSku, variant_id: variantId }),
         })} />}
       footnote="Missing data is never shown as zero"
-      overlays={<CommandPalette open={searching} onOpen={openSearch} onClose={() => setSearching(false)}
-        onPick={id => { setSearching(false); go(id); }} />}>
+      >
       {error && <ErrorState message={error} />}
       {!preview && grantError ? <ErrorState message={grantError} retry={() => setGrantAttempt(grantAttempt + 1)} />
         : !preview && !grants ? <Notice>Loading workspace permissions…</Notice>
