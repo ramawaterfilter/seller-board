@@ -484,3 +484,14 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
 3. Read only the next task's spec sections, register records and code.
 4. Keep engineering inputs unchanged and omitted scope unimplemented.
 5. Record actual commands/results and update status before ending the session.
+
+## Deployment (2026-12-20)
+
+- Office WSL server target: `deploy/docker-compose.server.yml` + `docs/runbooks/server-wsl.md`.
+  Images build and the stack starts locally from scratch (migrations to 0037). Not yet deployed:
+  next steps are the DuckDNS record, `deploy/server.env` on the server, data move and the edge
+  Caddy site block (runbook sections 1-7). Runs as `RCI_ENV=local` (secrets adapters local-only).
+- Pipeline: pull-based deploy from `main` every 2 min with health gate and rollback
+  (`scripts/deploy.sh`, `deploy/rci-deploy.timer`), nightly backup (`scripts/backup.sh`,
+  `deploy/rci-backup.timer`); install steps in runbook section 8. Needs PR #20 merged to `main`
+  and branch protection on GitHub before the first server deploy.

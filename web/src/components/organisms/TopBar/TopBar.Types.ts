@@ -12,4 +12,6 @@ export interface TopBarProps {
   onMyAccess: () => void;
   onLogout: () => void;
   signingOut: boolean;
+  /** mailto: link for the Feedback button; absent when VITE_FEEDBACK_EMAIL is not set. */
+  feedbackHref?: string;
 }

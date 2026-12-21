@@ -14,6 +14,11 @@ repos:
         args: [--maxkb=1024]
       - id: detect-private-key           # secrets never enter the repo (vault reference model)
 
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks                     # secrets in any committed file (config: .gitleaks.toml)
+
   - repo: local
     hooks:
       - id: ruff

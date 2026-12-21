@@ -1,0 +1,113 @@
+# RCI on the office WSL server (docs/runbooks/server-wsl.md). Run from the repository root:
+#   docker compose --env-file deploy/server.env -f deploy/docker-compose.server.yml up -d --build
+# Postgres and Redis stay on the internal network (no host ports). The web container joins the
+# external "edge" network where the shared edge Caddy proxies the public hostname to it.
+name: rci
+
+x-rci-env: &rci-env
+  RCI_ENV: local                      # secrets adapters are local-only today (credentials.py)
+  RCI_SECRETS_BACKEND: devfile
+  RCI_DATABASE_URL: postgresql+psycopg://rci:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/server.env}@postgres:5432/rci
+  RCI_REDIS_URL: redis://redis:6379/0
+  RCI_DEV_SECRETS_FILE: .tmp/auth-secrets.json
+  RCI_WEB_ORIGIN: https://${RCI_SITE_HOST:?set RCI_SITE_HOST in deploy/server.env}
+  RCI_LOCAL_PASSWORD_LOGIN: ${RCI_LOCAL_PASSWORD_LOGIN:-false}
+  RCI_SYNC_RUNNER: worker
+  RCI_SYNC_INTERVAL_MINUTES: ${RCI_SYNC_INTERVAL_MINUTES:-360}
+  RCI_SYNC_TIMEOUT_SECONDS: ${RCI_SYNC_TIMEOUT_SECONDS:-3600}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: rci
+      POSTGRES_USER: rci
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/server.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rci -d rci"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    image: rci-api
+    command: ["alembic", "-c", "api/alembic.ini", "upgrade", "head"]
+    environment: *rci-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: rci-api
+    environment: *rci-env
+    volumes:
+      - secrets:/app/.tmp
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/healthz', timeout=3).status == 200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    image: rci-api
+    command: ["python", "scripts/run_sync_worker.py"]
+    environment: *rci-env
+    volumes:
+      - secrets:/app/.tmp
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_FEEDBACK_EMAIL: ${VITE_FEEDBACK_EMAIL:-}
+    image: rci-web
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      default: {}
+      edge:
+        aliases: [rci-web]
+    ports:
+      - "127.0.0.1:8080:80"           # smoke test from the server only; users come via the edge
+    restart: unless-stopped
+
+networks:
+  edge:
+    external: true                     # once: docker network create edge
+
+volumes:
+  pgdata:
+  redisdata:
+  secrets:

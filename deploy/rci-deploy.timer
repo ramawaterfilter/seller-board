@@ -1,0 +1,10 @@
+[Unit]
+Description=Poll origin/main and deploy RCI every 2 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

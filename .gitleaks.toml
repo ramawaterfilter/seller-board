@@ -1,0 +1,13 @@
+# gitleaks: secret scanning for every commit (pre-commit hook `gitleaks`, see .pre-commit-config.yaml).
+# All default rules stay on. The only exception is the public RFC 6238 TOTP test seed
+# (base32 of "12345678901234567890") that the API tests use to make synthetic MFA codes;
+# it is allowed in test files only, never in application code.
+title = "RCI gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "RFC 6238 TOTP test seed used by synthetic test logins"
+paths = ['''^api/tests/''']
+regexes = ['''GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ''']

@@ -1723,3 +1723,39 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   received_at DESC)` for "latest raw version per object" reads (normalize, location lists, the
   data-quality bar). Every sync stores a new version of each inventory level; without it these
   reads sorted every version (test DB: 2.47 s -> 0.01 s; the location-mapping test timed out).
+
+## 2026-12-20 — header Feedback button (mailto)
+
+- Top bar gets a "Send feedback" icon button (WP-02 shell) that opens the user's mail client with
+  the address from `VITE_FEEDBACK_EMAIL` (build-time, `web/.env.example`), subject
+  `RCI feedback · <screen>` and the page path / screen id prefilled (`web/src/utils/feedback`).
+  Hidden when the variable is empty. Chosen over an in-app inbox or SMTP sender: no secret, no
+  table; the app has no mail sender yet (`NullEmailSender`).
+
+## 2026-12-20 — server deployment files (office WSL server)
+
+- `deploy/`: `api.Dockerfile` (uv, Python 3.12, one image for uvicorn x2 and the sync worker,
+  non-root, `/app/.tmp` secrets volume), `web.Dockerfile` (Vite build served by Caddy on :80,
+  `/api` proxied to `api:8000`, `Caddyfile.web`), `docker-compose.server.yml` (postgres 16, redis
+  7, one-shot `migrate`, api, worker, web; Postgres/Redis without host ports; web on the external
+  `edge` network for the shared edge Caddy) and `server.env.example`; root `.dockerignore`.
+- Runbook `docs/runbooks/server-wsl.md`: topology, DNS, data move by `pg_dump`/`pg_restore`
+  (create `app_rw` before restore), secrets volume copy, smoke test, edge Caddy site block,
+  updates, backup plan, known limits (`RCI_ENV=local` only: secrets adapters are local-only).
+- Verified locally: `compose config` ok, both images build (api 511 MB, web 93 MB), the full stack
+  starts from scratch, `migrate` reaches `0037_raw_latest_index`, `/api/v1/healthz` and the SPA
+  answer through the web container; torn down afterwards.
+- Server fixes applied by hand the same day (support desk unreachable over Tailscale): removed the
+  self-IP Tailscale route `192.168.1.18/32`; Cloudflare WARP set to DNS-only so Tailscale no
+  longer runs inside the WARP tunnel (1360-byte packets exceeded its 1300 MTU).
+- Pipeline files: `scripts/deploy.sh` (pull-based: fetch origin/main, reset, compose build/up,
+  health gate on `/api/v1/healthz` 90 s, rollback to the previous commit on failure, failed sha
+  remembered in `.tmp/deploy-failed-sha`, image/builder prune), `scripts/backup.sh` (nightly
+  `pg_dump -Fc` + secrets volume tarball to `/mnt/c/Backups/rci`, 14 days), systemd units
+  `deploy/rci-deploy.{service,timer}` (every 2 min, same pattern as the support desk) and
+  `deploy/rci-backup.{service,timer}` (02:00); `.gitattributes` forces LF for server files.
+  Tested locally in a throwaway clone with a bare origin: idle run exits 0 silently, forced deploy
+  healthy in 2.5 min, a deliberately broken commit rolled back to the healthy one in 2.7 min;
+  backup produced a 103-table dump and the secrets tarball. The failed-sha guard was verified
+  without Docker in a tiny bare-repo fixture: marker == origin/main exits 0 silently in under a
+  second, `FORCE=1` bypasses it, no marker proceeds to the normal path.

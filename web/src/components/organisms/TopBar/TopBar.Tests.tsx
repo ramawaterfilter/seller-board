@@ -36,5 +36,17 @@ describe('organisms/TopBar', () => {
       onSwitchWorkspace={() => undefined} onMyAccess={() => undefined} onLogout={() => undefined} signingOut />);
     expect(screen.queryByRole('button', { name: 'x' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Exit preview' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Send feedback' })).toBeNull();
+  });
+
+  it('opens the mail link from the Feedback button when one is configured', () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    render(<TopBar directory={EMPTY_DIRECTORY} workspaceName="x" preview={false} theme={null} onSearch={() => undefined}
+      onSwitchWorkspace={() => undefined} onMyAccess={() => undefined} onLogout={() => undefined} signingOut={false}
+      feedbackHref="mailto:feedback@example.test?subject=RCI" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(assign).toHaveBeenCalledWith('mailto:feedback@example.test?subject=RCI');
+    vi.unstubAllGlobals();
   });
 });

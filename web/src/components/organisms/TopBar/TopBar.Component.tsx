@@ -1,6 +1,6 @@
 /* Layer: organisms > TopBar. Purpose: workspace-wide filters (entity, reporting data) from the URL
    report filter, screen search (Ctrl K), data mode, workspace switch, theme, access and sign out. */
-import { Building2, LogOut, Search, UserRound } from 'lucide-react';
+import { Building2, LogOut, MessageSquare, Search, UserRound } from 'lucide-react';
 import { useReportFilter } from '../../../hooks/useReportFilter';
 import { Button } from '../../atoms/Button';
 import { IconButton } from '../../atoms/IconButton';
@@ -11,7 +11,7 @@ import type { TopBarProps } from './TopBar.Types';
 const FIELD = 'flex min-w-35 flex-1 items-center gap-2 text-xs text-muted sm:flex-none';
 
 export function TopBar({ directory, workspaceName, preview, theme, onSearch, onSwitchWorkspace, onMyAccess,
-  onLogout, signingOut }: TopBarProps) {
+  onLogout, signingOut, feedbackHref }: TopBarProps) {
   const { filter, setFilter } = useReportFilter();
   const entityStores = directory.stores.filter(s => filter.entity === 'consolidated' || s.legal_entity_id === filter.entity);
   const channels = [...new Set([...entityStores.map(s => s.channel), 'b2b'])];
@@ -40,6 +40,8 @@ export function TopBar({ directory, workspaceName, preview, theme, onSearch, onS
         icon={<Building2 size={16} aria-hidden="true" />}>{/* phones: icon only (name stays for screen readers) so the icon row fits 375 px */}
         <span className="sr-only sm:not-sr-only sm:max-w-40 sm:truncate">{workspaceName}</span></Button>}
       {theme}
+      {feedbackHref && <IconButton label="Send feedback" icon={<MessageSquare size={18} />}
+        onClick={() => window.location.assign(feedbackHref)} />}
       <IconButton label="My access" icon={<UserRound size={18} />} onClick={onMyAccess} />
       <IconButton label={preview ? 'Exit preview' : 'Sign out'} icon={<LogOut size={18} />} onClick={onLogout}
         disabled={signingOut} />

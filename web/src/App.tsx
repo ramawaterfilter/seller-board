@@ -16,6 +16,7 @@ import { SCREEN_CONTRACTS } from './screenContracts.generated';
 import { Login } from './pages/auth/Login';
 import { WorkspacePicker } from './pages/auth/WorkspacePicker';
 import { Stub } from './pages/Stub';
+import { feedbackHref } from './utils/feedback';
 import { filterQuery, parseFilter, type ReportFilter } from './utils/reportFilter';
 import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, tabLabel, tabsFor } from './config/nav';
 
@@ -398,7 +399,7 @@ export function App() {
       sidebar={<Sidebar screen={screen} workspaceName={workspaceName} preview={preview} go={go} onSearch={openSearch} />}
       topBar={<TopBar directory={directory} workspaceName={workspaceName} preview={preview} theme={themeButton}
         onSearch={openSearch} onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
-        onLogout={() => void logout()} signingOut={signingOut} />}
+        onLogout={() => void logout()} signingOut={signingOut} feedbackHref={feedbackHref(screen, location.path)} />}
       banner={preview ? 'Interface preview · No account access or business data' : undefined}
       heading={screen ? { module: moduleTag(screen), title: screenTitle(screen), description: ROUTES[screen].name,
         release: meta?.releases.length ? releaseTag(screen) : undefined } : undefined}
