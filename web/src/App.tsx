@@ -18,7 +18,7 @@ import { WorkspacePicker } from './pages/auth/WorkspacePicker';
 import { Stub } from './pages/Stub';
 import { feedbackHref } from './utils/feedback';
 import { filterQuery, parseFilter, type ReportFilter } from './utils/reportFilter';
-import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, tabLabel, tabsFor } from './config/nav';
+import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, SHOW_REGISTER_IDS, tabLabel, tabsFor } from './config/nav';
 
 /* Per-route code splitting: each screen is its own chunk, fetched on first visit (Suspense
    fallback below). Login, the workspace picker and the tiny route stub stay eager (entry screens). */
@@ -401,9 +401,10 @@ export function App() {
         onSearch={openSearch} onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
         onLogout={() => void logout()} signingOut={signingOut} feedbackHref={feedbackHref(screen, location.path)} />}
       banner={preview ? 'Interface preview · No account access or business data' : undefined}
-      heading={screen ? { module: moduleTag(screen), title: screenTitle(screen), description: ROUTES[screen].name,
-        release: meta?.releases.length ? releaseTag(screen) : undefined } : undefined}
-      actions={screen && <ScreenContractDrawer screen={screen} />}
+      heading={screen ? { module: SHOW_REGISTER_IDS ? moduleTag(screen) : undefined, title: screenTitle(screen),
+        description: ROUTES[screen].name,
+        release: SHOW_REGISTER_IDS && meta?.releases.length ? releaseTag(screen) : undefined } : undefined}
+      actions={screen && SHOW_REGISTER_IDS && <ScreenContractDrawer screen={screen} />}
       tabs={screen && tabs && <Tabs label="Related screens" tabs={tabs.map(id => ({ id, label: tabLabel(id) }))}
         active={screen} onSelect={go} />}
       filters={screen && isReporting(screen) && <ReportFilters directory={directory} />}

@@ -6,7 +6,7 @@ import { cx } from '../../../utils/cx';
 import { Brand } from '../../atoms/Brand';
 import { Button } from '../../atoms/Button';
 import { Eyebrow } from '../../atoms/Eyebrow';
-import { moduleTag, NAV_GROUPS, tabsFor } from '../../../config/nav';
+import { moduleTag, NAV_GROUPS, SHOW_REGISTER_IDS, tabsFor } from '../../../config/nav';
 import type { ScreenId } from '../../../routes';
 import type { SidebarProps } from './Sidebar.Types';
 
@@ -39,7 +39,8 @@ export function Sidebar({ screen, workspaceName, preview, go, onSearch }: Sideba
             active ? 'bg-nav-active text-on-nav-active' : 'text-muted hover:bg-surface-alt hover:text-text')}>
             <Icon size={16} aria-hidden="true" />
             <span className="min-w-0 flex-1 sm:hidden lg:inline">{label}</span>
-            <span aria-hidden="true" className="hidden text-xs text-muted lg:inline">{moduleTag(id)}</span></button>;
+            {SHOW_REGISTER_IDS && <span aria-hidden="true" className="hidden text-xs text-muted lg:inline">{moduleTag(id)}</span>}
+          </button>;
         })}
       </div>)}
     </nav>

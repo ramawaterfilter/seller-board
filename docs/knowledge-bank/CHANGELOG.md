@@ -1770,3 +1770,9 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   edge change merged (1defe86) and deployed by its own timer; certificate obtained and
   `https://rama-rci.duckdns.org` answers healthz and the SPA with a verified chain.
 
+## 2026-12-21 — register IDs hidden in production builds (WP-02)
+- `SHOW_REGISTER_IDS = import.meta.env.DEV` in `web/src/config/nav.ts`: module tags (M02), release
+  chips (R1), `SCR-xxx` in the command palette and the "Screen contract" button render only in dev
+  and test builds. `npm run build` drops them (bundle no longer contains "Screen contract"). The
+  lineage drawer keeps its CALC ids. Owner request after the first server login.
+

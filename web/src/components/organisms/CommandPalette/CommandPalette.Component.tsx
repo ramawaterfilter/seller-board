@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Dialog } from '../Dialog';
 import { CONTROL } from '../../atoms/Input';
 import { ROUTES, type ScreenId } from '../../../routes';
-import { moduleTag, screenTitle, SEARCHABLE } from '../../../config/nav';
+import { moduleTag, screenTitle, SEARCHABLE, SHOW_REGISTER_IDS } from '../../../config/nav';
 import type { CommandPaletteProps } from './CommandPalette.Types';
 
 /** Screens matching every word of the query (id, title or register name). */
@@ -39,7 +39,8 @@ export function CommandPalette({ open, onOpen, onClose, onPick }: CommandPalette
           className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-3 text-left text-md
             text-text transition-colors duration-150 ease-standard hover:bg-surface-alt focus-visible:bg-surface-alt
             focus-visible:outline-2 focus-visible:outline-accent">
-          <span>{screenTitle(id)}</span><span className="text-xs text-muted">{moduleTag(id)} · {id}</span></button></li>)}
+          <span>{screenTitle(id)}</span>
+          {SHOW_REGISTER_IDS && <span className="text-xs text-muted">{moduleTag(id)} · {id}</span>}</button></li>)}
       </ul>
       {!results.length && <p className="m-0 text-sm text-muted">No screen matches “{query}”.</p>}
     </div>

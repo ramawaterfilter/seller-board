@@ -95,6 +95,10 @@ export function tabsFor(screen: ScreenId): ScreenId[] | undefined {
 }
 
 /** Mockup module tag: register domain A..M -> M01..M13. */
+/** Register IDs (module M02, release R1, SCR-xxx, Screen contract) are build-time only: shown in dev
+    and test builds, dropped from `npm run build` so users never see internal numbering. */
+export const SHOW_REGISTER_IDS: boolean = import.meta.env.DEV;
+
 export function moduleTag(screen: ScreenId): string {
   return `M${String(ROUTES[screen].domain.charCodeAt(0) - 64).padStart(2, '0')}`;
 }

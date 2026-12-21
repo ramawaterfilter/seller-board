@@ -19,7 +19,7 @@ export function AppShell({ sidebar, topBar, banner, heading, actions, tabs, filt
           {heading && <div className="flex flex-col gap-2">
             <nav aria-label="Breadcrumb" className="hidden items-center gap-2 text-xs text-muted sm:flex">
               <span>Workspace</span><ChevronRight size={12} aria-hidden="true" />
-              <span>{heading.module}</span><ChevronRight size={12} aria-hidden="true" />
+              {heading.module && <><span>{heading.module}</span><ChevronRight size={12} aria-hidden="true" /></>}
               <span aria-current="page" className="text-text">{heading.title}</span>
               {heading.release && <span className="rounded-sm bg-surface-alt px-2 text-xs text-muted">{heading.release}</span>}
             </nav>
@@ -30,7 +30,8 @@ export function AppShell({ sidebar, topBar, banner, heading, actions, tabs, filt
                 <p className="m-0 max-w-3xl text-md text-muted">{heading.description}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="hidden rounded-sm border border-line px-2 py-1 text-xs text-muted sm:inline">{heading.module}</span>
+                {heading.module && <span className="hidden rounded-sm border border-line px-2 py-1 text-xs text-muted sm:inline">
+                  {heading.module}</span>}
                 {actions}
               </div>
             </div>
