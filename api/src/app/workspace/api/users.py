@@ -127,6 +127,23 @@ async def status(
         )
 
 
+@router.delete("/users/{user_id}/membership", status_code=204)
+async def remove_membership(
+    user_id: UUID,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(MANAGE),
+):
+    async with database(request).transaction(workspace) as session:
+        await service.remove_membership(
+            session,
+            workspace=workspace,
+            actor_id=user["id"],
+            user_id=user_id,
+            trace_id=request.state.trace_id,
+        )
+
+
 @router.get("/functions")
 async def functions(user=Depends(current_user)):
     return {"functions": list(service.FUNCTION_CODES)}

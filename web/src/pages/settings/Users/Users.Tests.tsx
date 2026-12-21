@@ -61,6 +61,15 @@ describe('REQ-006 users and roles (SCR-115)', () => {
       { function_code: 'costing.approve', product_scope: '*', market_scope: '*' }] }]));
   });
 
+  it('removes a person from this workspace after confirmation', async () => {
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove SYNTH Maker from this workspace' }));
+    await waitFor(() => expect(writes()[0]?.[0]).toBe('/api/v1/users/u1/membership'));
+    expect(fetchMock.mock.calls.find(([u]) => String(u).endsWith('/membership'))?.[1]?.method).toBe('DELETE');
+    expect(await screen.findByText(/Removed from this workspace/)).toBeDefined();
+  });
+
   it('needs users.manage', async () => {
     renderPage([{ function_code: 'profit.read', product_scope: '*', market_scope: '*' }]);
     expect(await screen.findByText('User management access required')).toBeDefined();

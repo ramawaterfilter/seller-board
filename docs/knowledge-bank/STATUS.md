@@ -417,8 +417,9 @@ codes, AWS/Vault secret adapters, remembered-device policy, durable worker jobs,
 mypy/CI gates, browser/axe acceptance for the Users page. Known gaps documented
 in CHANGELOG: invited users authenticate via e-mail OTP until self-service TOTP
 enrolment exists; no e-mail delivery is configured so the accept token is shown
-once in the UI; ws.user.status is account-wide, not per-workspace (per-workspace
-membership deferred to WP-04).
+once in the UI; ws.user.status is account-wide (deactivate blocks sign-in everywhere);
+ending access to one workspace is `DELETE /users/{id}/membership` ("Remove from
+workspace" on the Users page, 2026-12-21), which drops this workspace's grants only.
 
 WP-04 entity model now covers stores, legal entities, brands and the fiscal
 year start; warehouses remain (inventory slice, WP-15+). Verify the workspace
@@ -456,7 +457,7 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   jobs, mypy/CI gates, browser/axe acceptance for the Users page. Invitations,
   grant editing and status changes are implemented (backend + UI).
 - WP-04 remainder: warehouses (F-A03 inventory slice),
-  per-workspace membership (deferred here), per-store timezone/period consumption
+  per-store timezone/period consumption
   in the profit core (WP-07+), SCR-002 switcher verification, browser/axe
   acceptance for /settings/account. Stores, legal entities, brands, workspace
   settings (incl. fiscal year start) and /settings/account are implemented
