@@ -121,6 +121,17 @@ export function Users({ workspace, csrf, grants, preview, onSessionExpired }: Us
     finally { setBusy(''); }
   }
 
+  async function removeMembership(person: DirectoryUser) {
+    if (!window.confirm(`Remove ${person.display_name} from this workspace? Their account and other workspaces stay as they are; re-invite them to restore access.`)) return;
+    setBusy(person.id); setError(''); setNotice('');
+    try {
+      await api(`/users/${person.id}/membership`, { method: 'DELETE', headers });
+      setNotice('Removed from this workspace. Their account still exists; invite them again to restore access.');
+      await reload();
+    } catch (err) { failure(err, 'Could not remove the person from this workspace.'); }
+    finally { setBusy(''); }
+  }
+
   const disabled = preview || !canManage || !!busy;
   const peopleColumns: DataColumn<DirectoryUser>[] = [
     { key: 'person', header: 'Person', rowHeader: true, cell: person => <>
@@ -140,6 +151,8 @@ export function Users({ workspace, csrf, grants, preview, onSessionExpired }: Us
       <Button variant="ghost" disabled={disabled}
         onClick={() => void setStatus(person, person.status === 'active' ? 'disabled' : 'active')}>
         {person.status === 'active' ? 'Deactivate' : 'Re-enable'}</Button>
+      <Button variant="ghost" disabled={disabled} aria-label={`Remove ${person.display_name} from this workspace`}
+        onClick={() => void removeMembership(person)}>Remove from workspace</Button>
     </div> },
   ];
   const waiting = invitations.filter(row => row.status === 'pending' || row.status === 'expired');
@@ -211,8 +224,8 @@ export function Users({ workspace, csrf, grants, preview, onSessionExpired }: Us
             <DataTable caption="Invitations" columns={inviteColumns} rows={waiting} rowKey={row => row.id}
               empty={{ title: 'No invitations are waiting' }} />
           </Panel>
-          <Notice tone="warning">Invited people can sign in with an e-mail code. Authenticator enrolment and per-workspace
-            membership are not built yet, so deactivating a person blocks their sign-in everywhere.</Notice>
+          <Notice tone="warning">Deactivate blocks a person's sign-in in every workspace. Remove from workspace ends their
+            access here only and keeps their account; invite them again to restore it.</Notice>
         </>}
   </div>;
 }

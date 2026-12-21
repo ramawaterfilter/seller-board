@@ -1780,3 +1780,11 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
 - Owner request: the "Search screens" (Ctrl K) button, the sidebar "All screens" button and the
   `CommandPalette` organism are deleted; `SEARCHABLE` stays as the route-coverage list used by tests.
 
+## 2026-12-21 — remove a person from one workspace (WP-03, REQ-006)
+- `DELETE /api/v1/users/{id}/membership` (users.manage) deletes the person's `ws.permission_scope`
+  rows for the selected workspace and audits `user.membership_removed`; the account, its password
+  and other workspaces are untouched, and a new invitation restores access (accept keeps the
+  credential). Guards: 403 `SELF_REMOVAL_FORBIDDEN`, 403 `LAST_ADMIN_REQUIRED`, 404 unknown.
+  Deactivate stays the account-wide switch. Users page gets a "Remove from workspace" button and
+  the notice now explains the two actions. No migration: membership is derived from grants.
+

@@ -504,3 +504,60 @@ def test_accept_existing_person_keeps_password(users_client):
     assert joined["status"] == "active"
     assert {grant["function_code"] for grant in joined["grants"]} == {"profit.read"}
     assert client.get("/api/v1/functions", headers=headers).json()["functions"][0] == "*"
+
+
+def test_remove_membership_ends_access_here_only(users_client):
+    client = users_client["client"]
+    engine = users_client["engine"]
+    workspace = users_client["workspace"]
+    admin = users_client["admin"]
+    peer = users_client["peer"]
+    peer_email = users_client["emails"]["peer"]
+    admin_headers = _headers(_login(client, users_client["emails"]["admin"]), workspace)
+
+    # Guards: nobody removes themselves; the last administrator cannot be removed.
+    me = client.delete(f"/api/v1/users/{admin}/membership", headers=admin_headers)
+    assert me.status_code == 403
+    assert me.json()["error"]["code"] == "SELF_REMOVAL_FORBIDDEN"
+    unknown = client.delete(f"/api/v1/users/{uuid4()}/membership", headers=admin_headers)
+    assert unknown.status_code == 404
+
+    removed = client.delete(f"/api/v1/users/{peer}/membership", headers=admin_headers)
+    assert removed.status_code == 204, removed.text
+    directory = client.get("/api/v1/users", headers=admin_headers)
+    assert peer_email not in [row["email"] for row in directory.json()["users"]]
+    assert "user.membership_removed" in _actions(engine, workspace)
+
+    # The account itself still signs in; only this workspace is gone from /me.
+    peer_session = _login(client, peer_email)
+    me = client.get("/api/v1/me")
+    assert me.status_code == 200
+    assert str(workspace) not in me.json()["workspace_ids"]
+    scoped = client.get("/api/v1/users", headers=_headers(peer_session, workspace))
+    assert scoped.status_code == 404
+
+    # Re-inviting restores access and keeps the credential (accept_invitation).
+    # E-mail code here: the admin's TOTP step from the first login cannot be replayed.
+    admin_session = _login(
+        client, users_client["emails"]["admin"], users_client["mailbox"], method="email"
+    )
+    admin_headers = _headers(admin_session, workspace)
+    invite = client.post(
+        "/api/v1/invitations",
+        headers=admin_headers,
+        json={"email": peer_email, "grants": [{"function_code": "profit.read"}]},
+    )
+    assert invite.status_code == 201, invite.text
+    accepted = client.post(
+        "/api/v1/invitations/accept",
+        json={
+            "token": invite.json()["accept_token"],
+            "password": PASSWORD,
+            "display_name": "SYNTH",
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert peer_email in [
+        row["email"]
+        for row in client.get("/api/v1/users", headers=admin_headers).json()["users"]
+    ]

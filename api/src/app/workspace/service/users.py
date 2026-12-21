@@ -346,6 +346,42 @@ async def replace_grants(
     return {"role": role_name, "grants": normalized}
 
 
+async def remove_membership(
+    session: AsyncSession,
+    *,
+    workspace: UUID,
+    actor_id: UUID,
+    user_id: UUID,
+    trace_id: str,
+) -> None:
+    """End a person's access to this workspace only (REQ-006).
+
+    Membership is the set of grant rows in ws.permission_scope, so removing them is the
+    whole operation: the account, its password and its other workspaces stay as they are.
+    Re-inviting the same e-mail restores access (accept_invitation keeps the credential).
+    """
+    if user_id == actor_id:
+        raise AppError(
+            403, "SELF_REMOVAL_FORBIDDEN", "You cannot remove yourself from a workspace."
+        )
+    before = await grant_rows.user_grants(session, workspace, user_id)
+    if not before:
+        raise AppError(404, "NOT_FOUND", "User was not found.")
+    _assert_admin_remains(await _admin_count(session, workspace, exclude=user_id))
+    await grant_rows.delete_user_grants(session, workspace, user_id)
+    await append_audit(
+        session,
+        workspace_id=workspace,
+        actor_user_id=actor_id,
+        action="user.membership_removed",
+        trace_id=trace_id,
+        entity_type="user",
+        entity_id=str(user_id),
+        before={"grants": [dict(row) for row in before]},
+        after={"grants": []},
+    )
+
+
 async def set_user_status(
     session: AsyncSession,
     *,
@@ -355,9 +391,8 @@ async def set_user_status(
     status: str,
     trace_id: str,
 ) -> dict:
-    # ponytail: ws."user".status is the account-wide sign-in state, so deactivating a
-    # shared user here also blocks their other workspaces; per-workspace membership
-    # state arrives with the WP-04 entity model.
+    # ws."user".status is the account-wide sign-in state: deactivating blocks every workspace.
+    # Ending access to this workspace alone is remove_membership().
     if status not in {"active", "disabled"}:
         raise AppError(422, "INVALID_STATUS", "Status must be active or disabled.")
     if status == "disabled":

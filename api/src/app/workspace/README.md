@@ -52,6 +52,7 @@ All under `/api/v1`. "member" = `selected_workspace` (404 when not a member).
 | POST | `/invitations/accept` | invitation token | `users.accept_invitation` | `WEAK_PASSWORD`, `INVITATION_UNAVAILABLE` |
 | PUT | `/users/{id}/grants` | `users.manage` | `users.replace_grants` | `MAKER_CHECKER_VIOLATION`, `LAST_ADMIN_REQUIRED`, `UNKNOWN_FUNCTION_CODE` |
 | PATCH | `/users/{id}` | `users.manage` | `users.set_user_status` | `SELF_DEACTIVATION_FORBIDDEN` |
+| DELETE | `/users/{id}/membership` | `users.manage` | `users.remove_membership` | `SELF_REMOVAL_FORBIDDEN`, `LAST_ADMIN_REQUIRED` |
 | GET | `/functions` | session | `users.FUNCTION_CODES` | |
 | GET, PATCH | `/workspace/settings` | member / `users.manage` | `settings.get_settings`, `settings.update_settings` | `NO_CHANGES`, `REVISION_CONFLICT` |
 | GET, POST, PATCH | `/stores[/{id}]` | member / `users.manage` | `settings.*_store(s)` | `STORE_EXISTS`, `REVISION_CONFLICT` |

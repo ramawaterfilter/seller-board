@@ -86,7 +86,10 @@ Authentication responses use Cache-Control: no-store. Origin checks and CSRF
 verification protect browser mutations; error envelopes never echo input secrets.
 
 Workspace membership is checked using the authenticated identity before opening
-a workspace transaction. Product/market/function checks require matching active
+a workspace transaction. Membership is derived from active `ws.permission_scope`
+grants; `DELETE /users/{id}/membership` removes a person from one workspace
+(audited, never self, never the last administrator) while deactivation on
+`ws."user".status` blocks sign-in in every workspace. Product/market/function checks require matching active
 grants; unauthorized resources return 404. Demo mutations using the permission
 dependency return DEMO_READ_ONLY. Future business routes must use that dependency
 and transactional audit; these helpers are not automatic middleware for future routes.
