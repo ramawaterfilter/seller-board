@@ -1,0 +1,12 @@
+[Unit]
+Description=RCI nightly backup (pg_dump + secrets volume to the Windows drive)
+After=docker.service
+
+[Service]
+Type=oneshot
+User=palnice
+Environment=HOME=/home/palnice
+Environment=DEPLOY_DIR=/home/palnice/rci
+Environment=BACKUP_DIR=/mnt/c/Backups/rci
+Environment=KEEP_DAYS=14
+ExecStart=/home/palnice/rci/scripts/backup.sh

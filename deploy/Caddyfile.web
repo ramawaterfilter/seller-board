@@ -1,0 +1,21 @@
+# Internal site: static web build plus /api proxy to the API container. No TLS here; the
+# edge Caddy terminates HTTPS for the public hostname and proxies to this container.
+:80 {
+	encode gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy same-origin
+	}
+
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

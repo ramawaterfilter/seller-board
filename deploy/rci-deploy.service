@@ -1,0 +1,12 @@
+[Unit]
+Description=RCI pull-based deploy (origin/main -> docker compose)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=palnice
+Environment=HOME=/home/palnice
+Environment=DEPLOY_DIR=/home/palnice/rci
+Environment=DEPLOY_BRANCH=main
+ExecStart=/home/palnice/rci/scripts/deploy.sh

@@ -1,0 +1,15 @@
+.git
+.venv
+.tmp
+.pytest_cache
+.ruff_cache
+**/__pycache__
+web/node_modules
+web/dist
+web/RCI-HLD-LLD.md
+research
+screens
+traceability
+prompts
+*.docx
+*.xlsx
