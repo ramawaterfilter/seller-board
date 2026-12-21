@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 
 export interface AppShellHeading {
-  /** Module tag shown in the breadcrumb and as a badge (e.g. M13). */
-  module: string;
+  /** Module tag shown in the breadcrumb and as a badge (e.g. M13); omitted in production builds. */
+  module?: string;
   title: string;
   /** Register name of the screen. */
   description: string;

@@ -7,7 +7,7 @@ import { EmptyState } from './components/templates';
 import { DataQualityBar } from './components/organisms/DataQualityBar';
 import { LineageContext } from './components/organisms/LineageDrawer';
 import { Notice, Tabs } from './components/molecules';
-import { CommandPalette, ReportFilters, ScreenContractDrawer, Sidebar, TopBar } from './components/organisms';
+import { ReportFilters, ScreenContractDrawer, Sidebar, TopBar } from './components/organisms';
 import { AppShell, AuthLayout, ErrorState } from './components/templates';
 import { FilterContext } from './hooks/useReportFilter';
 import { DirectoryContext, useWorkspaceDirectory } from './hooks/useWorkspaceDirectory';
@@ -18,7 +18,7 @@ import { WorkspacePicker } from './pages/auth/WorkspacePicker';
 import { Stub } from './pages/Stub';
 import { feedbackHref } from './utils/feedback';
 import { filterQuery, parseFilter, type ReportFilter } from './utils/reportFilter';
-import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, tabLabel, tabsFor } from './config/nav';
+import { isReporting, matchRoute, moduleTag, pathFor, releaseTag, screenTitle, SHOW_REGISTER_IDS, tabLabel, tabsFor } from './config/nav';
 
 /* Per-route code splitting: each screen is its own chunk, fetched on first visit (Suspense
    fallback below). Login, the workspace picker and the tiny route stub stay eager (entry screens). */
@@ -192,8 +192,6 @@ export function App() {
     setIdentity(null); setWorkspace('');
     window.history.replaceState(null, '', '/auth/login'); setLocation(currentLocation());
   }, []);
-  const [searching, setSearching] = useState(false);
-  const openSearch = useCallback(() => setSearching(true), []);
   const shellWorkspace = identity && !preview ? workspace : '';
   const directory = useWorkspaceDirectory(shellWorkspace, preview, expireSession);
   const filterValue = useMemo(() => ({ filter, setFilter }), [filter, setFilter]);
@@ -226,7 +224,7 @@ export function App() {
   function page() {
     if (location.path === '/settings') return <MyAccess identity={identity} workspace={workspace} grants={grants ?? []}
       preview={preview} canManageUsers={canManageUsers} onNavigate={path => navigate(path)} />;
-    if (!screen) return <EmptyState title="Page not found" detail="This address is not a screen of the workbench. Use the navigation or search (Ctrl K)." />;
+    if (!screen) return <EmptyState title="Page not found" detail="This address is not a screen of the workbench. Use the navigation." />;
     switch (screen) {
       case 'SCR-120':
       case 'SCR-010':
@@ -396,14 +394,15 @@ export function App() {
   return <FilterContext.Provider value={filterValue}><LineageContext.Provider value={lineage}>
     <DirectoryContext.Provider value={directory}>
     <AppShell
-      sidebar={<Sidebar screen={screen} workspaceName={workspaceName} preview={preview} go={go} onSearch={openSearch} />}
+      sidebar={<Sidebar screen={screen} workspaceName={workspaceName} preview={preview} go={go} />}
       topBar={<TopBar directory={directory} workspaceName={workspaceName} preview={preview} theme={themeButton}
-        onSearch={openSearch} onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
+        onSwitchWorkspace={() => navigate('/workspaces')} onMyAccess={() => navigate('/settings')}
         onLogout={() => void logout()} signingOut={signingOut} feedbackHref={feedbackHref(screen, location.path)} />}
       banner={preview ? 'Interface preview · No account access or business data' : undefined}
-      heading={screen ? { module: moduleTag(screen), title: screenTitle(screen), description: ROUTES[screen].name,
-        release: meta?.releases.length ? releaseTag(screen) : undefined } : undefined}
-      actions={screen && <ScreenContractDrawer screen={screen} />}
+      heading={screen ? { module: SHOW_REGISTER_IDS ? moduleTag(screen) : undefined, title: screenTitle(screen),
+        description: ROUTES[screen].name,
+        release: SHOW_REGISTER_IDS && meta?.releases.length ? releaseTag(screen) : undefined } : undefined}
+      actions={screen && SHOW_REGISTER_IDS && <ScreenContractDrawer screen={screen} />}
       tabs={screen && tabs && <Tabs label="Related screens" tabs={tabs.map(id => ({ id, label: tabLabel(id) }))}
         active={screen} onSelect={go} />}
       filters={screen && isReporting(screen) && <ReportFilters directory={directory} />}
@@ -419,8 +418,7 @@ export function App() {
             workspace, common.csrf, { store_id: storeId, channel_sku: channelSku, variant_id: variantId }),
         })} />}
       footnote="Missing data is never shown as zero"
-      overlays={<CommandPalette open={searching} onOpen={openSearch} onClose={() => setSearching(false)}
-        onPick={id => { setSearching(false); go(id); }} />}>
+      >
       {error && <ErrorState message={error} />}
       {!preview && grantError ? <ErrorState message={grantError} retry={() => setGrantAttempt(grantAttempt + 1)} />
         : !preview && !grants ? <Notice>Loading workspace permissions…</Notice>

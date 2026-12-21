@@ -1,19 +1,17 @@
 /* Layer: organisms > Sidebar. Purpose: main navigation, grouped as in the mockup, each entry with
    its register module tag. Mobile: a horizontal scroller under the brand; sm: an icon rail;
    lg: the full 232 px sidebar. Group captions are the Eyebrow atom (capitals kept, owner decision 2026-12-17). */
-import { LayoutGrid } from 'lucide-react';
 import { cx } from '../../../utils/cx';
 import { Brand } from '../../atoms/Brand';
-import { Button } from '../../atoms/Button';
 import { Eyebrow } from '../../atoms/Eyebrow';
-import { moduleTag, NAV_GROUPS, tabsFor } from '../../../config/nav';
+import { moduleTag, NAV_GROUPS, SHOW_REGISTER_IDS, tabsFor } from '../../../config/nav';
 import type { ScreenId } from '../../../routes';
 import type { SidebarProps } from './Sidebar.Types';
 
 const NAV_SCREENS = new Set(NAV_GROUPS.flatMap(g => g.items.map(i => i.screen)));
 const initials = (name: string) => (name || 'RCI').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 
-export function Sidebar({ screen, workspaceName, preview, go, onSearch }: SidebarProps) {
+export function Sidebar({ screen, workspaceName, preview, go }: SidebarProps) {
   const tabs = screen ? tabsFor(screen) : undefined;
   return <aside className="flex w-full flex-col gap-3 border-b border-line bg-sidebar px-4 pt-3 sm:sticky sm:top-0
     sm:h-screen sm:w-19 sm:shrink-0 sm:overflow-y-auto sm:border-r sm:border-b-0 sm:px-2 sm:py-5 lg:w-58 lg:px-3">
@@ -39,12 +37,12 @@ export function Sidebar({ screen, workspaceName, preview, go, onSearch }: Sideba
             active ? 'bg-nav-active text-on-nav-active' : 'text-muted hover:bg-surface-alt hover:text-text')}>
             <Icon size={16} aria-hidden="true" />
             <span className="min-w-0 flex-1 sm:hidden lg:inline">{label}</span>
-            <span aria-hidden="true" className="hidden text-xs text-muted lg:inline">{moduleTag(id)}</span></button>;
+            {SHOW_REGISTER_IDS && <span aria-hidden="true" className="hidden text-xs text-muted lg:inline">{moduleTag(id)}</span>}
+          </button>;
         })}
       </div>)}
     </nav>
     <div className="mt-auto hidden flex-col gap-2 pt-5 lg:flex">
-      <Button variant="secondary" icon={<LayoutGrid size={16} aria-hidden="true" />} onClick={onSearch}>All screens</Button>
       <p className="m-0 text-center text-xs text-muted">Shopify + B2B focus</p>
     </div>
   </aside>;

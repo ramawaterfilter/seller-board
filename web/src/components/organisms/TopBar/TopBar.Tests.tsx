@@ -15,9 +15,9 @@ const directory = {
 
 describe('organisms/TopBar', () => {
   it('sets entity and channel filters, shows the data mode and wires the actions', () => {
-    const setFilter = vi.fn(), onSearch = vi.fn(), onLogout = vi.fn(), onSwitchWorkspace = vi.fn();
+    const setFilter = vi.fn(), onLogout = vi.fn(), onSwitchWorkspace = vi.fn();
     render(<FilterContext.Provider value={{ filter: DEFAULT_FILTER, setFilter }}>
-      <TopBar directory={directory} workspaceName="SYNTH Workspace" preview={false} theme={null} onSearch={onSearch}
+      <TopBar directory={directory} workspaceName="SYNTH Workspace" preview={false} theme={null}
         onSwitchWorkspace={onSwitchWorkspace} onMyAccess={() => undefined} onLogout={onLogout} signingOut={false} />
     </FilterContext.Provider>);
     fireEvent.change(screen.getByLabelText('Entity'), { target: { value: 'e1' } });
@@ -25,14 +25,13 @@ describe('organisms/TopBar', () => {
     expect(screen.getByRole('option', { name: 'Shopify' })).toBeDefined();
     expect(screen.getByRole('option', { name: 'B2B' })).toBeDefined();
     expect(screen.getByText('Demo · read only')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'Search screens' }));
     fireEvent.click(screen.getByRole('button', { name: 'SYNTH Workspace' }));
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
-    expect([onSearch, onSwitchWorkspace, onLogout].map(f => f.mock.calls.length)).toEqual([1, 1, 1]);
+    expect([onSwitchWorkspace, onLogout].map(f => f.mock.calls.length)).toEqual([1, 1]);
   });
 
   it('preview hides the workspace switch and offers exit', () => {
-    render(<TopBar directory={EMPTY_DIRECTORY} workspaceName="x" preview theme={null} onSearch={() => undefined}
+    render(<TopBar directory={EMPTY_DIRECTORY} workspaceName="x" preview theme={null}
       onSwitchWorkspace={() => undefined} onMyAccess={() => undefined} onLogout={() => undefined} signingOut />);
     expect(screen.queryByRole('button', { name: 'x' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Exit preview' }) as HTMLButtonElement).disabled).toBe(true);
@@ -42,7 +41,7 @@ describe('organisms/TopBar', () => {
   it('opens the mail link from the Feedback button when one is configured', () => {
     const assign = vi.fn();
     vi.stubGlobal('location', { ...window.location, assign });
-    render(<TopBar directory={EMPTY_DIRECTORY} workspaceName="x" preview={false} theme={null} onSearch={() => undefined}
+    render(<TopBar directory={EMPTY_DIRECTORY} workspaceName="x" preview={false} theme={null}
       onSwitchWorkspace={() => undefined} onMyAccess={() => undefined} onLogout={() => undefined} signingOut={false}
       feedbackHref="mailto:feedback@example.test?subject=RCI" />);
     fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));

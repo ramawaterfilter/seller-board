@@ -1759,3 +1759,24 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   backup produced a 103-table dump and the secrets tarball. The failed-sha guard was verified
   without Docker in a tiny bare-repo fixture: marker == origin/main exits 0 silently in under a
   second, `FORCE=1` bypasses it, no marker proceeds to the normal path.
+
+## 2026-12-21 — first server deployment (office WSL)
+- Phase A/B run over SSH: clone of `main` to `~/rci`, `edge` network, `server.env`, Postgres up with
+  `app_rw`, local database dumped and restored (103 tables, alembic 0037), images built, stack
+  healthy through the web container in 68 s. Secrets, timers (sudo), DNS and the support-desk edge
+  change are owner steps; see STATUS.md.
+- Later the same day: secrets copied into the api volume, `RCI_LOCAL_PASSWORD_LOGIN=true` for the
+  pilot (invitees cannot enrol TOTP yet), systemd timers enabled, DuckDNS record set, support-desk
+  edge change merged (1defe86) and deployed by its own timer; certificate obtained and
+  `https://rama-rci.duckdns.org` answers healthz and the SPA with a verified chain.
+
+## 2026-12-21 — register IDs hidden in production builds (WP-02)
+- `SHOW_REGISTER_IDS = import.meta.env.DEV` in `web/src/config/nav.ts`: module tags (M02), release
+  chips (R1), `SCR-xxx` in the command palette and the "Screen contract" button render only in dev
+  and test builds. `npm run build` drops them (bundle no longer contains "Screen contract"). The
+  lineage drawer keeps its CALC ids. Owner request after the first server login.
+
+## 2026-12-21 — screen search removed (WP-02)
+- Owner request: the "Search screens" (Ctrl K) button, the sidebar "All screens" button and the
+  `CommandPalette` organism are deleted; `SEARCHABLE` stays as the route-coverage list used by tests.
+

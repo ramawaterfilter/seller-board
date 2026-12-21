@@ -82,7 +82,7 @@ entrypoints. AWS Mumbai primary, Hyderabad DR; human production gates.
 | api/src/app/ledger/domain/facts.py | Pure ledger facts, validation, canonical raw body / synthetic normalizer |
 | api/src/app/ledger/service/writer.py | Raw-first idempotent writer, revisions, fee taxonomy, spend supersede (sync; run_sync from async) |
 | api/src/app/ledger/service/demo_seed.py / scripts/seed_demo_ledger.py | Deterministic synthetic IN/UK/US/EU demo dataset |
-| web/src/shell/ | Replica shell: nav/tabs/routing, URL report filter, Ctrl-K, screen-contract drawer |
+| web/src/shell/ | Replica shell: nav/tabs/routing, URL report filter, screen-contract drawer (dev builds) |
 | scripts/generate_web_register.py | Generates web/src/screenContracts.generated.ts from the register |
 | api/src/app/profit/domain/calcs.py / pnl.py | Pure CALC functions; compat and CM stacks, metrics, null propagation |
 | api/src/app/profit/repo/read.py / service/report.py | Ledger aggregates per store-local day; FX with lineage; tiles, P&L, product rows |

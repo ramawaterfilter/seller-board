@@ -1,6 +1,6 @@
 /* Layer: organisms > TopBar. Purpose: workspace-wide filters (entity, reporting data) from the URL
-   report filter, screen search (Ctrl K), data mode, workspace switch, theme, access and sign out. */
-import { Building2, LogOut, MessageSquare, Search, UserRound } from 'lucide-react';
+   report filter, data mode, workspace switch, theme, access and sign out. */
+import { Building2, LogOut, MessageSquare, UserRound } from 'lucide-react';
 import { useReportFilter } from '../../../hooks/useReportFilter';
 import { Button } from '../../atoms/Button';
 import { IconButton } from '../../atoms/IconButton';
@@ -10,7 +10,7 @@ import type { TopBarProps } from './TopBar.Types';
 
 const FIELD = 'flex min-w-35 flex-1 items-center gap-2 text-xs text-muted sm:flex-none';
 
-export function TopBar({ directory, workspaceName, preview, theme, onSearch, onSwitchWorkspace, onMyAccess,
+export function TopBar({ directory, workspaceName, preview, theme, onSwitchWorkspace, onMyAccess,
   onLogout, signingOut, feedbackHref }: TopBarProps) {
   const { filter, setFilter } = useReportFilter();
   const entityStores = directory.stores.filter(s => filter.entity === 'consolidated' || s.legal_entity_id === filter.entity);
@@ -29,10 +29,6 @@ export function TopBar({ directory, workspaceName, preview, theme, onSearch, onS
         </Select></label>
     </div>
     <div className="flex min-w-0 flex-wrap items-center gap-1">
-      <Button variant="secondary" aria-label="Search screens" onClick={onSearch}
-        icon={<Search size={16} aria-hidden="true" />}>
-        <span className="hidden md:inline">Search screens</span>
-        <kbd className="hidden rounded-sm border border-line px-1 font-code text-xs sm:inline">Ctrl K</kbd></Button>
       <span className="hidden items-center gap-2 px-2 text-xs text-muted md:inline-flex">
         <span aria-hidden="true" className="size-2 rounded-pill bg-success" />
         {preview ? 'Preview' : directory.demo ? 'Demo · read only' : 'Local data'}</span>

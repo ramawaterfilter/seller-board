@@ -1,4 +1,3 @@
-export * from './CommandPalette';
 export * from './DataQualityBar';
 export * from './DataTable';
 export * from './Dialog';

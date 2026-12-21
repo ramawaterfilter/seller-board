@@ -49,15 +49,13 @@ describe('replica shell navigation (M1)', () => {
 });
 
 describe('organisms/Sidebar', () => {
-  it('marks the group screen current for a tab screen, navigates and opens search', () => {
-    const go = vi.fn(), onSearch = vi.fn();
-    render(<Sidebar screen="SCR-021" workspaceName="SYNTH Workspace" preview={false} go={go} onSearch={onSearch} />);
+  it('marks the group screen current for a tab screen and navigates', () => {
+    const go = vi.fn();
+    render(<Sidebar screen="SCR-021" workspaceName="SYNTH Workspace" preview={false} go={go} />);
     expect(screen.getByRole('button', { name: 'Products & COGS' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('SYNTH Workspace')).toBeDefined();
     expect(screen.getByText('SHOPIFY & B2B')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Profit & loss' }));
     expect(go).toHaveBeenCalledWith('SCR-013');
-    fireEvent.click(screen.getByRole('button', { name: /All screens/ }));
-    expect(onSearch).toHaveBeenCalledOnce();
   });
 });
