@@ -168,9 +168,12 @@ monthly: restore the newest dump into a scratch database (section 3 commands wit
 
 ## Known limits
 
-- `RCI_ENV=local`: session cookie without the `Secure` flag (set only for dev/stage), password
-  login possible if `RCI_LOCAL_PASSWORD_LOGIN=true` (keep false). A server environment with a
-  real secrets backend is a later code change.
+- `RCI_ENV=local`: session cookie without the `Secure` flag (set only for dev/stage). Owner
+  decision 2026-12-21: `RCI_LOCAL_PASSWORD_LOGIN=true` on the office server for the pilot, because
+  invited users cannot enrol TOTP yet (no enrolment API or UI; only
+  `scripts/initialize_local_auth.py` enrols the synthetic user). Switch back to `false` once a
+  TOTP enrolment flow exists. A server environment with a real secrets backend is a later code
+  change.
 - E-mail OTP is not sent (`NullEmailSender`); use TOTP.
 - `RCI_WEB_ORIGIN` must equal the exact URL users open (origin check in
   `app/platform/http/deps.py`), hence `https://<RCI_SITE_HOST>`.

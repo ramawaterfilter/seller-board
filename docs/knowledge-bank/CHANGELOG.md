@@ -1759,3 +1759,14 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   backup produced a 103-table dump and the secrets tarball. The failed-sha guard was verified
   without Docker in a tiny bare-repo fixture: marker == origin/main exits 0 silently in under a
   second, `FORCE=1` bypasses it, no marker proceeds to the normal path.
+
+## 2026-12-21 — first server deployment (office WSL)
+- Phase A/B run over SSH: clone of `main` to `~/rci`, `edge` network, `server.env`, Postgres up with
+  `app_rw`, local database dumped and restored (103 tables, alembic 0037), images built, stack
+  healthy through the web container in 68 s. Secrets, timers (sudo), DNS and the support-desk edge
+  change are owner steps; see STATUS.md.
+- Later the same day: secrets copied into the api volume, `RCI_LOCAL_PASSWORD_LOGIN=true` for the
+  pilot (invitees cannot enrol TOTP yet), systemd timers enabled, DuckDNS record set, support-desk
+  edge change merged (1defe86) and deployed by its own timer; certificate obtained and
+  `https://rama-rci.duckdns.org` answers healthz and the SPA with a verified chain.
+

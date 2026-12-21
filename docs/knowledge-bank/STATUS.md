@@ -495,3 +495,24 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   (`scripts/deploy.sh`, `deploy/rci-deploy.timer`), nightly backup (`scripts/backup.sh`,
   `deploy/rci-backup.timer`); install steps in runbook section 8. Needs PR #20 merged to `main`
   and branch protection on GitHub before the first server deploy.
+
+### Server state (2026-12-21)
+- `~/rci` on the office WSL server is a clone of `main` (f06a775 included). `edge` network created,
+  `deploy/server.env` generated on the server (random Postgres password, `RCI_SITE_HOST`
+  rama-rci.duckdns.org, feedback e-mail empty). Local DB restored there (5.9 MB dump, alembic
+  0037, 20,073 raw payloads, store Phoenix Gravity Water Filters UK, role `app_rw`). Full stack
+  built and healthy; `http://127.0.0.1:8080/api/v1/healthz` ok, SPA 200.
+- Secrets copied into the api volume (2026-12-21); login answers 401/400 instead of 503. Only
+  account in the restored DB is the synthetic TOTP user; invitations work but TOTP enrolment for
+  invitees does not exist, so the owner set `RCI_LOCAL_PASSWORD_LOGIN=true` on the server (pilot).
+  Follow-up: TOTP enrolment on invitation accept, then set the flag back to false.
+- Live on the LAN since 2026-12-21: `https://rama-rci.duckdns.org` (DuckDNS -> 192.168.1.18) through the
+  support-desk edge Caddy (its repo commit 1defe86 adds the host block and the external `edge`
+  network); Let's Encrypt certificate via DNS-01, valid to 2027-03-21; `rci-deploy.timer` (2 min)
+  and `rci-backup.timer` (02:00) enabled. Remote users reach it over Tailscale with a hosts entry
+  `100.89.7.57 rama-rci.duckdns.org`.
+- Done 2026-12-21 (owner): `sudo` install of the deploy and backup timers
+  (`palnice` has no passwordless sudo); DuckDNS record for the RCI host; commit the edge Caddy /
+  compose change in the support-desk repo (`.tmp/support-desk-edge.patch`; local edits there are
+  wiped by its own deploy on the next support-desk commit).
+
