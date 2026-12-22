@@ -1822,3 +1822,9 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   where no abbreviation exists, e.g. `GMT-6`); the raw ISO value and IANA zone stay in the title.
   All 37 usages change at once; no page edits. One fee-mapping test expectation updated.
 
+## 2026-12-22 — "Report bug" button in the top bar (WP-02, owner request)
+- The header's hidden feedback icon becomes a visible ghost button "Report bug" (Lucide `Bug`), still
+  a `mailto:` to `VITE_FEEDBACK_EMAIL` with subject `RCI bug report · <screen>` and page/screen
+  prefilled; hidden when the address is empty. The address is set in the server's `deploy/server.env`
+  (build arg), so the button appears with the next server build.
+
