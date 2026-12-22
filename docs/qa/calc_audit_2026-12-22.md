@@ -61,4 +61,19 @@ Not implemented yet (strict xfail, owner WP from the register): CALC-006 (WP-09)
 
 ## Status of fixes
 
-See CHANGELOG 2026-12-22 (calculation audit fixes) for what was changed; everything else stays open under its owning WP.
+Branch `claude/cranky-lichterman-80aeb8` (2026-12-22, one commit per CALC or group; see CHANGELOG 2026-12-22 "calculation audit fixes"). Every P0 / P1 row is either fixed with a REQ-marked test or recorded as deferred with its owner. P2 rows stay open under their owning WP unless listed.
+
+| Sev | CALC | Status |
+|---|---|---|
+| P0 | CALC-013 | FIXED — `add_expenses` keeps a recognized indirect expense without a rate as an `FX_MISSING` cell (expenses / net profit null on the wire, status incomplete); tests `test_indirect_expense_without_rate_is_kept_as_flagged_null`, `test_unrecognized_day_without_rate_adds_no_cell` (REQ-036). |
+| P0 | CALC-091 | FIXED — same guard for per-order / per-unit variable rules; `test_variable_expense_without_rate_is_kept_as_flagged_null` (REQ-036). |
+| P1 | CALC-016 | FIXED — `asp` in `pnl.metrics()`, `views.RATIOS`, `/explain/asp` (count operand as `count`), Overview "ASP ex. tax"; `test_asp_is_net_sales_ex_tax_per_non_refunded_unit` (REQ-018). |
+| P1 | CALC-063 | FIXED (test only) — `test_inventory_planner_economics` (REQ-102): populated and COGS-missing cases, `totals.unknown_value`. |
+| P1 | CALC-079 | DEFERRED to WP-37 (ad spend connectors, F-D19) — `calcs.advertising_cost` needs a per-store "ads GST recoverable" setting and rate that do not exist; the live line carries no tax term (documented in `pnl.advertising`). If India ITC on ads is recoverable, raise a CC-nnn (WP-30) to drop the term from CALC-079 / GV-103 instead. |
+| P1 | CALC-083 | FIXED — `ltv.brand_repeat_rate` (used by the repeat report) backs GV-123; `test_brand_repeat_rate_is_brand_scoped` (REQ-054). |
+| P1 | CALC-099 | FIXED — `ReceiptBody.fx_rate` optional, non-INR receipt without it -> 422 `FX_RATE_REQUIRED` (asserted in `test_export_invoice_fx_realisation`, REQ-111). |
+| P1 | CALC-102 | FIXED — `compliance.posted_invoices` selects `fx_rate`; threshold compared with `grand_total * fx_rate` (INR); asserted on the USD export invoice (REQ-113). |
+| P1 | CALC-096 | FIXED — migration `0038_b2b_return_condition` (view column appended), profit read groups credit-note rows by sellable, `add_b2b` restores COGS; `test_sellable_return_reduces_pnl_cogs_like_performance` (REQ-107, REQ-114). |
+| P1 | CALC-027 | NOT WIRED (recorded) — owner WP-25 (F-L04): settlement read + `/finance/settlements` route still to build; STATUS.md lists it. P2 tolerance row FIXED: default `Decimal(0)`, `test_settlement_bridge_only_an_exact_match_is_reconciled`. |
+| P1 | CALC-103 | FIXED — `receivables.commission()` used by `performance.py` and GV-116; `test_commission_basis_invoiced_or_collected` (REQ-115). |
+| P1 | CALC-098 | FIXED — `as_of` defaults to today in the B2B store's timezone (workspace default fallback) for aging, receipt reversals and compliance reminders; `test_aging_defaults_to_the_business_date_of_the_b2b_store` (REQ-110). |

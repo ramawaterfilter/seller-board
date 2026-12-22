@@ -85,7 +85,11 @@ def tax_line(c: Components) -> Decimal:
 
 
 def advertising(c: Components) -> Decimal:
-    """CALC-079 advertising cost (positive): platform spend + flagged expenses."""
+    """CALC-079 advertising cost (positive): platform spend + flagged expenses. The register's
+    third term, non-recoverable local GST on ads (calcs.advertising_cost, GV-103), is DEFERRED
+    to WP-37: it needs a per-store ads-GST-recoverability setting and rate that do not exist
+    yet (STATUS.md, calc audit 2026-12-22); until then India ITC on ads is treated as
+    recoverable and the line carries no tax term."""
     return c.ad_spend + c.ad_expenses
 
 

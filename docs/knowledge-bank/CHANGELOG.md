@@ -1833,3 +1833,24 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   now returns a Gmail compose URL (`mail.google.com/mail/?view=cm&fs=1&to=&su=&body=`) and the button
   opens it in a new tab (`window.open`, `noopener`). Same address, subject and body as before.
 
+## 2026-12-22 — calculation audit fixes (P0 / P1 of `docs/qa/calc_audit_2026-12-22.md`)
+- CALC-013 / CALC-091 (P0, WP-10): `add_expenses` no longer drops an indirect or variable expense
+  whose currency has no FX rate; the cell stays with `FX_MISSING`, so expenses / net profit are
+  null on the wire and the status is incomplete (REQ-036 tests in `test_expense_allocation_fx.py`).
+- CALC-016 (WP-08): ASP (net sales ex tax / non-refunded units) on `/profit/*` metrics, in the
+  lineage drawer (`/explain/asp`, count operands travel as `count`) and the Overview popover.
+- CALC-083 / CALC-103 / CALC-027 (WP-11 / WP-31 / WP-25): `ltv.brand_repeat_rate` and
+  `receivables.commission` back GV-123 and GV-116 (both used by the services); the settlement
+  bridge is RECONCILED only on an exact match (default tolerance 0). Golden run: 139 in scope,
+  GV-123 replayed (31 strict xfails remain, each naming its WP).
+- CALC-099 / CALC-102 / CALC-098 (WP-31): foreign-currency receipts need an explicit `fx_rate`
+  (422 `FX_RATE_REQUIRED`); the e-way-bill threshold is compared in INR (`grand_total x fx_rate`);
+  receivables aging, receipt reversals and compliance reminders default `as_of` to today in the
+  B2B store's timezone (new `business_timezone` reads in the b2b and tax repos).
+- CALC-096 (WP-31): migration `0038_b2b_return_condition` appends `return_condition` to
+  `b2b.v_posted_sales_fact`; sellable credit-note returns restore COGS in the profit book exactly as
+  SCR-127 performance does (test asserts both surfaces move by the same amount).
+- CALC-063 (WP-15): `test_inventory_planner_economics` covers the planner money columns and the
+  COGS-missing case (`totals.unknown_value`).
+- Deferred / recorded: CALC-079 ads GST term (WP-37, no setting exists), CALC-027 not wired to a
+  settlement read (WP-25). See STATUS.md "Pending work".
