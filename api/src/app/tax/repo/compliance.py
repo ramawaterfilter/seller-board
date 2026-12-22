@@ -5,10 +5,20 @@ e-way bill thresholds and the HSN codes of their lines (read only)."""
 from sqlalchemy import text
 
 
+def business_timezone(conn, workspace) -> str:
+    """Timezone of the B2B store (else the workspace) whose business date the reminders use."""
+    return conn.execute(
+        text("""SELECT COALESCE((SELECT s.timezone FROM ws.store s WHERE s.workspace_id = :ws AND s.channel = 'b2b'
+                                  AND s.active ORDER BY s.created_at, s.id LIMIT 1),
+                                (SELECT w.timezone FROM ws.workspace w WHERE w.id = :ws), 'Asia/Kolkata')"""),
+        {"ws": workspace},
+    ).scalar_one()
+
+
 def posted_invoices(conn, workspace):
     return conn.execute(
         text("""
-        SELECT i.id, i.doc_no, i.doc_date, i.grand_total, i.currency, i.irn, i.ewb_no,
+        SELECT i.id, i.doc_no, i.doc_date, i.grand_total, i.currency, i.fx_rate, i.irn, i.ewb_no,
                i.legal_entity_id, c.legal_name AS customer, s.aato_cr,
                COALESCE(s.ewb_threshold, 50000) AS ewb_threshold,
                COALESCE(s.irn_required_aato_cr, 5) AS irn_req, COALESCE(s.irn_late_aato_cr, 10) AS irn_late,

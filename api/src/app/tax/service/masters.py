@@ -5,9 +5,10 @@ functions over a SQLAlchemy session (called through run_sync); SQL in repo/. ⚠
 CA sign-off."""
 
 import csv
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import IntegrityError
 
@@ -154,7 +155,8 @@ def valid_lut(conn, workspace, entity_id, day: date):
 
 def flags(conn, workspace, as_of: date | None = None) -> list[dict]:
     """CALC-102 for posted invoices, computed on read (reminders only; nothing is generated)."""
-    as_of = as_of or datetime.now(UTC).date()
+    if as_of is None:  # CALC-098 / CALC-102: the business date, not the UTC calendar date
+        as_of = datetime.now(ZoneInfo(compliance.business_timezone(conn, workspace))).date()
     rows = compliance.posted_invoices(conn, workspace)
     out = []
     for r in rows:
@@ -163,7 +165,7 @@ def flags(conn, workspace, as_of: date | None = None) -> list[dict]:
             r["irn"],
             r["doc_date"],
             as_of,
-            r["grand_total"],
+            r["grand_total"] * r["fx_rate"],  # consignment value in INR vs the INR threshold
             r["ewb_threshold"],
             r["ewb_no"],
             tuple(r["hsn"]),

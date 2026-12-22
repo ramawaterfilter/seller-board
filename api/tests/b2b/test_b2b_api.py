@@ -1171,6 +1171,25 @@ def test_export_invoice_fx_realisation(env):
         "10000.0000",
     )
     assert d["realisation_due_date"] == "2027-04-10" and inv["doc_no"].startswith("EXP/26-27/")
+    # CALC-102 (audit 2026-12-22): the e-way-bill threshold is compared in INR (10,000 USD x
+    # 83.5 = 835,000 > 50,000), not against the document-currency figure
+    ewb = call(env, "maker", "GET", "/tax/compliance-flags", 200).json()["items"]
+    assert "ewb_missing" in next(f for f in ewb if f["invoice_id"] == inv["id"])["flags"]
+    # CALC-099 (audit 2026-12-22): a foreign-currency receipt never assumes a rate of 1
+    r = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/receipts",
+        json={
+            "customer_id": cust,
+            "receipt_date": "2026-09-01",
+            "mode": "bank_transfer",
+            "amount_received": "10000",
+            "currency": "USD",
+        },
+    )
+    assert r.status_code == 422 and code(r) == "FX_RATE_REQUIRED"
     paid = call(
         env,
         "maker",
@@ -1925,3 +1944,29 @@ def test_posted_b2b_lines_bound_a_product_merge(env):
             return set(await sold_stores(s, env["workspace"], UUID(env["variant"])))
 
     assert b2b_stores <= env["client"].portal.call(stores)
+
+
+@pytest.mark.req("REQ-110")
+def test_aging_defaults_to_the_business_date_of_the_b2b_store(env):
+    """CALC-098 (audit 2026-12-22): as_of is today in the B2B store's timezone, never UTC."""
+    from zoneinfo import ZoneInfo
+
+    with env["engine"].connect() as c:
+        c.execute(
+            text("UPDATE ws.store SET timezone = 'Pacific/Kiritimati' WHERE workspace_id = :ws AND channel = 'b2b'"),
+            {"ws": env["workspace"]},
+        )
+        c.commit()
+    try:
+        body = call(env, "maker", "GET", "/b2b/receivables", 200).json()
+        expected = datetime.now(ZoneInfo("Pacific/Kiritimati")).date().isoformat()
+        assert body["as_of"] == expected  # UTC+14: differs from the UTC date 14 h a day
+        flags = call(env, "maker", "GET", "/tax/compliance-flags", 200)
+        assert flags.status_code == 200
+    finally:
+        with env["engine"].connect() as c:
+            c.execute(
+                text("UPDATE ws.store SET timezone = 'Asia/Kolkata' WHERE workspace_id = :ws AND channel = 'b2b'"),
+                {"ws": env["workspace"]},
+            )
+            c.commit()
