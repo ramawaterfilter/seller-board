@@ -1953,7 +1953,9 @@ def test_aging_defaults_to_the_business_date_of_the_b2b_store(env):
 
     with env["engine"].connect() as c:
         c.execute(
-            text("UPDATE ws.store SET timezone = 'Pacific/Kiritimati' WHERE workspace_id = :ws AND channel = 'b2b'"),
+            text(
+                "UPDATE ws.store SET timezone = 'Pacific/Kiritimati' WHERE workspace_id = :ws AND channel = 'b2b'"
+            ),
             {"ws": env["workspace"]},
         )
         c.commit()
@@ -1966,7 +1968,88 @@ def test_aging_defaults_to_the_business_date_of_the_b2b_store(env):
     finally:
         with env["engine"].connect() as c:
             c.execute(
-                text("UPDATE ws.store SET timezone = 'Asia/Kolkata' WHERE workspace_id = :ws AND channel = 'b2b'"),
+                text(
+                    "UPDATE ws.store SET timezone = 'Asia/Kolkata' WHERE workspace_id = :ws AND channel = 'b2b'"
+                ),
                 {"ws": env["workspace"]},
             )
             c.commit()
+
+
+def _b2b_cogs(env) -> tuple[Decimal, Decimal]:
+    """(P&L B2B COGS as a positive cost, SCR-127 performance COGS) for October 2026."""
+    pnl = call(
+        env,
+        "maker",
+        "GET",
+        "/profit/pnl",
+        200,
+        params={
+            "period": "custom",
+            "from": "2026-10-01",
+            "to": "2026-10-31",
+            "currency": "INR",
+            "channel": "b2b",
+        },
+    ).json()
+    line = next(r for r in pnl["rows"] if r["line"] == "cogs")
+    perf = call(
+        env,
+        "maker",
+        "GET",
+        "/b2b/performance",
+        200,
+        params={"from": "2026-10-01", "to": "2026-10-31"},
+    ).json()
+    return -Decimal(line["total"]["amount"]), sum(
+        (Decimal(r["cogs"]) for r in perf["items"] if r["cogs"] is not None), Decimal(0)
+    )
+
+
+@pytest.mark.req("REQ-107")
+@pytest.mark.req("REQ-114")
+def test_sellable_return_reduces_pnl_cogs_like_performance(env):
+    """CALC-096 (audit 2026-12-22): a sellable credit-note return restores COGS in the profit
+    P&L by the same amount SCR-127 performance restores it; an unsellable one restores nothing."""
+    inv = _posted(env, str(env["customers"]["C-001"]), qty="6", doc_date=DAY)
+    line = detail(env, inv["id"])["lines"][0]
+    before = _b2b_cogs(env)
+
+    def credit(qty: str, restock: bool, doc_no: str):
+        cn = call(
+            env,
+            "maker",
+            "POST",
+            "/b2b/credit-notes",
+            201,
+            json={
+                "invoice_id": inv["id"],
+                "doc_date": DAY,
+                "reason": "sales_return",
+                "restock": restock,
+                "lines": [{"invoice_line_id": line["id"], "qty": qty}],
+            },
+        ).json()
+        a = call(
+            env,
+            "checker",
+            "POST",
+            f"/b2b/credit-notes/{cn['id']}/approve",
+            200,
+            json={"revision": 1},
+        ).json()
+        call(
+            env,
+            "checker",
+            "POST",
+            f"/b2b/credit-notes/{cn['id']}/post",
+            200,
+            json={"revision": a["revision"], "doc_no": doc_no},
+        )
+
+    credit("2", True, "CN-COGS-SELL")
+    after_sellable = _b2b_cogs(env)
+    restored_pnl, restored_perf = before[0] - after_sellable[0], before[1] - after_sellable[1]
+    assert restored_pnl == restored_perf > 0  # 2 units x unit cost, on both surfaces
+    credit("1", False, "CN-COGS-UNSELL")
+    assert _b2b_cogs(env) == after_sellable  # unsellable: COGS stays on both surfaces

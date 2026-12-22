@@ -161,6 +161,13 @@ def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, 
             c.refunded, c.refunded_tax = cv(-row["taxable"]), cv(-row["tax"])
             c.tax_exclusive_refunds = c.refunded_tax
             c.returned_units = int(-row["qty"])
+            if row["sellable"]:  # CALC-096: a sellable return un-bills its units, like SCR-127
+                c.sellable_returns = c.returned_units
+                if cost is None:
+                    c.cogs = None
+                    c.flags.add("COGS_MISSING")
+                else:
+                    c.cogs = cv(cost)  # qty is negative here: a COGS restoration (CALC-009)
         book.cells.append(
             Cell(
                 store,
