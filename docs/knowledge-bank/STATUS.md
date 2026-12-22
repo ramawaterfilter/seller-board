@@ -1,10 +1,14 @@
 # Project status — read first each session
 
-Last updated: 2026-12-16. Application development started; no work package has
+Last updated: 2026-12-22. Application development started; no work package has
 passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED.
 
 ## Completed locally
 
+- 2026-12-22: SCR-138 marketplace uploads (manual Amazon / Walmart CSV: orders, refunds, fees,
+  settlements) at `/channels/uploads`, API `/api/v1/marketplace-uploads`, migration 0038; CC-001
+  item 1 adopted by the Owner. Calculation audit of every implemented CALC recorded in
+  `docs/qa/calc_audit_2026-12-22.md` (2 P0, 11 P1, 22 P2 open; owning WPs named per row).
 - Inspected the handoff, stack, register, execution order and project rules.
 - Copied root and nested agent instructions; added a knowledge bank continuity rule.
 - Drafted WP-01 source inventory, owner/question register, R0 acceptance baseline

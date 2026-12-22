@@ -92,6 +92,11 @@ def _month(key: str) -> tuple[date, date]:
 
 
 # ---- accounts -----------------------------------------------------------------------------
+def ensure_upload_account(conn, params: dict) -> None:
+    """Idempotent settlement-fed upload account of a store (marketplace uploads, CALC-079)."""
+    repo.insert_settlement_account(conn, params)
+
+
 async def list_accounts(db, workspace) -> dict:
     async with db.transaction(workspace) as session:
         rows = await session.run_sync(lambda c: repo.accounts(c, workspace))

@@ -86,6 +86,7 @@ const OrderRules = lazyPage(() => import('./pages/costs/OrderRules'), 'OrderRule
 const PaymentFees = lazyPage(() => import('./pages/costs/PaymentFees'), 'PaymentFees');
 const ShippingProfiles = lazyPage(() => import('./pages/costs/ShippingProfiles'), 'ShippingProfiles');
 const Channels = lazyPage(() => import('./pages/channels/Channels'), 'Channels');
+const MarketplaceUploads = lazyPage(() => import('./pages/channels/MarketplaceUploads'), 'MarketplaceUploads');
 const Users = lazyPage(() => import('./pages/settings/Users'), 'Users');
 const AccountSettings = lazyPage(() => import('./pages/settings/AccountSettings'), 'AccountSettings');
 const MyAccess = lazyPage(() => import('./pages/settings/MyAccess'), 'MyAccess');
@@ -243,6 +244,10 @@ export function App() {
         if (screen === 'SCR-017') return <OrderItems key={workspace} {...profit} />;
         return <Overview key={workspace} {...profit} lockedChannel={screen === 'SCR-090' ? match?.params.channel : undefined} />;
       }
+      case 'SCR-138':
+        if (!has('costing.read', 'costing.write')) return <EmptyState title="Costing access not assigned" detail="Marketplace uploads need the costing.read permission. Ask your administrator for access." />;
+        return <MarketplaceUploads key={workspace} workspace={workspace} preview={preview} onSessionExpired={expireSession} csrf={common.csrf}
+          canWrite={!preview && !demo && has('costing.write')} isAdmin={!preview && !demo && has('users.manage')} />;
       case 'SCR-003':
         if (!canReadProfit) return <EmptyState title="Profit access not assigned" detail="Your workspace does not include profit.read permission. Ask your administrator for access." />;
         return <SummaryDashboard key={workspace} workspace={workspace} preview={preview} onSessionExpired={expireSession}

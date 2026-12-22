@@ -71,3 +71,18 @@ async def insert(session, params: dict):
         .mappings()
         .one()
     )
+
+
+def ensure_status_rule(conn, workspace, user, value: str) -> None:
+    """Sync (run_sync): idempotent workspace-wide status inclusion rule (CALC-090), e.g.
+    'undone' for marketplace-upload undos."""
+    conn.execute(
+        text("""
+            INSERT INTO cost.order_inclusion_rule
+              (workspace_id, created_by, store_id, rule_type, value, retain_costs, treat_as_rto)
+            VALUES (:ws, :user, NULL, 'status', :value, false, false)
+            ON CONFLICT (workspace_id,
+              coalesce(store_id, '00000000-0000-0000-0000-000000000000'::uuid), rule_type, value)
+              WHERE deleted_at IS NULL DO NOTHING"""),
+        {"ws": workspace, "user": user, "value": value},
+    )

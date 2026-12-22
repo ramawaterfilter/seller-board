@@ -6,7 +6,7 @@ the raw -> ledger normaliser, and courier / 3PL charge files (CON-32). It never 
 provider: connectors request read scopes only, and any granted write scope is rejected.
 
 Work packages: WP-12 (Shopify sync, webhooks, worker), WP-35 (courier actuals, normaliser),
-WP-34 (raw vs ledger reconciliation).
+WP-34 (raw vs ledger reconciliation), WP-23 (manual Amazon / Walmart uploads, SCR-138).
 
 ## Owned schema and tables
 Schema `ing`. Every business table carries `workspace_id`.
@@ -18,6 +18,8 @@ Schema `ing`. Every business table carries `workspace_id`.
 | `ing.sync_job` | the sync queue (manual and scheduled) | `repo/sync_jobs.py` | state machine; never deleted |
 | `ing.webhook_receipt`, `ing.gdpr_request` | webhook dedupe; GDPR topics due in 30 days | `repo/webhooks.py` | append-only; `handled_at` set once |
 | `ing.courier_file`, `ing.courier_invoice`, `ing.courier_charge` | courier files, footing, matched charges | `repo/courier.py` | file sha256 idempotent; charges revisioned |
+| `ing.upload_batch`, `ing.upload_record` | one committed marketplace CSV per store and its normalised rows (SCR-138) | `repo/uploads.py` | batch `committed` -> `undone`; rows never deleted |
+| `ing.settlement`, `ing.fee_coverage` | uploaded deposits (never sales or profit); fee-completeness attestations per orders batch | `repo/uploads.py` | append-only |
 
 Other contexts' rows go through their services: `cost.product`, `cost.product_variant`,
 `cost.sku_map` (`app.costing.service.products`), `inv.stock_snapshot`
@@ -26,15 +28,15 @@ Other contexts' rows go through their services: `cost.product`, `cost.product_va
 
 Migrations: `0003_shopify_connections.py`, `0013_courier_actuals.py`, `0020_shopify_normalize.py`,
 `0024_sync_worker.py` (SECURITY DEFINER queue functions `ing.due_sync_connectors`,
-`ing.fail_stale_sync_jobs`, `ing.claim_sync_job`).
+`ing.fail_stale_sync_jobs`, `ing.claim_sync_job`), `0038_marketplace_uploads.py`.
 
 ## Layout
 | Layer | Modules | Notes |
 |---|---|---|
-| `domain/` | `shopify_map.py` | Shopify order -> ledger facts, pure Decimal |
-| `repo/` | `connectors.py`, `raw_payloads.py`, `sync_jobs.py`, `webhooks.py`, `courier.py`, `normalize.py` | all SQL for this context (`normalize.py` is sync, for `run_sync`) |
-| `service/` | `connections.py`, `shopify.py`, `shopify_normalize.py`, `webhooks.py`, `courier.py`, `credentials.py`, `registry.py` | use cases, audit, sync, raw-write allow-list |
-| `api/` | `shopify.py`, `webhooks.py`, `courier.py`, `schemas.py` | thin routers |
+| `domain/` | `shopify_map.py`, `uploads.py` | Shopify order -> ledger facts; upload CSV parsing, validation and facts; pure Decimal |
+| `repo/` | `connectors.py`, `raw_payloads.py`, `sync_jobs.py`, `webhooks.py`, `courier.py`, `normalize.py`, `uploads.py` | all SQL for this context (`normalize.py` and `uploads.py` are sync, for `run_sync`) |
+| `service/` | `connections.py`, `shopify.py`, `shopify_normalize.py`, `webhooks.py`, `courier.py`, `credentials.py`, `registry.py`, `uploads.py` | use cases, audit, sync, raw-write allow-list |
+| `api/` | `shopify.py`, `webhooks.py`, `courier.py`, `uploads.py`, `schemas.py` | thin routers |
 | `connectors/` | `shopify/` (client, queries), `courier/` (parse) | provider adapters, no SQL |
 | `worker.py` | sync worker entry (`scripts/run_sync_worker.py`) | claims and schedules jobs |
 
@@ -62,8 +64,15 @@ All under `/api/v1`. Shopify routes need `connectors.manage` for the connection'
 | POST | `/courier/imports` | `courier.upload` | `VALIDATION_ERROR`, `FILE_ALREADY_IMPORTED` |
 | GET, PATCH | `/courier/charges[/{charge_id}]` | `courier.charges`, `courier.review` | `REVISION_CONFLICT`, `VALIDATION_ERROR` |
 | GET | `/courier/status` | (router) | |
+| GET | `/marketplace-uploads/templates/{report_type}?example=` | `uploads.template` | |
+| GET | `/marketplace-uploads`, `/marketplace-uploads/reconciliation` | `uploads.overview`, `uploads.reconciliation` | |
+| POST | `/marketplace-uploads` (`validate_only` \| `commit`) | `uploads.import_file` | `IMPORT_TOO_LARGE`, `IMPORT_FORMAT`, `IMPORT_COLUMNS`, `IMPORT_HAS_ERRORS` (row codes incl. `IMPORT_CONFLICT`, `IMPORT_CURRENCY`), `IMPORT_NOTHING_NEW`, `PERIOD_CLOSED`, `STORE_ENTITY_MISSING` |
+| POST | `/marketplace-uploads/batches/{id}/undo` (users.manage) | `uploads.undo_batch` | `IMPORT_DEPENDENTS`, `INVALID_STATE_TRANSITION` |
+| POST | `/marketplace-uploads/batches/{id}/fee-coverage` | `uploads.confirm_fee_coverage` | `VALIDATION_ERROR`, `INVALID_STATE_TRANSITION` |
 
 Courier routes answer 404 while `RCI_COURIER_ACTUALS` is off (F-D16 CONDITIONAL).
+Marketplace-upload reads need `costing.read`, upload / commit / fee coverage `costing.write`,
+undo additionally `users.manage`; see `docs/runbooks/marketplace-uploads.md`.
 
 ## Invariants
 - Read-only: Shopify scopes are checked at probe; a write scope fails the connection.
@@ -77,6 +86,11 @@ Courier routes answer 404 while `RCI_COURIER_ACTUALS` is off (F-D16 CONDITIONAL)
   `SYNC_INTERRUPTED` on timeout or cancel.
 - Webhooks: HMAC verified before any write; only topic and ids are stored.
 - Courier charges never drop: unmatched rows stay on the store as unallocated cost.
+- Marketplace uploads: `validate_only` writes nothing (not even audit); a commit re-validates,
+  any row error blocks the whole file, identical records are skipped, a changed record under an
+  existing source id is `IMPORT_CONFLICT`. Facts go through the raw-first writer under the
+  store's hidden upload connector; undo posts compensating facts (never deletes) and flips the
+  batch to `undone`. Settlement deposits never enter sales or profit.
 
 ## Register IDs implemented
 | ID | Kind | Where | Test |

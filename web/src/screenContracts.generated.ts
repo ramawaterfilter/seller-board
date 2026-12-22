@@ -82,4 +82,5 @@ export const SCREEN_CONTRACTS: Record<ScreenId, ScreenContract> = {
   'SCR-135': { features: ['F-D13'], conditional: [], reqs: ['REQ-089'], calcs: ['CALC-022'], wps: ['WP-35'], releases: ['R1'] },
   'SCR-136': { features: ['F-D15', 'F-D16'], conditional: ['F-D16'], reqs: ['REQ-091', 'REQ-092', 'REQ-183'], calcs: ['CALC-090', 'CALC-104', 'CALC-105'], wps: ['WP-35'], releases: ['R1'] },
   'SCR-137': { features: ['F-G09'], conditional: [], reqs: ['REQ-102'], calcs: ['CALC-037', 'CALC-038', 'CALC-039', 'CALC-062', 'CALC-063', 'CALC-064', 'CALC-065', 'CALC-089'], wps: ['WP-15'], releases: ['R3'] },
+  'SCR-138': { features: ['F-J06'], conditional: [], reqs: ['REQ-186'], calcs: ['CALC-067', 'CALC-114'], wps: ['WP-23'], releases: ['R2'] },
 };
