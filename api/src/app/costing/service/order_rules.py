@@ -20,6 +20,11 @@ def check_inclusion(r: dict) -> None:
 
 
 # ---- order inclusion rules -------------------------------------------------------------------
+def ensure_status_rule(conn, workspace, user, value: str) -> None:
+    """Sync: a workspace-wide status rule exists (no-op when present)."""
+    order_rules.ensure_status_rule(conn, workspace, user, value)
+
+
 async def list_inclusion_rules(db, workspace):
     """-> (rule rows, observed statuses / channels / tags of the last 365 days)."""
     async with db.transaction(workspace) as session:

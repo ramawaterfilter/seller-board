@@ -1377,6 +1377,15 @@
    "domain": "G",
    "roles": "ops",
    "scope": "IN"
+  },
+  {
+   "id": "SCR-138",
+   "name": "Marketplace uploads: manual Amazon / Walmart CSV (orders, refunds, fees, settlements) with validate, duplicate check, undo and settlement reconciliation",
+   "route": "/channels/uploads",
+   "evidence": "PROP",
+   "domain": "J",
+   "roles": "finance",
+   "scope": "IN"
   }
  ],
  "calculations": [
@@ -4909,11 +4918,11 @@
    "sources": "S09,S11,S18,PROP",
    "release": "R2",
    "disposition": "IN",
-   "screens": "SCR-090,SCR-032",
+   "screens": "SCR-090,SCR-032,SCR-138",
    "calcs": "CALC-114,CALC-067",
    "connectors": "CON-16,CON-17,CON-18",
    "wp": "WP-23",
-   "note": "Mapping is a PROPOSED transparent rule; parity checked line by line in the parallel run where Sellerboard data exists"
+   "note": "Mapping is a PROPOSED transparent rule; parity checked line by line in the parallel run where Sellerboard data exists; SCR-138 manual upload path added by CC-001 (Owner decision 2026-12-22) as the interim source while CON-01 / Walmart API access is unavailable"
   },
   {
    "id": "F-J07",

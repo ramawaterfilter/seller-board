@@ -13,6 +13,7 @@ from app.customers.api.routes import router as customers_router
 from app.errors import ErrorEnvelope, install_error_handlers
 from app.ingestion.api.courier import router as courier_router
 from app.ingestion.api.shopify import router as shopify_router
+from app.ingestion.api.uploads import router as uploads_router
 from app.ingestion.api.webhooks import router as webhook_router
 from app.inventory.api.routes import router as inventory_router
 from app.moneyback.api.routes import router as moneyback_router
@@ -101,6 +102,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ad_spend_router, prefix="/api/v1")
     app.include_router(refunds_router, prefix="/api/v1")
     app.include_router(courier_router, prefix="/api/v1")
+    app.include_router(uploads_router, prefix="/api/v1")
     app.include_router(customers_router, prefix="/api/v1")
     app.include_router(inventory_router, prefix="/api/v1")
     app.include_router(moneyback_router, prefix="/api/v1")

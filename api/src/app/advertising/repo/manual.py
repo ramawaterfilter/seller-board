@@ -62,6 +62,19 @@ def insert_account(conn, params: dict) -> dict | None:
     )
 
 
+def insert_settlement_account(conn, params: dict) -> None:
+    """A store's settlement-fed upload account (WP-23 marketplace uploads): spend_source
+    settlement, not manual, so it is hidden from the manual ad-spend screen."""
+    conn.execute(
+        text("""
+            INSERT INTO ads.ad_account(workspace_id,connector_id,platform,spend_source,
+              external_account_id,legal_entity_id,currency,timezone,manual,store_id)
+            VALUES (:ws,:connector,:platform,'settlement',:ext,:entity,:currency,:tz,false,:store)
+            ON CONFLICT DO NOTHING"""),
+        params,
+    )
+
+
 def set_status(conn, workspace, account_id, status: str) -> None:
     conn.execute(
         text("""UPDATE ads.ad_account SET status = :status, revision = revision + 1

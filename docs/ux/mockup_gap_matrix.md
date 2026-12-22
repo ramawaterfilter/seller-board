@@ -88,7 +88,7 @@ Need change control (CC-001, [../governance/CC-001_mockup_extra_screens.md](../g
 
 | Screen | Description | Route | Mockup | Owning WP | Milestone | Status | Features |
 |---|---|---|---|---|---|---|---|
-| MOCK-138 | Amazon / Walmart manual uploads (validate, duplicate check, settlement reconciliation) | — | [yes](mockup/MOCK-138.md) | none | M10 after CC-001 | Blocked: not in register | — |
+| SCR-138 | Amazon / Walmart manual uploads (validate, duplicate check, undo, settlement reconciliation) | `/channels/uploads` | [yes](mockup/MOCK-138.md) | WP-23 R2 | CC-001 item 1 adopted 2026-12-22 | In progress | F-J06 |
 | MOCK-139 | Shared storage & migration (mockup storage artefact) | — | [yes](mockup/MOCK-139.md) | WP-03 | M7 as backup/export | Replaced by our Postgres storage | — |
 | REVIEW-* | Module catalogue, scenario lab, calculation workbench, module feedback | — | [yes](mockup/REVIEW-CATALOGUE.md) | none | M10 after CC-001 | Blocked: not in register | — |
 

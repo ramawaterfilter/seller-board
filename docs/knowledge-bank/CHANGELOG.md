@@ -1788,3 +1788,32 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   Deactivate stays the account-wide switch. Users page gets a "Remove from workspace" button and
   the notice now explains the two actions. No migration: membership is derived from grants.
 
+## 2026-12-22 — SCR-138 marketplace uploads (WP-23, F-J06, REQ-186; CC-001 item 1)
+- Owner decision (chat, 2026-12-22): build the mockup's "Amazon / Walmart uploads" screen. Register:
+  `SCR-138` added (`/channels/uploads`, domain J, finance) and linked to F-J06; CC-001 item 1 decided.
+- API `/api/v1/marketplace-uploads` (templates, validate_only -> commit, batches, undo, fee coverage,
+  settlement reconciliation). Facts flow through the raw-first ledger writer against an existing
+  Amazon or Walmart `ws.store` (hidden per-store manual connector), so uploaded orders, refunds and
+  fees appear in P&L and the channel view without any reporting change. Migration
+  `0038_marketplace_uploads` (ing.upload_batch, ing.upload_record, ing.settlement, ing.fee_coverage;
+  additive, RLS). Row limits 3 MB / 5,000; currency must equal the store currency; closed months
+  refused; identical rows skipped, changed rows under an existing id -> IMPORT_CONFLICT; undo =
+  compensating facts (orders restated as undone, fee reversals, negated refunds) + audit; fee uploads
+  and undos supersede fee-coverage attestations. The `ads` column and Advertising fees become ad spend
+  (`spend_source=settlement`, one hidden ad account per store) because the fee taxonomy has no
+  Advertising line; `cogs` is validated but not written (COGS stays in Products & COGS). Known limits:
+  shared writer stores `fulfillment_channel='SHOPIFY'`; fee line `shipping` lands in Other fees.
+- Web page `/channels/uploads` (Channels group): upload form, review before import, import history
+  with fee-coverage and admin-only undo dialogs, settlement reconciliation. Tests REQ-186 on both
+  sides; runbook `docs/runbooks/marketplace-uploads.md`.
+- Built by two builder agents, reviewed by a third (full pytest 703 passed, web 301 passed); the
+  reviewer's three P1s (cross-context writes in the ingestion repo, hard-coded INR copy, hard-coded
+  timezone) fixed before commit.
+
+## 2026-12-22 — calculation audit (all implemented CALCs)
+- Four auditor agents + one adversarial verifier compared every implemented calculation with the
+  register, golden vectors, `reference_calcs.py` and the mockup's behaviour. 35 findings, all
+  confirmed: 2 P0 (CALC-013 / CALC-091: an expense whose currency has no FX rate is silently dropped
+  from net profit instead of null + FX_MISSING), 11 P1, 22 P2. Report: `docs/qa/calc_audit_2026-12-22.md`.
+  Fixes are tracked there and in STATUS; none applied in this commit.
+

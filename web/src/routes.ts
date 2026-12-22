@@ -10,7 +10,7 @@ export interface RouteEntry {
   name: string;
 }
 
-export type ScreenId = 'SCR-001' | 'SCR-002' | 'SCR-003' | 'SCR-010' | 'SCR-011' | 'SCR-012' | 'SCR-013' | 'SCR-014' | 'SCR-015' | 'SCR-016' | 'SCR-017' | 'SCR-020' | 'SCR-021' | 'SCR-022' | 'SCR-023' | 'SCR-024' | 'SCR-025' | 'SCR-030' | 'SCR-031' | 'SCR-032' | 'SCR-033' | 'SCR-034' | 'SCR-042' | 'SCR-047' | 'SCR-050' | 'SCR-051' | 'SCR-052' | 'SCR-060' | 'SCR-061' | 'SCR-062' | 'SCR-063' | 'SCR-064' | 'SCR-065' | 'SCR-070' | 'SCR-071' | 'SCR-072' | 'SCR-073' | 'SCR-076' | 'SCR-077' | 'SCR-080' | 'SCR-081' | 'SCR-090' | 'SCR-091' | 'SCR-100' | 'SCR-101' | 'SCR-110' | 'SCR-111' | 'SCR-112' | 'SCR-113' | 'SCR-114' | 'SCR-115' | 'SCR-116' | 'SCR-117' | 'SCR-118' | 'SCR-120' | 'SCR-121' | 'SCR-122' | 'SCR-123' | 'SCR-124' | 'SCR-125' | 'SCR-126' | 'SCR-127' | 'SCR-128' | 'SCR-129' | 'SCR-130' | 'SCR-131' | 'SCR-132' | 'SCR-135' | 'SCR-136' | 'SCR-137';
+export type ScreenId = 'SCR-001' | 'SCR-002' | 'SCR-003' | 'SCR-010' | 'SCR-011' | 'SCR-012' | 'SCR-013' | 'SCR-014' | 'SCR-015' | 'SCR-016' | 'SCR-017' | 'SCR-020' | 'SCR-021' | 'SCR-022' | 'SCR-023' | 'SCR-024' | 'SCR-025' | 'SCR-030' | 'SCR-031' | 'SCR-032' | 'SCR-033' | 'SCR-034' | 'SCR-042' | 'SCR-047' | 'SCR-050' | 'SCR-051' | 'SCR-052' | 'SCR-060' | 'SCR-061' | 'SCR-062' | 'SCR-063' | 'SCR-064' | 'SCR-065' | 'SCR-070' | 'SCR-071' | 'SCR-072' | 'SCR-073' | 'SCR-076' | 'SCR-077' | 'SCR-080' | 'SCR-081' | 'SCR-090' | 'SCR-091' | 'SCR-100' | 'SCR-101' | 'SCR-110' | 'SCR-111' | 'SCR-112' | 'SCR-113' | 'SCR-114' | 'SCR-115' | 'SCR-116' | 'SCR-117' | 'SCR-118' | 'SCR-120' | 'SCR-121' | 'SCR-122' | 'SCR-123' | 'SCR-124' | 'SCR-125' | 'SCR-126' | 'SCR-127' | 'SCR-128' | 'SCR-129' | 'SCR-130' | 'SCR-131' | 'SCR-132' | 'SCR-135' | 'SCR-136' | 'SCR-137' | 'SCR-138';
 
 export const ROUTES: Record<ScreenId, RouteEntry> = {
   'SCR-001': { path: '/auth/login', roles: ['all'], domain: 'A', name: 'Login & MFA' },
@@ -56,6 +56,7 @@ export const ROUTES: Record<ScreenId, RouteEntry> = {
   'SCR-081': { path: '/pricing/history', roles: ['finance'], domain: 'I', name: 'Repricer — price history & Buy Box observations' },
   'SCR-090': { path: '/channels/{channel}', roles: ['all'], domain: 'J', name: 'Walmart / eBay / TikTok Shop channel views (same dashboard layout, channel filter)' },
   'SCR-091': { path: '/channels/mcf', roles: ['finance'], domain: 'J', name: 'Multichannel fulfillment dedup review' },
+  'SCR-138': { path: '/channels/uploads', roles: ['finance'], domain: 'J', name: 'Marketplace uploads: manual Amazon / Walmart CSV (orders, refunds, fees, settlements) with validate, duplicate check, undo and settlement reconciliation' },
   'SCR-100': { path: '/settings/connectors', roles: ['admin'], domain: 'K', name: 'Connectors & credentials' },
   'SCR-101': { path: '/settings/account', roles: ['admin', 'finance'], domain: 'K', name: 'Account settings: tax (GST/TCS/VAT), calculation logic, retention, other' },
   'SCR-110': { path: '/reports', roles: ['all'], domain: 'L', name: 'Reports catalogue & export' },

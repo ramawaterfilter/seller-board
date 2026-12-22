@@ -1,6 +1,6 @@
 import {
   Blend, Boxes, ClipboardList, Clock, FileDown, FileText, LayoutDashboard, LayoutGrid, Package, PlugZap, Receipt,
-  Settings, Store, Table2, Target, TriangleAlert, Truck, UserCog, UserRound, Users, Wallet,
+  Settings, Store, Table2, Target, TriangleAlert, Truck, Upload, UserCog, UserRound, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { ROUTES, type ScreenId } from '../routes';
@@ -33,6 +33,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
   ] },
   { label: 'Channels', items: [
     { screen: 'SCR-090', label: 'Marketplace channels', icon: Store },
+    { screen: 'SCR-138', label: 'Marketplace uploads', icon: Upload },
   ] },
   { label: 'Reports & settings', items: [
     { screen: 'SCR-110', label: 'Reports & exports', icon: FileDown },

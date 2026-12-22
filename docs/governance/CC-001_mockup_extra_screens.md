@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Status | **DRAFT — BLOCKER, awaiting Change Control Board decision (SOW §27)** |
+| Status | **Item 1 decided 2026-12-22 (Owner, chat request: build SCR-138). Items 2 and 3 still pending.** |
 | Raised | 2026-12-14, replica plan M0 ([../knowledge-bank/REPLICA_PLAN.md](../knowledge-bank/REPLICA_PLAN.md)) |
 | Work package | WP-30 (delivery leadership, change control) |
 | Evidence | Mockup capture [../ux/mockup/](../ux/mockup/README.md), gap matrix [../ux/mockup_gap_matrix.md](../ux/mockup_gap_matrix.md) |
@@ -39,6 +39,6 @@ decides.
 
 | Item | Decision | Decided by | Date | Register change |
 |---|---|---|---|---|
-| 1 | pending | | | |
+| 1 | Adopt as SCR-138 `/channels/uploads` under WP-23 / F-J06 (interim manual source until CON-01 / Walmart API). Tests marked REQ-186. | Owner (chat, "check SCR-138 and implement changes accordingly") | 2026-12-22 | `screens` += SCR-138; F-J06 `screens` += SCR-138 (register v0.3, no hours change yet) |
 | 2 | pending | | | |
 | 3 | pending | | | |

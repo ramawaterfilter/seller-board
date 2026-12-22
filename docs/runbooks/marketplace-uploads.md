@@ -1,0 +1,62 @@
+# Marketplace uploads (SCR-138, WP-23, F-J06, REQ-186)
+
+Manual Amazon / Walmart files for stores that have no connector. Route `/channels/uploads`;
+API `/api/v1/marketplace-uploads` (contract in `api/src/app/ingestion/README.md`). No data is
+sent to Amazon or Walmart. The store must have a legal entity and channel `amazon` or `walmart`.
+
+## Preparing the four files
+Download the blank or example template per report type (`GET …/templates/{report_type}`);
+map the native marketplace report into it first - native downloads are not accepted. UTF-8 CSV
+or TSV, header row exactly as the template (no extra, missing or duplicate columns), at most
+3 MB and 5,000 data rows, no cell starting with `=`, `+` or `@`. Amounts: digits with up to
+4 decimals, no symbols or thousands separators; `currency` must be the store currency
+(`IMPORT_CURRENCY` otherwise; no FX is inferred). Dates `YYYY-MM-DD` in the store timezone.
+
+| Report | Key | Rules |
+|---|---|---|
+| orders | `order_id` + `line_id` | one row per order line; `gross_ex_tax`, `discount_ex_tax`, `tax` exclude / add tax separately; all lines of an order share one date; `quantity` 1..1,000,000; `cogs`, `shipping`, `ads`, `overhead` are line totals, blank = unknown (0 only when confirmed); `fees_complete` yes/no; order `settlement_amount` >= 0 |
+| refunds | `refund_id` | import the orders first; positive `refund_ex_tax` / `tax_reversal`, at least one non-zero; `returned_quantity` = resalable units back (0 = no return, then `cogs_reversal` must be 0 or blank); cumulative refunds never exceed the line's net sale or sold quantity; refund `settlement_amount` <= 0 |
+| fees | `fee_id` | import the orders first; `fee_amount` positive = charge, negative = reversal, never 0; optional `category` Marketplace (default) or Advertising; net Advertising per day never below zero |
+| settlements | `settlement_id` | one row per deposit; `deposit` signed |
+
+`settlement_id` and `settlement_amount` are filled together or left blank together; they only
+feed deposit reconciliation (section 4), never profit.
+
+## Validate, then commit
+`mode=validate_only` returns the preview (first 100 rows), row errors, warnings and
+`can_commit`; it writes nothing. `mode=commit` re-runs the same validation and writes only
+when there is no error: identical records already imported are skipped as duplicates, a changed
+record under an existing source id is refused (`IMPORT_CONFLICT`: undo the original batch, and
+its dependents, before correcting), a file with nothing new is refused (`IMPORT_NOTHING_NEW`).
+Closed months of the store are refused (`PERIOD_CLOSED`). Every commit is audited
+(`marketplace_upload.committed`).
+
+## What is written
+- Orders become ledger orders of the store (one order per `order_id`, one line per row) on the
+  store's tax basis; compat Sales = gross - discounts + tax. `shipping` and `overhead` become fee
+  events (codes `shipping_charge`, `overhead`); `ads` is ad spend of the store's hidden upload ad
+  account (one `spend_source`, CALC-079). `cogs` is kept with the record only - COGS comes from
+  Products & COGS batches; unmapped SKUs are reported as a warning.
+- Refunds become refund events on the order line (`returned_quantity` > 0 = SELLABLE).
+- Marketplace fees become fee events whose code is the slug of the description; unknown codes
+  stay Unclassified and in totals until classified on the fee taxonomy screen (GV-011).
+  Advertising fees are ad spend of the upload account.
+- Settlements are stored in `ing.settlement` only.
+Uploaded facts appear in `/profit/*` and the channel views like any other facts.
+
+## Undo
+Administrators only (`users.manage`). Refund and fee batches that reference an orders batch
+must be undone first (`IMPORT_DEPENDENTS`). The ledger is append-only: undo posts compensating
+facts (orders restated to status `undone` with zeroed lines and excluded by a workspace
+inclusion rule `status = undone`; fee reversals; negated refunds; ad spend re-stated) and marks
+the batch `undone`; records and audit rows stay. A batch can be undone once; the same file can
+be uploaded again afterwards.
+
+## Fee coverage
+After all fee files of an account are in, confirm fee coverage on the orders batch (note of
+8-1000 characters plus acknowledgement). Any later fee upload or fee undo for the same store
+shows the attestation as `superseded`; confirm again.
+
+## Not done by uploads
+No stock movements, customer identities, GST computation, IRN / e-invoice, e-way bill or
+filing; no FX; no writes to any marketplace. Legal-entity mapping follows the store.

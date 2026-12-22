@@ -22,9 +22,9 @@ describe('route atlas (WP-02)', () => {
   const inScope = screens.filter(screen => screen.scope === 'IN');
   const omitted = screens.filter(screen => screen.scope !== 'IN');
 
-  it('register holds 80 screens: 70 in scope, 10 omitted', () => {
-    expect(screens).toHaveLength(80);
-    expect(inScope).toHaveLength(70);
+  it('register holds 81 screens: 71 in scope, 10 omitted', () => {
+    expect(screens).toHaveLength(81);
+    expect(inScope).toHaveLength(71);
     expect(omitted).toHaveLength(10);
   });
 
