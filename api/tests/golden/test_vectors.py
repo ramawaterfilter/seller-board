@@ -35,6 +35,7 @@ RATIO_KEYS = {
     "roi",
     "rate",
     "repurchase_rate",
+    "repeat_rate",
     "tacos",
     "poas",
     "pct",
@@ -439,6 +440,12 @@ def _recv():
     return receivables
 
 
+def _ltv():
+    from app.customers.domain import ltv
+
+    return ltv
+
+
 def _receivable(i):
     r = _recv()
     tds = r.tds_incremental(
@@ -795,7 +802,9 @@ ADAPTERS = {
     "GV-111": _receivable,
     "GV-112": _export,
     "GV-116": lambda i: {
-        "commission": D(i["commission_rate"]) * D(i["collected"]),
+        "commission": _recv().commission(
+            D(i["commission_rate"]), "collected", D(0), D(i["collected"])
+        ),
         "realisation": _recv().realisation(D(i["net_price"]), D(i["list_price"])),
         "ecl": _recv().ecl([(D(a), D(p)) for a, p in i["buckets"]]),
     },
@@ -830,6 +839,9 @@ ADAPTERS = {
         "matches": [_rules().match_master([i["master"]], x) for x in i["incoming"]]
     },
     "GV-034": _bridge,
+    "GV-123": lambda i: {
+        "repeat_rate": _ltv().brand_repeat_rate([(b, br) for b, br in i["orders"]])
+    },
     "GV-098": _cashflow,
     "GV-149": lambda i: {"by_region": calcs.by_region((k, D(v)) for k, v in i["rows"])},
     "GV-025": _late_correction,

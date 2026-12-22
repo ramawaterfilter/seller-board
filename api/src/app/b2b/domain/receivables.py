@@ -158,6 +158,13 @@ def contribution(
     }
 
 
+def commission(rate: Decimal, basis: str, net_sales: Decimal, collected: Decimal) -> Decimal:
+    """CALC-103 (GV-116): rate × invoiced net sales or × collected amount, by the rule's basis."""
+    if basis not in ("invoiced", "collected"):
+        raise ValueError(f"unknown commission basis {basis}")
+    return rate * (net_sales if basis == "invoiced" else collected)
+
+
 def realisation(net_price: Decimal, list_price: Decimal) -> Decimal | None:
     return None if list_price == 0 else net_price / list_price
 

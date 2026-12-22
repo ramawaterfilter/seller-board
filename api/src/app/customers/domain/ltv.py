@@ -49,6 +49,17 @@ def buyer_count(buyers: Iterable[tuple[str, str]]) -> int:
     return len(set(buyers))
 
 
+def brand_repeat_rate(orders: Iterable[tuple[str, str]]) -> Decimal | None:
+    """CALC-083 (GV-123): buyers with 2+ orders of the same brand / distinct buyers. A buyer
+    whose second order is another brand is not a repeat buyer; None without buyers."""
+    counts: dict = defaultdict(int)
+    for buyer, brand in orders:
+        counts[(buyer, brand)] += 1
+    buyers = {buyer for buyer, _ in counts}
+    repeaters = {buyer for (buyer, _), n in counts.items() if n >= 2}
+    return ratio(Decimal(len(repeaters)), len(buyers))
+
+
 def is_mature(cohort_end: date, as_of: date, window_days: int) -> bool:
     """GV-035: a cohort can report an N-day value only when N days have passed since its
     last acquisition day."""

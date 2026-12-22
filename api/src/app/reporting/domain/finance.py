@@ -6,9 +6,10 @@ from decimal import Decimal
 ZERO = Decimal("0")
 
 
-def settlement_bridge(events_sum: Decimal, payout: Decimal, tolerance: Decimal = Decimal("0.01")):
-    """CALC-027 (GV-034): Σ events in a settlement vs the payout; any gap above the
-    tolerance is UNRECONCILED and shown, never absorbed."""
+def settlement_bridge(events_sum: Decimal, payout: Decimal, tolerance: Decimal = ZERO):
+    """CALC-027 (GV-034): Σ events in a settlement vs the payout; any gap above the tolerance
+    (default none: amounts are stored at 4 dp, a cent is real) is UNRECONCILED and shown, never
+    absorbed. Not wired to a settlement read yet (WP-25; see STATUS.md)."""
     variance = events_sum - payout
     return variance, ("RECONCILED" if abs(variance) <= tolerance else "UNRECONCILED")
 

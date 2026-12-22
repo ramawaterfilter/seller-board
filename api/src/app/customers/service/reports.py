@@ -234,13 +234,20 @@ async def repeat_report(db, workspace, user_id, f, window: str):
             rank[o.order_id] = rank.get(o.buyer, 0) + 1
             rank[o.buyer] = rank[o.order_id]
         groups: dict = defaultdict(
-            lambda: {"orders": defaultdict(int), "sales": Decimal(0), "repeat": Decimal(0)}
+            lambda: {
+                "orders": defaultdict(int),
+                "pairs": [],
+                "sales": Decimal(0),
+                "repeat": Decimal(0),
+            }
         )
         for o in h.orders:
             if not o.buyer or not start <= o.day <= end:
                 continue
-            g = groups[h.meta[o.order_id]["brand"]]
+            brand = h.meta[o.order_id]["brand"]
+            g = groups[brand]
             g["orders"][o.buyer] += 1
+            g["pairs"].append((o.buyer, brand))
             g["sales"] = None if g["sales"] is None or o.sales is None else g["sales"] + o.sales
             if rank[o.order_id] >= 2:
                 g["repeat"] = (
@@ -255,7 +262,7 @@ async def repeat_report(db, workspace, user_id, f, window: str):
                     "brand": brand,
                     "buyers": buyers,
                     "repeat_buyers": len(repeaters),
-                    "repeat_rate": ratio(ltv.ratio(Decimal(len(repeaters)), buyers)),
+                    "repeat_rate": ratio(ltv.brand_repeat_rate(g["pairs"])),  # CALC-083
                     "orders_per_repeat_buyer": ratio(
                         ltv.ratio(Decimal(sum(repeaters)), len(repeaters))
                     ),

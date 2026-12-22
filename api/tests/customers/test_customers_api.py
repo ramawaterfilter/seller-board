@@ -310,3 +310,14 @@ def test_replenishment_cycle_due_list_and_settings(env):
         params={"revision": patched.json()["revision"]},
     )
     assert gone.status_code == 204
+
+
+@pytest.mark.req("REQ-054")
+def test_brand_repeat_rate_is_brand_scoped():
+    """CALC-083 (GV-123, audit 2026-12-22): a buyer's second order of another brand is not a
+    repeat; the service's repeat report uses the same function."""
+    from app.customers.domain import ltv
+
+    orders = [("b1", "RAMA"), ("b1", "RAMA"), ("b2", "RAMA"), ("b3", "PHOENIX"), ("b3", "RAMA")]
+    assert ltv.brand_repeat_rate(orders) == Decimal(1) / Decimal(3)
+    assert ltv.brand_repeat_rate([]) is None
