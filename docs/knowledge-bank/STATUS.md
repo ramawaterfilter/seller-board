@@ -447,9 +447,7 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   CC-nnn via WP-30 drops the term from CALC-079 / GV-103). CALC-027 settlement bridge is NOT
   WIRED: `reporting.domain.finance.settlement_bridge` has no settlement read or
   `/finance/settlements` route yet (WP-25, F-L04; the SETTLEMENT_VARIANCE alert, RB-03, depends
-  on it). P2 rows stay open under their WPs. Migration `0038_b2b_return_condition` (down
-  revision 0037) will collide with `0038_marketplace_uploads` on branch
-  `wp-23/marketplace-uploads`: whichever merges second re-points its `down_revision` (one head).
+  on it). P2 rows stay open under their WPs. Migration `0039_b2b_return_condition` follows `0038_marketplace_uploads` (one head).
 
 - BLOCKERS for CON-32 courier actuals (M5e, flag RCI_COURIER_ACTUALS stays off until a
   human confirms): provider file layouts and any API (DISC-33 / DISC-39); ing.connector

@@ -5,8 +5,8 @@ from pathlib import Path
 
 from alembic import op
 
-revision = "0038_b2b_return_condition"
-down_revision = "0037_raw_latest_index"
+revision = "0039_b2b_return_condition"
+down_revision = "0038_marketplace_uploads"
 branch_labels = None
 depends_on = None
 

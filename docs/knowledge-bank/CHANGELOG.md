@@ -1847,7 +1847,7 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   (422 `FX_RATE_REQUIRED`); the e-way-bill threshold is compared in INR (`grand_total x fx_rate`);
   receivables aging, receipt reversals and compliance reminders default `as_of` to today in the
   B2B store's timezone (new `business_timezone` reads in the b2b and tax repos).
-- CALC-096 (WP-31): migration `0038_b2b_return_condition` appends `return_condition` to
+- CALC-096 (WP-31): migration `0039_b2b_return_condition` appends `return_condition` to
   `b2b.v_posted_sales_fact`; sellable credit-note returns restore COGS in the profit book exactly as
   SCR-127 performance does (test asserts both surfaces move by the same amount).
 - CALC-063 (WP-15): `test_inventory_planner_economics` covers the planner money columns and the

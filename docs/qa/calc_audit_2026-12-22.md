@@ -73,7 +73,7 @@ Branch `claude/cranky-lichterman-80aeb8` (2026-12-22, one commit per CALC or gro
 | P1 | CALC-083 | FIXED — `ltv.brand_repeat_rate` (used by the repeat report) backs GV-123; `test_brand_repeat_rate_is_brand_scoped` (REQ-054). |
 | P1 | CALC-099 | FIXED — `ReceiptBody.fx_rate` optional, non-INR receipt without it -> 422 `FX_RATE_REQUIRED` (asserted in `test_export_invoice_fx_realisation`, REQ-111). |
 | P1 | CALC-102 | FIXED — `compliance.posted_invoices` selects `fx_rate`; threshold compared with `grand_total * fx_rate` (INR); asserted on the USD export invoice (REQ-113). |
-| P1 | CALC-096 | FIXED — migration `0038_b2b_return_condition` (view column appended), profit read groups credit-note rows by sellable, `add_b2b` restores COGS; `test_sellable_return_reduces_pnl_cogs_like_performance` (REQ-107, REQ-114). |
+| P1 | CALC-096 | FIXED — migration `0039_b2b_return_condition` (view column appended), profit read groups credit-note rows by sellable, `add_b2b` restores COGS; `test_sellable_return_reduces_pnl_cogs_like_performance` (REQ-107, REQ-114). |
 | P1 | CALC-027 | NOT WIRED (recorded) — owner WP-25 (F-L04): settlement read + `/finance/settlements` route still to build; STATUS.md lists it. P2 tolerance row FIXED: default `Decimal(0)`, `test_settlement_bridge_only_an_exact_match_is_reconciled`. |
 | P1 | CALC-103 | FIXED — `receivables.commission()` used by `performance.py` and GV-116; `test_commission_basis_invoiced_or_collected` (REQ-115). |
 | P1 | CALC-098 | FIXED — `as_of` defaults to today in the B2B store's timezone (workspace default fallback) for aging, receipt reversals and compliance reminders; `test_aging_defaults_to_the_business_date_of_the_b2b_store` (REQ-110). |
