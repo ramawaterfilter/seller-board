@@ -1817,3 +1817,8 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   from net profit instead of null + FX_MISSING), 11 P1, 22 P2. Report: `docs/qa/calc_audit_2026-12-22.md`.
   Fixes are tracked there and in STATUS; none applied in this commit.
 
+## 2026-12-22 — every time shows its timezone (WP-02, owner request)
+- `<When>` now renders `22 Dec 2026, 10:30 IST` (en-IN, 24-hour, `timeZoneName: short`; GMT offset
+  where no abbreviation exists, e.g. `GMT-6`); the raw ISO value and IANA zone stay in the title.
+  All 37 usages change at once; no page edits. One fee-mapping test expectation updated.
+
