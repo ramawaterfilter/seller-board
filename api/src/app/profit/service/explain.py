@@ -40,6 +40,8 @@ RATIO_INPUTS = {
     # ponytail: MER's numerator is D2C sales (B2B excluded), not exposed as a metric yet, so
     # only the spend operand is listed; add d2c_sales to pnl.metrics to show it.
     "mer": ("ad_cost",),
+    "aov": ("sales", "orders"),  # CALC-017
+    "asp": ("net_sales", "units"),  # CALC-016: net sales ex tax / non-refunded units
 }
 INPUTS = {
     "compat": {
@@ -82,6 +84,8 @@ LABELS = {
     "roas": "Blended ROAS",
     "poas": "POAS",
     "mer": "MER",
+    "aov": "Average order value",
+    "asp": "Average selling price ex. tax",
     "ad_cost": "Advertising spend",
     "orders": "Orders",
     "units": "Units",
@@ -111,6 +115,8 @@ CALCS = {
     "roas": "CALC-059",
     "poas": "CALC-059",
     "mer": "CALC-059",
+    "aov": "CALC-017",
+    "asp": "CALC-016",
     "ad_cost": "CALC-079",
 }
 BASIS_CALCS = {
@@ -253,7 +259,12 @@ def drawer(conn, workspace, user, f: Filters, metric: str, basis: str) -> dict:
         "calc": calc(metric, basis),
         "note": NOTES[basis],
         "inputs": [
-            i | {"value": money(i["value"], currency, scope)}
+            i
+            | {
+                # a count operand (orders, units) travels as `count`, money as `value`
+                "value": None if i["metric"] in COUNTS else money(i["value"], currency, scope),
+                "count": i["value"] if i["metric"] in COUNTS else None,
+            }
             for i in inputs(c, metric, basis, book.configured if book else set())
         ],
         "flags": flags,

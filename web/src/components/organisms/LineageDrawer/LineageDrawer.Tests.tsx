@@ -32,7 +32,7 @@ const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
   if (path.startsWith('/api/v1/profit/pnl')) {
     const metrics = { sales: null, net_sales: null, ad_cost: null, expenses: null, cogs: null, gross_profit: null,
       net_profit: null, np_margin: null, gp_margin: null, roi: null, roas: null, poas: null, mer: null, tacos: null,
-      aov: null, pct_refunds: null, orders: 1, units: 1, returned_units: 0, flags: [], status: 'fresh' };
+      aov: null, asp: null, pct_refunds: null, orders: 1, units: 1, returned_units: 0, flags: [], status: 'fresh' };
     return new Response(JSON.stringify({ currency: 'INR', from: '2026-12-01', to: '2026-12-15', data_as_of: null,
       fx_rate_ids: [], stores: [], grain: 'month', basis: 'compat', columns: ['2026-12'], metrics, compare: null,
       rows: [{ line: 'net_profit', values: [money('50.0000')], total: money('50.0000') }] }), { status: 200 });

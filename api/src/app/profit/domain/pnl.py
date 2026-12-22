@@ -188,6 +188,7 @@ def metrics(c: Components) -> dict:
         "mer": calcs.roas(c.d2c_sales, advertising(c)),  # D2C only, B2B excluded
         "tacos": calcs.tacos(advertising(c), compat["sales"]),
         "aov": calcs.aov(compat["sales"], c.orders),
+        "asp": calcs.asp(cm["net_sales"], c.units, c.returned_units),  # CALC-016 ex tax
         "pct_refunds": calcs.units_ratio(c.returned_units, c.units),
         "flags": sorted(flags),
         "status": "incomplete"

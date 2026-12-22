@@ -12,7 +12,7 @@ const metrics = (over: Partial<Metrics> = {}): Metrics => ({
   sales: money('1000.0000'), net_sales: money('850.0000'), ad_cost: money('10.0000'), expenses: money('0.0000'),
   cogs: money('300.0000'), gross_profit: money('400.0000'), net_profit: money('390.0000'), np_margin: '0.4588',
   gp_margin: '0.4706', roi: '1.3000', roas: '100.0000', poas: '39.0000', mer: '100.0000', tacos: '0.0100',
-  aov: '500.0000', pct_refunds: null, orders: 2, units: 3, returned_units: 0, flags: [], status: 'fresh', ...over,
+  aov: '500.0000', asp: '500.0000', pct_refunds: null, orders: 2, units: 3, returned_units: 0, flags: [], status: 'fresh', ...over,
 });
 const envelope = { currency: 'INR', from: '2026-09-01', to: '2026-10-20', data_as_of: null, fx_rate_ids: [],
   stores: [{ id: 's1', name: 'Shopify India (SYNTH)', market: 'IN', currency: 'INR' }] };

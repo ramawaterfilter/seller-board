@@ -139,7 +139,8 @@ export function Overview({ workspace, preview, onSessionExpired, lockedChannel }
               ['Net sales (ex tax)', <MoneyText value={t.net_sales} />], ['Cost of goods', <MoneyText value={t.cogs} />],
               ['Expenses', <MoneyText value={t.expenses} />], ['Gross margin', percent(t.gp_margin)], ['Net margin', percent(t.np_margin)],
               ['ROI', percent(t.roi)], ['TACOS', percent(t.tacos)],
-              ['AOV', t.aov ? <MoneyText value={{ amount: t.aov, currency }} /> : '—'], ['% refunds (units)', percent(t.pct_refunds)],
+              ['AOV', t.aov ? <MoneyText value={{ amount: t.aov, currency }} /> : '—'],
+              ['ASP ex. tax', t.asp ? <MoneyText value={{ amount: t.asp, currency }} /> : '—'], ['% refunds (units)', percent(t.pct_refunds)],
             ]} /></MorePopover>
             {tile.key !== 'forecast' && <Button variant="secondary" onClick={() => setFilter({ period: tile.key, from: '', to: '' })}>
               View period</Button>}

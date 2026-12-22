@@ -5,7 +5,7 @@ import type { ReportFilter } from '../../../utils/reportFilter';
 export type Basis = 'compat' | 'cm';
 
 export interface LineageInput {
-  metric: string; label: string; value: MoneyValue | null; calc_id: string | null; flags: string[]; estimated: boolean;
+  metric: string; label: string; value: MoneyValue | null; count?: number | null; calc_id: string | null; flags: string[]; estimated: boolean;
 }
 
 /** GET /api/v1/explain/{metric} (SCR-129). */

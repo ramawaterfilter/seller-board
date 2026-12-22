@@ -16,7 +16,18 @@ from app.profit.service import report
 from app.profit.service.projections import data_as_of
 
 MONEY = ("sales", "net_sales", "ad_cost", "expenses", "cogs", "gross_profit", "net_profit")
-RATIOS = ("np_margin", "gp_margin", "roi", "roas", "poas", "mer", "tacos", "aov", "pct_refunds")
+RATIOS = (
+    "np_margin",
+    "gp_margin",
+    "roi",
+    "roas",
+    "poas",
+    "mer",
+    "tacos",
+    "aov",
+    "asp",  # CALC-016: money per unit, carried as a 4-dp string like aov
+    "pct_refunds",
+)
 UNIT_RATIOS = {"pct_refunds"}  # counts only: an FX gap does not touch them
 
 

@@ -9,7 +9,7 @@ export interface Metrics {
   sales: MoneyValue | null; net_sales: MoneyValue | null; ad_cost: MoneyValue | null; expenses: MoneyValue | null;
   cogs: MoneyValue | null; gross_profit: MoneyValue | null; net_profit: MoneyValue | null;
   np_margin: string | null; gp_margin: string | null; roi: string | null; roas: string | null;
-  poas: string | null; mer: string | null; tacos: string | null; aov: string | null;
+  poas: string | null; mer: string | null; tacos: string | null; aov: string | null; asp: string | null;
   pct_refunds: string | null; orders: number; units: number; returned_units: number;
   flags: Flag[]; status: 'fresh' | 'incomplete';
 }
