@@ -25,7 +25,7 @@ describe('Fee mapping (SCR-032)', () => {
     await screen.findByRole('rowheader', { name: /PlatformAdjustmentFee/ });
     expect(screen.getByText('1 unclassified (still counted in totals)')).toBeDefined();
     expect(screen.getByText('-₹123.45')).toBeDefined();
-    expect(screen.getByText(/Oct 15, 2026, 12:00/)).toBeDefined();   // 06:30 UTC in Asia/Kolkata
+    expect(screen.getByText(/15 Oct 2026, 12:00 IST/)).toBeDefined();   // 06:30 UTC in Asia/Kolkata
     fireEvent.change(screen.getByLabelText('P&L line for PlatformAdjustmentFee'), { target: { value: 'other' } });
     fireEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(writes()).toHaveLength(1));
