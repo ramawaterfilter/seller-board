@@ -213,17 +213,13 @@ def add_expenses(
             if day < rule["starts_on"] or (rule["ends_on"] and day > rule["ends_on"]):
                 continue
             if rule["kind"] == "indirect":
-                c = Components()
-                amount = convert(
-                    calcs.recognized_on(
-                        rule["frequency"], rule["amount"], rule["starts_on"], rule["ends_on"], day
-                    ),
-                    rule["currency"],
-                    day,
-                    c,
+                raw = calcs.recognized_on(
+                    rule["frequency"], rule["amount"], rule["starts_on"], rule["ends_on"], day
                 )
-                if not amount:
-                    continue
+                if not raw:
+                    continue  # nothing recognized today (a rate was not needed)
+                c = Components()
+                amount = convert(raw, rule["currency"], day, c)  # ZERO + FX_MISSING if no rate
                 targets = [rule["store_id"]] if rule["store_id"] else all_stores
                 if len(targets) > 1 and day in unweighable:
                     c.flags.add("FX_MISSING")  # the split is unknown: shares go null, not 0
@@ -233,7 +229,9 @@ def add_expenses(
                 for store_id, part in zip(
                     targets, calcs.allocate(amount, shares, ALLOCATION_QUANTUM), strict=True
                 ):
-                    if store_id in by_id and part:
+                    # CALC-013: a recognized expense without a rate is kept as a flagged cell
+                    # (money null on the wire), never dropped as a silent zero
+                    if store_id in by_id and (part or "FX_MISSING" in c.flags):
                         book.cells.append(
                             Cell(
                                 by_id[store_id],
@@ -250,6 +248,9 @@ def add_expenses(
                 base = per_store_day.get((store_id, day))
                 if base is None:
                     continue
+                multiplier = {"per_order": base.orders, "per_unit": base.units}
+                if not multiplier.get(rule["calc_basis"], 1):
+                    continue  # nothing to multiply: zero whatever the rate
                 c = Components()
                 unit_amount = (
                     convert(rule["amount"], rule["currency"], day, c)
@@ -265,8 +266,8 @@ def add_expenses(
                     units=base.units,
                     ad_spend=base.ad_spend,
                 )
-                if not value:
-                    continue
+                if not value and "FX_MISSING" not in c.flags:
+                    continue  # CALC-091: a converted-without-rate amount stays, flagged
                 target = "ad_expenses" if rule["show_under_advertising"] else "variable_expenses"
                 c = Components(flags=set(c.flags), **{target: value})
                 book.cells.append(Cell(by_id[store_id], day, None, c))
