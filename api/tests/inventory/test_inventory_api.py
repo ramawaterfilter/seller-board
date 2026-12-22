@@ -191,6 +191,65 @@ def test_planner_rows_follow_snapshots_pipeline_and_settings(env):
     assert set(factory["locations"]) == {"shopify_location: Rama Factory", "b2b_warehouse: Factory"}
 
 
+HIDE_BATCH = "UPDATE cost.cost_batch SET deleted_at ="
+
+
+@pytest.mark.req("REQ-102")
+def test_inventory_planner_economics(env, monkeypatch):
+    """CALC-063 / CALC-064 / CALC-065 (audit 2026-12-22): the planner money columns follow the
+    unit cost and the 30-day unit economics; without a cost batch they are null (never 0) and
+    the row counts as an unknown value, while price-based columns stay populated."""
+    from app.profit.service import report
+
+    monkeypatch.setattr(report, "today_in", lambda tz: date(2026, 10, 20))  # the seed's last day
+    q = Decimal("0.0001")
+    body = planner(env)
+    priced = [r for r in body["items"] if r["unit_cost"] and r["price"] and r["profit_per_unit"]]
+    assert priced
+    for r in priced:
+        on_hand = r["available"] + r["reserved"]
+
+        def near(total, unit, n=on_hand):  # unit values travel rounded to 4 dp
+            return abs(amount(total) - amount(unit) * n) <= q * n
+
+        assert near(r["stock_value"], r["unit_cost"])
+        assert near(r["potential_sales"], r["price"])
+        assert near(r["potential_profit"], r["profit_per_unit"])
+        if r["reorder_qty"]:
+            assert near(r["funds_needed"], r["unit_cost"], r["reorder_qty"])
+        if r["velocity"] and r["days_of_cover"] is not None:
+            assert r["sales_at_risk"] is not None and r["profit_at_risk"] is not None
+        if r["velocity"]:
+            assert r["missed_profit"] is not None and r["profit_forecast_30"] is not None
+    assert amount(body["totals"]["stock_value"]) == sum(
+        (amount(r["stock_value"]) for r in body["items"]), Decimal(0)
+    )
+    victim = priced[0]
+    unknown_before = body["totals"]["unknown_value"]
+    with env["engine"].begin() as c:
+        c.execute(
+            text(f"{HIDE_BATCH} now() WHERE workspace_id = :ws AND variant_id = :v"),
+            {"ws": env["workspace"], "v": victim["variant_id"]},
+        )
+    try:
+        again = planner(env)
+        rows = [r for r in again["items"] if r["variant_id"] == victim["variant_id"]]
+        assert rows
+        for r in rows:
+            assert r["unit_cost"] is None and r["stock_value"] is None
+            assert r["funds_needed"] is None and r["profit_per_unit"] is None
+            assert r["potential_profit"] is None and r["profit_at_risk"] is None
+            assert r["missed_profit"] is None and r["profit_forecast_30"] is None
+            assert r["price"] is not None and r["potential_sales"] is not None  # price-based
+        assert again["totals"]["unknown_value"] == unknown_before + len(rows)
+    finally:
+        with env["engine"].begin() as c:
+            c.execute(
+                text(f"{HIDE_BATCH} NULL WHERE workspace_id = :ws AND variant_id = :v"),
+                {"ws": env["workspace"], "v": victim["variant_id"]},
+            )
+
+
 @pytest.mark.req("REQ-062")
 def test_reconciliation_balances_except_the_seeded_shrinkage(env):
     body = call(env, "GET", "/inventory/history", params=PERIOD).json()
