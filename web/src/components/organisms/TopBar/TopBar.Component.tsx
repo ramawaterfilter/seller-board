@@ -1,6 +1,6 @@
 /* Layer: organisms > TopBar. Purpose: workspace-wide filters (entity, reporting data) from the URL
    report filter, data mode, workspace switch, theme, access and sign out. */
-import { Building2, LogOut, MessageSquare, UserRound } from 'lucide-react';
+import { Bug, Building2, LogOut, UserRound } from 'lucide-react';
 import { useReportFilter } from '../../../hooks/useReportFilter';
 import { Button } from '../../atoms/Button';
 import { IconButton } from '../../atoms/IconButton';
@@ -36,8 +36,9 @@ export function TopBar({ directory, workspaceName, preview, theme, onSwitchWorks
         icon={<Building2 size={16} aria-hidden="true" />}>{/* phones: icon only (name stays for screen readers) so the icon row fits 375 px */}
         <span className="sr-only sm:not-sr-only sm:max-w-40 sm:truncate">{workspaceName}</span></Button>}
       {theme}
-      {feedbackHref && <IconButton label="Send feedback" icon={<MessageSquare size={18} />}
-        onClick={() => window.location.assign(feedbackHref)} />}
+      {feedbackHref && <Button variant="ghost" onClick={() => window.location.assign(feedbackHref)}
+        icon={<Bug size={16} aria-hidden="true" />}>{/* owner request 2026-12-22: a visible Report bug button */}
+        <span className="sr-only sm:not-sr-only">Report bug</span></Button>}
       <IconButton label="My access" icon={<UserRound size={18} />} onClick={onMyAccess} />
       <IconButton label={preview ? 'Exit preview' : 'Sign out'} icon={<LogOut size={18} />} onClick={onLogout}
         disabled={signingOut} />
