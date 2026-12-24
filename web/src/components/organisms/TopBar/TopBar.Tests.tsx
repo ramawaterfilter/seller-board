@@ -38,14 +38,13 @@ describe('organisms/TopBar', () => {
     expect(screen.queryByRole('button', { name: 'Report bug' })).toBeNull();
   });
 
-  it('opens the mail link from the Report bug button when one is configured', () => {
-    const assign = vi.fn();
-    vi.stubGlobal('location', { ...window.location, assign });
+  it('opens the Gmail compose link in a new tab from the Report bug button when one is configured', () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     render(<TopBar directory={EMPTY_DIRECTORY} workspaceName="x" preview={false} theme={null}
       onSwitchWorkspace={() => undefined} onMyAccess={() => undefined} onLogout={() => undefined} signingOut={false}
-      feedbackHref="mailto:feedback@example.test?subject=RCI" />);
+      feedbackHref="https://mail.google.com/mail/?view=cm&to=feedback%40example.test" />);
     fireEvent.click(screen.getByRole('button', { name: 'Report bug' }));
-    expect(assign).toHaveBeenCalledWith('mailto:feedback@example.test?subject=RCI');
-    vi.unstubAllGlobals();
+    expect(open).toHaveBeenCalledWith('https://mail.google.com/mail/?view=cm&to=feedback%40example.test', '_blank', 'noopener');
+    open.mockRestore();
   });
 });

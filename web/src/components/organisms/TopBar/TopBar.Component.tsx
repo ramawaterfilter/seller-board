@@ -36,7 +36,7 @@ export function TopBar({ directory, workspaceName, preview, theme, onSwitchWorks
         icon={<Building2 size={16} aria-hidden="true" />}>{/* phones: icon only (name stays for screen readers) so the icon row fits 375 px */}
         <span className="sr-only sm:not-sr-only sm:max-w-40 sm:truncate">{workspaceName}</span></Button>}
       {theme}
-      {feedbackHref && <Button variant="ghost" onClick={() => window.location.assign(feedbackHref)}
+      {feedbackHref && <Button variant="ghost" onClick={() => window.open(feedbackHref, '_blank', 'noopener')}
         icon={<Bug size={16} aria-hidden="true" />}>{/* owner request 2026-12-22: a visible Report bug button */}
         <span className="sr-only sm:not-sr-only">Report bug</span></Button>}
       <IconButton label="My access" icon={<UserRound size={18} />} onClick={onMyAccess} />
