@@ -14,7 +14,7 @@ import { useReportFilter } from '../../../hooks/useReportFilter';
 import { multiple, percent } from '../../../utils/format';
 import { reportQuery, type ReportFilter } from '../../../utils/reportFilter';
 import type { MoneyValue } from '../../../services/profit';
-import type { Basis, Explain, LineageButtonProps, LineageDrawerProps, LineageSession } from './LineageDrawer.Types';
+import type { Basis, Explain, LineageButtonProps, LineageDrawerProps, LineageInput, LineageSession } from './LineageDrawer.Types';
 
 export const LineageContext = createContext<LineageSession>({
   workspace: '', preview: true, onSessionExpired: () => undefined,
@@ -33,6 +33,7 @@ const DL = 'm-0 mb-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm';
 const DD = 'm-0 text-right tabular-nums';
 
 const moneyText = (v: MoneyValue | null) => (v ? formatMoney(v.amount, v.currency) ?? '—' : '—');
+const inputText = (i: LineageInput) => (i.count !== null && i.count !== undefined ? String(i.count) : moneyText(i.value));
 function valueText(x: Explain): string {
   if (x.kind === 'money') return moneyText(x.value);
   if (x.kind === 'count') return x.count === null ? '—' : String(x.count);
@@ -44,7 +45,7 @@ export function explanationText(x: Explain): string {
   return [
     `${x.label}: ${valueText(x)} (${x.from} to ${x.to}, ${x.basis === 'cm' ? 'contribution view' : 'compat mode'})`,
     x.calc ? `${x.calc.id} ${x.calc.name}: ${x.calc.formula}` : 'No calculation contract',
-    ...x.inputs.map(i => `- ${i.label}: ${moneyText(i.value)}${i.estimated ? ' (estimated)' : ''}${i.flags.length ? ` [${i.flags.join(', ')}]` : ''}`),
+    ...x.inputs.map(i => `- ${i.label}: ${inputText(i)}${i.estimated ? ' (estimated)' : ''}${i.flags.length ? ` [${i.flags.join(', ')}]` : ''}`),
     x.reconciliation.equal === null ? '' : `Reconciliation: compat ${moneyText(x.reconciliation.np_compat)} vs contribution ${moneyText(x.reconciliation.np_cm)} — ${x.reconciliation.equal ? 'equal' : 'differ'}`,
     x.note,
   ].filter(Boolean).join('\n');
@@ -123,7 +124,7 @@ export function LineageDrawer({ metric, label, basis = 'compat', filter, onClose
         <ul className="m-0 grid list-none gap-1 p-0">{x.inputs.map(input => <li key={input.metric}
           className="flex flex-wrap items-center gap-2 border-b border-line text-sm">
           <span className="min-w-40 flex-1">{input.label}{input.calc_id && <span className="text-xs text-muted"> · {input.calc_id}</span>}</span>
-          <MoneyText value={input.value} />
+          {input.count !== null && input.count !== undefined ? <span className="tabular-nums">{input.count}</span> : <MoneyText value={input.value} />}
           {input.estimated && <><Badge tone="warning" label="est." /><span className="text-xs text-muted">Estimated</span></>}
           <Flags flags={input.flags} />
           {stack.length < MAX_LEVELS

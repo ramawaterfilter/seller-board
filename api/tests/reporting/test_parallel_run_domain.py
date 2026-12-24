@@ -298,3 +298,16 @@ def test_exit_criteria_as_configured():
 def test_exit_criteria_unknown_mode():
     with pytest.raises(ValueError):
         exit_criteria([], mode="strict", **RUN)
+
+
+def test_settlement_bridge_only_an_exact_match_is_reconciled():
+    """CALC-027 (audit 2026-12-22 P2): amounts are stored at 4 dp, so a cent is a real gap."""
+    from decimal import Decimal
+
+    from app.reporting.domain.finance import settlement_bridge
+
+    assert settlement_bridge(Decimal("100.0100"), Decimal("100")) == (
+        Decimal("0.0100"),
+        "UNRECONCILED",
+    )
+    assert settlement_bridge(Decimal("100"), Decimal("100")) == (Decimal("0"), "RECONCILED")

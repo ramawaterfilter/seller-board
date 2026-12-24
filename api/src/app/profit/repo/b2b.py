@@ -21,6 +21,7 @@ def b2b_aggregates(
         conn.execute(
             text(f"""
         SELECT f.store_id, f.day, ev.v AS variant_id, f.doc_kind, f.foc, {detail} AS detail,
+               (f.return_condition = 'SELLABLE') AS sellable,
                count(DISTINCT f.doc_id) AS docs, sum(f.qty) AS qty,
                sum(f.taxable * f.fx_rate) AS taxable, sum((f.cgst + f.sgst + f.igst) * f.fx_rate) AS tax,
                sum(f.freight_borne * f.fx_rate) AS freight_borne,
@@ -34,7 +35,7 @@ def b2b_aggregates(
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON f.variant_id IS NOT NULL
         WHERE f.workspace_id = :ws AND f.store_id = ANY(:stores) AND f.day BETWEEN :from AND :to
           AND NOT (CAST(:elim AS boolean) AND f.counterparty_legal_entity_id IS NOT NULL)
-        GROUP BY f.store_id, f.day, ev.v, f.doc_kind, f.foc, 6"""),
+        GROUP BY f.store_id, f.day, ev.v, f.doc_kind, f.foc, 6, 7"""),
             {"ws": workspace, "stores": stores, "from": start, "to": end, "elim": eliminate},
         )
         .mappings()

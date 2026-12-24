@@ -197,3 +197,18 @@ def test_tds_quarter_and_certificate_status():
     assert tds_quarter_status(d("20.0000"), d("20"), False) == ("RECEIVED", d(0))
     assert tds_quarter_status(d("20"), d("19.5"), True) == ("MISMATCH", d("-0.5"))
     assert tds_quarter_status(d(0), d("3"), False) == ("MISMATCH", d("3"))
+
+
+@pytest.mark.req("REQ-115")
+def test_commission_basis_invoiced_or_collected():
+    """CALC-103 (GV-116, audit 2026-12-22): the performance view and the vector share this."""
+    from app.b2b.domain.receivables import commission
+
+    assert commission(Decimal("0.025"), "collected", Decimal("99999"), Decimal("40000")) == Decimal(
+        "1000.000"
+    )
+    assert commission(Decimal("0.02"), "invoiced", Decimal("50000"), Decimal("0")) == Decimal(
+        "1000.00"
+    )
+    with pytest.raises(ValueError):
+        commission(Decimal("0.02"), "gross", Decimal(1), Decimal(1))

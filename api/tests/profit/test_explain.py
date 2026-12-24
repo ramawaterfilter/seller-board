@@ -214,7 +214,11 @@ def test_leaf_ratio_and_count_metrics(env):
     assert roas["kind"] == "ratio" and roas["ratio"] == pnl["metrics"]["roas"]
     assert [i["metric"] for i in roas["inputs"]] == ["sales", "ad_cost"]
     assert roas["calc"]["id"] == "CALC-059"
-    for metric in ("poas", "mer", "ad_cost"):
+    asp = ok(env, f"/explain/asp?{q}")  # CALC-016 in the lineage drawer
+    assert asp["kind"] == "ratio" and asp["ratio"] == pnl["metrics"]["asp"] is not None
+    assert [i["metric"] for i in asp["inputs"]] == ["net_sales", "units"]
+    assert asp["calc"]["id"] == "CALC-016"
+    for metric in ("poas", "mer", "ad_cost", "aov"):
         assert (
             env["client"].get(f"/api/v1/explain/{metric}?{q}", headers=env["h"]).status_code == 200
         )

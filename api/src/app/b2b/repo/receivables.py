@@ -46,6 +46,17 @@ def open_invoices(conn, workspace, customer_id=None) -> list[dict]:
     ]
 
 
+def business_timezone(conn, workspace) -> str:
+    """The B2B store's timezone (ws.store), else the workspace default: the business date that
+    aging, overdue and MSME days are counted against (CALC-098), never the UTC calendar date."""
+    return conn.execute(
+        text("""SELECT COALESCE((SELECT s.timezone FROM ws.store s WHERE s.workspace_id = :ws AND s.channel = 'b2b'
+                                  AND s.active ORDER BY s.created_at, s.id LIMIT 1),
+                                (SELECT w.timezone FROM ws.workspace w WHERE w.id = :ws), 'Asia/Kolkata')"""),
+        {"ws": workspace},
+    ).scalar_one()
+
+
 def entity_settings(conn, workspace):
     """Per legal entity: MSME / TDS settings (tax.entity_setting) and the policy (b2b.policy)."""
     return conn.execute(

@@ -10,6 +10,7 @@ from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 
+from app.b2b.domain.receivables import commission as commission_of
 from app.b2b.domain.receivables import realisation
 from app.b2b.repo import performance as repo
 from app.errors import AppError
@@ -86,7 +87,7 @@ def performance(conn, workspace, start: date, end: date, group: str = "salespers
         commission = (
             None
             if rule is None
-            else rule["rate"] * (g["net_sales"] if rule["basis"] == "invoiced" else g["collected"])
+            else commission_of(rule["rate"], rule["basis"], g["net_sales"], g["collected"])
         )
         cost = None if g["cogs_missing"] else g["cogs"] + g["free_goods"]
         contribution = (

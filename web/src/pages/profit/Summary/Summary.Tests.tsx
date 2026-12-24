@@ -12,7 +12,7 @@ const inr = (amount: string) => ({ amount, currency: 'INR' });
 const metrics = (net: string | null, over: Partial<Metrics> = {}): Metrics => ({
   sales: inr('1000.0000'), net_sales: inr('900.0000'), ad_cost: inr('100.0000'), expenses: inr('0.0000'),
   cogs: inr('300.0000'), gross_profit: inr('500.0000'), net_profit: net === null ? null : inr(net),
-  np_margin: null, gp_margin: null, roi: null, roas: null, poas: null, mer: null, tacos: null, aov: null,
+  np_margin: null, gp_margin: null, roi: null, roas: null, poas: null, mer: null, tacos: null, aov: null, asp: null,
   pct_refunds: null, orders: 7, units: 9, returned_units: 0, flags: [], status: 'fresh', ...over,
 });
 const FRESH = new Date().toISOString();

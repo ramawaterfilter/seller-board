@@ -220,12 +220,22 @@ def test_missing_cogs_is_null_and_incomplete_never_zero(api):
     assert early["sales"] is not None
 
 
+@pytest.mark.req("REQ-018")
+def test_asp_is_net_sales_ex_tax_per_non_refunded_unit(api):
+    """CALC-016 (audit 2026-12-22 P1): ASP reachable on the summary, ex tax, refunded units out."""
+    m = _get(api, "finance", "summary", **WINDOW)["metrics"]
+    units = m["units"] - m["returned_units"]
+    assert units > 0 and m["asp"] is not None
+    expected = Decimal(m["net_sales"]["amount"]) / units
+    assert abs(Decimal(m["asp"]) - expected) <= Decimal("0.0001")
+
+
 def test_missing_fx_rate_nulls_money(api):
     m = _get(api, "finance", "summary", currency="JPY", **WINDOW)["metrics"]
     assert "FX_MISSING" in m["flags"] and m["sales"] is None and m["status"] == "incomplete"
     # Money-based ratios are unknown too (never a ratio of placeholder-zero sums, CALC-026);
     # the unit-based refund rate does not depend on FX.
-    for key in ("np_margin", "gp_margin", "roi", "roas", "poas", "mer", "tacos", "aov"):
+    for key in ("np_margin", "gp_margin", "roi", "roas", "poas", "mer", "tacos", "aov", "asp"):
         assert m[key] is None, key
     assert m["units"] > 0 and m["pct_refunds"] is not None
 

@@ -7,7 +7,7 @@ at the receipt rate is recorded on the allocation (CALC-099). ⚠ settings need 
 SQL in repo/receivables.py."""
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
 from app.b2b.domain.receivables import (
@@ -22,6 +22,7 @@ from app.b2b.repo import customers as customer_repo
 from app.b2b.repo import receivables as repo
 from app.b2b.service.common import dec, guarded
 from app.errors import AppError
+from app.profit.service.report import today_in
 
 ZERO = Decimal(0)
 DEFAULT_ECL = {"0-30": "0.005", "31-45": "0.01", "46-60": "0.05", "61-90": "0.10", ">90": "0.25"}
@@ -39,7 +40,7 @@ def _settings(conn, workspace) -> dict:
 
 def aging(conn, workspace, as_of: date | None = None) -> dict:
     """SCR-125: open invoices by age, customer totals with DSO and ECL, and the aging buckets."""
-    as_of = as_of or datetime.now(UTC).date()
+    as_of = as_of or today_in(repo.business_timezone(conn, workspace))  # CALC-098 business date
     settings = _settings(conn, workspace)
     rows, cum = [], {}
     for inv in open_invoices(conn, workspace):
@@ -142,9 +143,12 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
         dec(body.get("tds_withheld") or 0),
         dec(body.get("bank_charges") or 0),
     )
-    fx = dec(body.get("fx_rate") or 1)
     if amount + tds + charges <= 0:
         raise AppError(400, "VALIDATION_ERROR", "Enter the amount received, TDS or bank charges.")
+    if body["currency"] != "INR" and not body.get("fx_rate"):
+        # CALC-099: the receipt-date rate drives the realised FX gain / loss; 1 is never assumed
+        raise AppError(422, "FX_RATE_REQUIRED", "Enter the rate to INR on the receipt date.")
+    fx = dec(body.get("fx_rate") or 1)
     if body["currency"] == "INR" and fx != 1:
         raise AppError(400, "VALIDATION_ERROR", "INR receipts have a rate of 1.")
     invoices = {str(i["id"]): i for i in open_invoices(conn, workspace, customer["id"])}
@@ -244,7 +248,8 @@ def reverse_receipt(conn, workspace, user_id, receipt_id, reason: str) -> dict:
     r = repo.original_receipt(conn, workspace, receipt_id)
     if r is None:
         raise AppError(404, "NOT_FOUND", "Receipt was not found.")
-    row = repo.insert_reversal(conn, receipt_id, datetime.now(UTC).date(), reason, user_id)
+    today = today_in(repo.business_timezone(conn, workspace))  # the reversal's business date
+    row = repo.insert_reversal(conn, receipt_id, today, reason, user_id)
     if row is None:
         raise AppError(409, "ALREADY_REVERSED", "This receipt is already reversed.")
     return {"id": row, "reversal_of": receipt_id}

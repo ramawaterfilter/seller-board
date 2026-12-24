@@ -440,6 +440,15 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
 
 ## Pending work and dependencies
 
+- Calculation audit 2026-12-22 (`docs/qa/calc_audit_2026-12-22.md`, status table at the end):
+  P0 / P1 rows fixed on branch `claude/cranky-lichterman-80aeb8` except two recorded items.
+  CALC-079 "non-recoverable local GST on ads" is DEFERRED to WP-37 (needs a per-store ads GST
+  recoverability setting + rate; none exists; `pnl.advertising` documents it; alternatively a
+  CC-nnn via WP-30 drops the term from CALC-079 / GV-103). CALC-027 settlement bridge is NOT
+  WIRED: `reporting.domain.finance.settlement_bridge` has no settlement read or
+  `/finance/settlements` route yet (WP-25, F-L04; the SETTLEMENT_VARIANCE alert, RB-03, depends
+  on it). P2 rows stay open under their WPs. Migration `0039_b2b_return_condition` follows `0038_marketplace_uploads` (one head).
+
 - BLOCKERS for CON-32 courier actuals (M5e, flag RCI_COURIER_ACTUALS stays off until a
   human confirms): provider file layouts and any API (DISC-33 / DISC-39); ing.connector
   admits only CON-05, so courier rows carry no connector_id (widening that CHECK is a
