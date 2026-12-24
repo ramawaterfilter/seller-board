@@ -11,6 +11,6 @@ export interface TopBarProps {
   onMyAccess: () => void;
   onLogout: () => void;
   signingOut: boolean;
-  /** mailto: link for the Feedback button; absent when VITE_FEEDBACK_EMAIL is not set. */
+  /** Gmail compose link for the Report bug button; absent when VITE_FEEDBACK_EMAIL is not set. */
   feedbackHref?: string;
 }

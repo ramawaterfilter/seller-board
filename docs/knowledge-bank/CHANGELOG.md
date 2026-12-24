@@ -1828,3 +1828,8 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   prefilled; hidden when the address is empty. The address is set in the server's `deploy/server.env`
   (build arg), so the button appears with the next server build.
 
+## 2026-12-24 — "Report bug" opens Gmail compose (WP-02, owner request)
+- The `mailto:` link went to the OS mail handler, which on the office PCs is not Gmail. `feedbackHref`
+  now returns a Gmail compose URL (`mail.google.com/mail/?view=cm&fs=1&to=&su=&body=`) and the button
+  opens it in a new tab (`window.open`, `noopener`). Same address, subject and body as before.
+
