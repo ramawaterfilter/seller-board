@@ -27,6 +27,7 @@ class UploadBody(BaseModel):
     report_type: ReportType
     file_name: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1, max_length=MAX_BYTES)
+    account: str | None = Field(default=None, max_length=50)  # Amazon All Orders `Account` column
 
 
 class CoverageBody(BaseModel):

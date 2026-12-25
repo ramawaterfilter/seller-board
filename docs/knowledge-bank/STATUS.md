@@ -5,6 +5,9 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
 
 ## Completed locally
 
+- 2026-12-25: SCR-138 accepts the native Amazon All Orders report for orders (shipped lines,
+  `account` filter for multi-account exports); the owner's UK Amazon stores (PWF, RPW) need to be
+  created in Account settings (channel amazon, market GB, GBP, Europe/London) before uploading.
 - 2026-12-22: SCR-138 marketplace uploads (manual Amazon / Walmart CSV: orders, refunds, fees,
   settlements) at `/channels/uploads`, API `/api/v1/marketplace-uploads`, migration 0038; CC-001
   item 1 adopted by the Owner. Calculation audit of every implemented CALC recorded in
