@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 import pytest
+from app.ingestion.domain import amazon_report
 from app.ingestion.domain import uploads as dom
 
 ORDERS_HEADER = ",".join(dom.COLUMNS["orders"])
@@ -201,7 +202,7 @@ def test_amazon_all_orders_report_maps_shipped_lines_of_the_chosen_account():
         amz("RPW", "Shipped", order="SYNTH-AMZ-004"),
     ])
     headers, rows, notes = dom.read_file(text, "orders", tz="Europe/London", account="PWF")
-    assert headers == list(dom.COLUMNS["orders"])
+    assert headers == list(dom.COLUMNS["orders"]) == list(amazon_report.ORDER_COLUMNS)
     assert [n for n, _ in rows] == [2]
     r = dom.normalize(rows[0][1], headers, "orders", "GBP")
     assert r["order_id"] == "SYNTH-AMZ-001" and r["line_id"] == "SKU-A" and r["sku"] == "SKU-A"
