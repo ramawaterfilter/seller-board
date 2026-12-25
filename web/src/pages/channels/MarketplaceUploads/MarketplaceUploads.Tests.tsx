@@ -92,6 +92,23 @@ describe('REQ-186 marketplace uploads (SCR-138)', () => {
     await noViolations(container);
   });
 
+  it('sends the Account value with an Amazon orders upload and resets the validation when it changes', async () => {
+    render(<MarketplaceUploads {...props} />);
+    await screen.findByRole('option', { name: 'Amazon IN (SYNTH)' });
+    pick({ name: 'all-orders.csv', size: content.length, text: async () => content });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Validate file' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(screen.getByRole('textbox', { name: /Account value/ }), { target: { value: ' PWF ' } });
+    importReply = { rows: 4, new_count: 1, duplicate_count: 0, errors: [], warnings: ['Amazon All Orders report detected: 1 shipped lines imported.'], can_commit: true, batch_id: null,
+      preview: [{ row: 2, reference: 'SYNTH-AMZ-001', status: 'new', reason: '' }] };
+    fireEvent.click(screen.getByRole('button', { name: 'Validate file' }));
+    await waitFor(() => expect(commitButton().disabled).toBe(false));
+    expect(writes()[0][1]).toMatchObject({ mode: 'validate_only', report_type: 'orders', account: 'PWF' });
+    fireEvent.change(screen.getByRole('textbox', { name: /Account value/ }), { target: { value: 'RPW' } });
+    expect(screen.queryByRole('heading', { name: '2. Review before import' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Report type' }), { target: { value: 'fees' } });
+    expect(screen.queryByRole('textbox', { name: /Account value/ })).toBeNull();
+  });
+
   it('hides Undo batch from non-administrators and posts the undo for administrators', async () => {
     const { unmount } = render(<MarketplaceUploads {...props} isAdmin={false} />);
     await screen.findByText('orders-oct.csv');

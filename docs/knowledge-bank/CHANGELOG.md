@@ -1854,3 +1854,11 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   COGS-missing case (`totals.unknown_value`).
 - Deferred / recorded: CALC-079 ads GST term (WP-37, no setting exists), CALC-027 not wired to a
   settlement read (WP-25). See STATUS.md "Pending work".
+
+## 2026-12-25 — SCR-138 accepts Amazon's native All Orders report (WP-23, REQ-186, owner request)
+- `uploads.read_file` detects the Amazon flat-file header and maps it onto the orders template
+  (`ingestion/domain/amazon_report.py`, kept apart so `uploads.py` stays under the 600-line guard): shipped lines only, `line_id` = sku, purchase date in the store timezone,
+  sales incl. buyer-paid shipping, promotions ex tax pro rata, costs blank, `fees_complete` = no.
+  Optional `account` on the upload body narrows a multi-account export (one account = one store);
+  the page shows an *Account value* field for Amazon orders. Notes return as warnings. Buyer and
+  address columns are never read. Tests: 3 domain, 1 API, 1 web.

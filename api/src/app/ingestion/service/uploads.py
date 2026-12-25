@@ -195,10 +195,12 @@ def _links(conn, workspace, store_id, report_type, accepted: list[dict]) -> dom.
     return dom.Links(orders, refunds, ad_days, order_dates)
 
 
-def validate(conn, workspace, store: dict, report_type: str, content: str) -> dict:
+def validate(
+    conn, workspace, store: dict, report_type: str, content: str, account: str | None = None
+) -> dict:
     """The preview result plus `_accepted` [(row, key, payload)] for the commit."""
     try:
-        headers, rows = dom.read_file(content, report_type)
+        headers, rows, notes = dom.read_file(content, report_type, store["timezone"], account)
     except dom.UploadError as exc:
         raise AppError(422, exc.code, exc.message) from None
     active = repo.active_records(conn, workspace, store["id"], report_type)
@@ -282,7 +284,7 @@ def validate(conn, workspace, store: dict, report_type: str, content: str) -> di
         "new_count": len(accepted),
         "duplicate_count": sum(1 for p in preview if p["status"] == "duplicate"),
         "errors": errors,
-        "warnings": dom.warnings(report_type, payloads),
+        "warnings": notes + dom.warnings(report_type, payloads),
         "can_commit": bool(accepted) and not errors,
         "batch_id": None,
         "preview": preview[: dom.PREVIEW_ROWS],
@@ -345,9 +347,12 @@ def _restate_orders(conn, workspace, store, ref, touched: set[str], undone: list
     return ingest(conn, ref, facts, cause="manual_edit", nonce=nonce)
 
 
-def commit(conn, workspace, actor, store: dict, report_type: str, file_name: str, content: str):
+def commit(
+    conn, workspace, actor, store: dict, report_type: str, file_name: str, content: str,
+    account: str | None = None,
+):  # fmt: skip
     repo.lock_store(conn, store["id"])
-    result = validate(conn, workspace, store, report_type, content)
+    result = validate(conn, workspace, store, report_type, content, account)
     accepted = result.pop("_accepted")
     if result["errors"]:
         raise AppError(
@@ -446,12 +451,13 @@ def commit(conn, workspace, actor, store: dict, report_type: str, file_name: str
 
 async def import_file(db, workspace, actor, trace_id, data: dict) -> dict:
     report_type, content = data["report_type"], data["content"]
+    account = data.get("account") or None
     if data["mode"] == "validate_only":  # writes nothing, not even audit
         async with db.transaction(workspace) as session:
 
             def run(conn):
                 store = _store(conn, workspace, data["store_id"])
-                out = validate(conn, workspace, store, report_type, content)
+                out = validate(conn, workspace, store, report_type, content, account)
                 out.pop("_accepted")
                 return out
 
@@ -459,7 +465,9 @@ async def import_file(db, workspace, actor, trace_id, data: dict) -> dict:
 
     def run(conn):
         store = _store(conn, workspace, data["store_id"])
-        out = commit(conn, workspace, actor, store, report_type, data["file_name"], content)
+        out = commit(
+            conn, workspace, actor, store, report_type, data["file_name"], content, account
+        )
         after = {k: out[k] for k in ("rows", "new_count", "duplicate_count")}
         after |= {
             "report_type": report_type,

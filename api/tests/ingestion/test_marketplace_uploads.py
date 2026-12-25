@@ -422,3 +422,46 @@ def test_undo_needs_users_manage_dependents_first_and_removes_facts(env):
     assert upload(env, "orders", ORDERS).status_code == 200
     again = metrics(env)
     assert again["orders"] == 2 and amount(again["sales"]) == Decimal("18245")
+
+
+AMAZON_REPORT = (
+    "Account,Date,amazon-order-id,merchant-order-id,purchase-date,last-updated-date,order-status,"
+    "fulfillment-channel,sales-channel,order-channel,url,ship-service-level,product-name,sku,asin,"
+    "item-status,quantity,currency,item-price,item-tax,shipping-price,shipping-tax,"
+    "gift-wrap-price,gift-wrap-tax,item-promotion-discount,ship-promotion-discount,ship-city,"
+    "ship-state,ship-postal-code,ship-country,promotion-ids,is-business-order\n"
+    "PWF,1-Nov-26,SYNTH-AMZ-901,SYNTH-AMZ-901,2026-11-05T10:00:00+00:00,2026-11-06T02:00:00+00:00,"
+    "Shipped,Amazon,Amazon.in,,,Expedited,Gravity Filter,SKU-GF-17L,B0SYNTH001,Shipped,2,INR,"
+    "11800,1800,,,,,,,SYNTH Town,,560001,IN,,FALSE\n"
+    "PWF,1-Nov-26,SYNTH-AMZ-902,SYNTH-AMZ-902,2026-11-05T11:00:00+00:00,2026-11-05T11:00:00+00:00,"
+    "Pending,Amazon,Amazon.in,,,Expedited,Gravity Filter,SKU-GF-17L,B0SYNTH001,Unshipped,1,INR,"
+    "5900,900,,,,,,,SYNTH Town,,560001,IN,,FALSE\n"
+    "RPW,1-Nov-26,SYNTH-AMZ-903,SYNTH-AMZ-903,2026-11-05T12:00:00+00:00,2026-11-06T02:00:00+00:00,"
+    "Shipped,Merchant,Amazon.in,,,Standard,Cartridge,SKU-GF-17L,B0SYNTH002,Shipped,1,INR,"
+    "2360,360,,,,,,,SYNTH Town,,560001,IN,,FALSE\n"
+)
+
+
+def test_amazon_all_orders_report_imports_shipped_lines_of_one_account(env):
+    """Owner request 2026-12-24: the native Amazon report is accepted for orders (REQ-186)."""
+    mixed = upload(env, "orders", AMAZON_REPORT, mode="validate_only")
+    assert mixed.status_code == 422 and mixed.json()["error"]["code"] == "IMPORT_FORMAT"
+    assert "PWF" in mixed.json()["error"]["message"]
+
+    before = metrics(env)
+    done = upload(env, "orders", AMAZON_REPORT, account="PWF", file_name="all-orders.csv")
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert (body["rows"], body["new_count"]) == (1, 1)
+    assert any("1 shipped lines imported" in w and "1 pending" in w for w in body["warnings"])
+    assert any("Account PWF" in w for w in body["warnings"])
+    after = metrics(env)
+    assert amount(after["sales"]) == amount(before["sales"]) + Decimal("11800")  # 10000 + 1800
+    assert after["units"] == before["units"] + 2
+    row = sql(
+        env,
+        "SELECT payload->>'order_id', payload->>'date', payload->>'gross_ex_tax' FROM "
+        "ing.upload_record WHERE workspace_id = CAST(:ws AS uuid) AND payload->>'order_id' LIKE "
+        "'SYNTH-AMZ-%'",
+    )
+    assert row == [("SYNTH-AMZ-901", "2026-11-05", "10000.0000")]

@@ -31,6 +31,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+from app.ingestion.domain import amazon_report
 from app.ledger.domain.facts import Fee, Order, OrderLine, Refund
 
 MAX_BYTES, MAX_ROWS, PREVIEW_ROWS = 3_000_000, 5_000, 100
@@ -116,8 +117,11 @@ def template(report_type: str, example: bool) -> tuple[str, str]:
 
 
 # ---- parsing --------------------------------------------------------------------------------
-def read_file(content: str, report_type: str) -> tuple[list[str], list[tuple[int, list[str]]]]:
-    """(headers, [(file row number, cells)]) of a CSV / TSV text; blank rows are skipped."""
+def read_file(
+    content: str, report_type: str, tz: str = "UTC", account: str | None = None
+) -> tuple[list[str], list[tuple[int, list[str]]], list[str]]:
+    """(headers, [(file row number, cells)], notes) of a CSV / TSV text; blank rows are skipped.
+    An Amazon "All Orders" report is mapped onto the orders template first (`amazon_all_orders`)."""
     if len(content.encode()) > MAX_BYTES:
         raise UploadError("IMPORT_TOO_LARGE", "Files up to 3 MB are accepted.")
     text = content.lstrip("\ufeff")
@@ -137,6 +141,12 @@ def read_file(content: str, report_type: str) -> tuple[list[str], list[tuple[int
     headers = [h.strip() for h in rows[0][1]]
     if len(headers) != len(set(headers)):
         raise UploadError("IMPORT_COLUMNS", "Duplicate column headers are not supported.")
+    notes: list[str] = []
+    if report_type == "orders" and amazon_report.MARKERS <= set(headers):
+        try:
+            return amazon_report.to_orders_template(headers, rows[1:], tz, account)
+        except amazon_report.FileError as exc:
+            raise UploadError(exc.code, exc.message) from None
     expected, optional = COLUMNS[report_type], OPTIONAL.get(report_type, ())
     missing = [h for h in expected if h not in headers]
     unknown = [h for h in headers if h not in expected and h not in optional]
@@ -147,7 +157,7 @@ def read_file(content: str, report_type: str) -> tuple[list[str], list[tuple[int
         if unknown:
             parts.append("Unsupported columns: " + ", ".join(unknown) + ".")
         raise UploadError("IMPORT_COLUMNS", " ".join(parts))
-    return headers, rows[1:]
+    return headers, rows[1:], notes
 
 
 # ---- field parsers (mockup field definitions; 4 dp allowed for NUMERIC(18,4)) ---------------

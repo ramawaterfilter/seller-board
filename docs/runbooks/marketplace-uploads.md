@@ -6,7 +6,8 @@ sent to Amazon or Walmart. The store must have a legal entity and channel `amazo
 
 ## Preparing the four files
 Download the blank or example template per report type (`GET …/templates/{report_type}`);
-map the native marketplace report into it first - native downloads are not accepted. UTF-8 CSV
+map the native marketplace report into it first - native downloads are not accepted, except the
+Amazon All Orders report for orders (below). UTF-8 CSV
 or TSV, header row exactly as the template (no extra, missing or duplicate columns), at most
 3 MB and 5,000 data rows, no cell starting with `=`, `+` or `@`. Amounts: digits with up to
 4 decimals, no symbols or thousands separators; `currency` must be the store currency
@@ -21,6 +22,25 @@ or TSV, header row exactly as the template (no extra, missing or duplicate colum
 
 `settlement_id` and `settlement_amount` are filled together or left blank together; they only
 feed deposit reconciliation (section 4), never profit.
+
+### Amazon "All Orders" report (owner request 2026-12-24)
+The native Amazon Seller Central *All Orders* report (`amazon-order-id`, `purchase-date`,
+`item-status`, `item-price`, `item-tax`, ...) is accepted for the **orders** report type of an
+Amazon store without re-mapping; it is converted to the template above on the server:
+
+- only lines with `item-status` Shipped import; pending / unshipped and cancelled lines are
+  counted in a warning and import from a later report once shipped;
+- `order_id` = `amazon-order-id`, `line_id` = `sku`, `date` = `purchase-date` in the store
+  timezone, `product` = `product-name` (200 chars), `currency` = the report's `currency`;
+- `gross_ex_tax` = item + shipping + gift-wrap price less their tax columns (shipping charged to
+  the buyer counts in sales); `tax` = those tax columns; `discount_ex_tax` = item + ship promotion
+  discounts taken ex tax pro rata (the report states promotions tax-inclusive);
+- costs blank, `fees_complete` = no, no settlement link; fees and refunds still come from their
+  own files;
+- an `Account` column (the owner's export marks the seller account; one account = one store)
+  must be narrowed with the page's *Account value* field when the file holds several values
+  (`IMPORT_FORMAT` otherwise). Buyer and shipping-address columns are never read or stored; only
+  the file's SHA-256 is kept with the batch.
 
 ## Validate, then commit
 `mode=validate_only` returns the preview (first 100 rows), row errors, warnings and

@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 import pytest
+from app.ingestion.domain import amazon_report
 from app.ingestion.domain import uploads as dom
 
 ORDERS_HEADER = ",".join(dom.COLUMNS["orders"])
@@ -13,7 +14,7 @@ ROW = (
 
 
 def parse(report_type, text, currency="INR"):
-    headers, rows = dom.read_file(text, report_type)
+    headers, rows, _ = dom.read_file(text, report_type)
     return [dom.normalize(cells, headers, report_type, currency) for _, cells in rows]
 
 
@@ -169,3 +170,69 @@ def test_order_facts_follow_the_store_tax_basis():
     undo = dom.cost_fees([order], "Asia/Kolkata", "INR", "abcd1234", reverse=True)
     assert sum(f.amount for f in fees + undo) == 0 and undo[0].external_event_id.endswith("~undo")
     assert dom.ad_dates("orders", [order]) == {"2026-12-01"}
+
+
+# ---- Amazon "All Orders" report adapter (owner request 2026-12-24) --------------------------
+AMZ_HEADER = (
+    "Account,Date,amazon-order-id,merchant-order-id,purchase-date,last-updated-date,order-status,"
+    "fulfillment-channel,sales-channel,order-channel,url,ship-service-level,product-name,sku,asin,"
+    "item-status,quantity,currency,item-price,item-tax,shipping-price,shipping-tax,gift-wrap-price,"
+    "gift-wrap-tax,item-promotion-discount,ship-promotion-discount,ship-city,ship-state,"
+    "ship-postal-code,ship-country,promotion-ids,is-business-order"
+)
+
+
+def amz(account, status, price="199", tax="33.17", ship="", ship_tax="", promo="", sku="SKU-A",
+        order="SYNTH-AMZ-001", purchased="2026-10-01T23:30:00+00:00"):
+    return (
+        f"{account},1-Oct-26,{order},{order},{purchased},2026-10-02T02:40:50+00:00,{status},"
+        f"Amazon,Amazon.co.uk,,,Expedited,Gravity Filter 6 L,{sku},B0SYNTH001,{status},1,"
+        f"{'GBP' if price else ''},{price},{tax},{ship},{ship_tax},,,{promo},,"
+        "SYNTH Town,,SY1 1AA,GB,,FALSE"
+    )
+
+
+@pytest.mark.req("REQ-186")
+def test_amazon_all_orders_report_maps_shipped_lines_of_the_chosen_account():
+    text = "\n".join([
+        AMZ_HEADER,
+        amz("PWF", "Shipped"),
+        amz("PWF", "Pending", order="SYNTH-AMZ-002").replace("Pending,1", "Unshipped,1"),
+        amz("PWF", "Cancelled", price="", tax="", order="SYNTH-AMZ-003"),
+        amz("RPW", "Shipped", order="SYNTH-AMZ-004"),
+    ])
+    headers, rows, notes = dom.read_file(text, "orders", tz="Europe/London", account="PWF")
+    assert headers == list(dom.COLUMNS["orders"]) == list(amazon_report.ORDER_COLUMNS)
+    assert [n for n, _ in rows] == [2]
+    r = dom.normalize(rows[0][1], headers, "orders", "GBP")
+    assert r["order_id"] == "SYNTH-AMZ-001" and r["line_id"] == "SKU-A" and r["sku"] == "SKU-A"
+    assert r["date"] == "2026-10-02"  # 23:30 UTC is already the next day in London (BST)
+    assert r["gross_ex_tax"] == "165.8300" and r["tax"] == "33.1700"
+    assert r["discount_ex_tax"] == "0.0000" and r["fees_complete"] == "no"
+    assert r["cogs"] is None and r["settlement_id"] is None
+    assert any("1 shipped" in n and "1 pending" in n and "1 cancelled" in n for n in notes)
+    assert any("PWF" in n for n in notes)
+
+
+@pytest.mark.req("REQ-186")
+def test_amazon_report_shipping_charged_joins_sales_and_promotions_are_taken_ex_tax():
+    text = "\n".join([AMZ_HEADER, amz("PWF", "Shipped", price="120", tax="20", ship="6",
+                                       ship_tax="1", promo="12")])
+    headers, rows, _ = dom.read_file(text, "orders", tz="Europe/London", account="PWF")
+    r = dom.normalize(rows[0][1], headers, "orders", "GBP")
+    assert r["gross_ex_tax"] == "105.0000" and r["tax"] == "21.0000"
+    assert r["discount_ex_tax"] == "10.0000"  # 12 x 105 / 126
+
+
+@pytest.mark.req("REQ-186")
+def test_amazon_report_with_two_accounts_needs_the_account_for_this_store():
+    text = "\n".join([AMZ_HEADER, amz("PWF", "Shipped"), amz("RPW", "Shipped", order="X")])
+    with pytest.raises(dom.UploadError) as exc:
+        dom.read_file(text, "orders", tz="Europe/London")
+    assert exc.value.code == "IMPORT_FORMAT" and "PWF" in exc.value.message
+    with pytest.raises(dom.UploadError) as exc:
+        dom.read_file(text, "orders", tz="Europe/London", account="NOPE")
+    assert exc.value.code == "IMPORT_FORMAT"
+    with pytest.raises(dom.UploadError) as exc:  # only the orders report has an Amazon form
+        dom.read_file(text, "refunds", tz="Europe/London", account="PWF")
+    assert exc.value.code == "IMPORT_COLUMNS"

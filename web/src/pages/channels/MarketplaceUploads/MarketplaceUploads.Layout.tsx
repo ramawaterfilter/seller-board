@@ -72,6 +72,7 @@ export function MarketplaceUploads(p: MarketplaceUploadsProps) {
   const [chosenStore, setChosenStore] = useState('');
   const [type, setType] = useState<ReportType>('orders');
   const [file, setFile] = useState({ name: '', content: '' });
+  const [account, setAccount] = useState('');
   const [fileError, setFileError] = useState('');
   const [result, setResult] = useState<ImportResult | null>(null);
   const [validated, setValidated] = useState('');
@@ -86,11 +87,12 @@ export function MarketplaceUploads(p: MarketplaceUploadsProps) {
   const selectedStore = stores.find(s => s.id === chosenStore) ?? stores[0];
   const store = selectedStore?.id ?? '';
   const tzOf = (storeId: string) => allStores.find(s => s.id === storeId)?.timezone ?? FALLBACK_TZ;
-  const key = `${store}:${type}:${file.content}`;
+  const amazonOrders = market === 'amazon' && type === 'orders';
+  const key = `${store}:${type}:${account}:${file.content}`;
   const clean = !!result?.can_commit && validated === key;
   const reset = () => { setResult(null); setValidated(''); };
   const go = (mode: 'validate_only' | 'commit') => void run(async () => {
-    const r = await send<ImportResult>('POST', BASE, p.workspace, p.csrf, { mode, store_id: store, report_type: type, file_name: file.name, content: file.content });
+    const r = await send<ImportResult>('POST', BASE, p.workspace, p.csrf, { mode, store_id: store, report_type: type, file_name: file.name, content: file.content, ...(amazonOrders && account.trim() ? { account: account.trim() } : {}) });
     setResult(r);
     setValidated(mode === 'validate_only' && r.can_commit ? key : '');
   });
@@ -143,8 +145,11 @@ export function MarketplaceUploads(p: MarketplaceUploadsProps) {
               if (f.size > MAX_BYTES) { setFile({ name: f.name, content: '' }); setFileError(fileProblem(f.size, '')); return; }
               void f.text().then(content => { setFile({ name: f.name, content }); setFileError(fileProblem(f.size, content)); });
             }} />}</Field>
+          {amazonOrders && <Field label="Account value · only for Amazon's native All Orders report with an Account column">{c => <Input {...c} value={account} maxLength={50}
+            placeholder="e.g. PWF" disabled={!p.canWrite} onChange={e => { setAccount(e.target.value); reset(); }} />}</Field>}
         </div>
         <Text as="p" size="md">{REPORTS[type].guide}</Text>
+        {amazonOrders && <Text as="p" size="md">Amazon's native All Orders report is also accepted here: only shipped lines import (pending and cancelled lines wait for the next report), shipping charged to the buyer counts in sales, promotions are taken ex tax, costs stay blank and fees_complete is no. One seller account is one store, so enter the Account value when the file holds several.</Text>}
         <details>
           <summary><Text size="md" weight="medium">Settlement linkage and field definitions</Text></summary>
           <Text as="p" size="md">On each order, refund or fee, fill both settlement_id and settlement_amount only when the source explicitly identifies that cash movement; otherwise leave both blank. A positive settlement_amount increases the deposit, a negative one reduces it. This cash amount is independent of the profit expense amount. Refunds and fees use their own dates. Settlement deposits never enter sales, orders or profit.</Text>
