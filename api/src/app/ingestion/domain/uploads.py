@@ -31,7 +31,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from app.ingestion.domain import amazon_report
+from app.ingestion.domain import amazon_report, amazon_transaction
 from app.ledger.domain.facts import Fee, Order, OrderLine, Refund
 
 MAX_BYTES, MAX_ROWS, PREVIEW_ROWS = 3_000_000, 5_000, 100
@@ -118,10 +118,15 @@ def template(report_type: str, example: bool) -> tuple[str, str]:
 
 # ---- parsing --------------------------------------------------------------------------------
 def read_file(
-    content: str, report_type: str, tz: str = "UTC", account: str | None = None
+    content: str,
+    report_type: str,
+    tz: str = "UTC",
+    account: str | None = None,
+    currency: str = "",
 ) -> tuple[list[str], list[tuple[int, list[str]]], list[str]]:
     """(headers, [(file row number, cells)], notes) of a CSV / TSV text; blank rows are skipped.
-    An Amazon "All Orders" report is mapped onto the orders template first (`amazon_all_orders`)."""
+    Amazon's native All Orders report (orders) and Date Range transaction report (any type) are
+    mapped onto the templates first (`amazon_report`, `amazon_transaction`)."""
     if len(content.encode()) > MAX_BYTES:
         raise UploadError("IMPORT_TOO_LARGE", "Files up to 3 MB are accepted.")
     text = content.lstrip("\ufeff")
@@ -142,11 +147,17 @@ def read_file(
     if len(headers) != len(set(headers)):
         raise UploadError("IMPORT_COLUMNS", "Duplicate column headers are not supported.")
     notes: list[str] = []
-    if report_type == "orders" and amazon_report.MARKERS <= set(headers):
-        try:
+    try:
+        if report_type == "orders" and amazon_report.MARKERS <= set(headers):
             return amazon_report.to_orders_template(headers, rows[1:], tz, account)
-        except amazon_report.FileError as exc:
-            raise UploadError(exc.code, exc.message) from None
+        for i, (_, cells) in enumerate(rows[:15]):  # the report starts with preamble lines
+            if amazon_transaction.MARKERS <= {c.strip().lower() for c in cells}:
+                cur = amazon_transaction.report_currency([c for _, c in rows[:i]], currency)
+                return amazon_transaction.to_template(
+                    report_type, [c.strip() for c in cells], rows[i + 1 :], tz, cur
+                )
+    except amazon_report.FileError as exc:
+        raise UploadError(exc.code, exc.message) from None
     expected, optional = COLUMNS[report_type], OPTIONAL.get(report_type, ())
     missing = [h for h in expected if h not in headers]
     unknown = [h for h in headers if h not in expected and h not in optional]
@@ -210,8 +221,9 @@ def normalize(cells: list[str], headers: list[str], report_type: str, currency: 
     if r["currency"] != currency:
         raise RowError("currency", "IMPORT_CURRENCY", f"currency: this store trades in {currency}.")
     if report_type != "settlements":
-        r["order_id"] = _identifier(r["order_id"], "order_id")
-        r["line_id"] = _identifier(r["line_id"], "line_id")
+        store_level = report_type == "fees" and not r["order_id"] and not r["line_id"]
+        r["order_id"] = _identifier(r["order_id"], "order_id", optional=store_level)
+        r["line_id"] = _identifier(r["line_id"], "line_id", optional=store_level)
         r["settlement_id"] = _identifier(r["settlement_id"], "settlement_id", optional=True)
         r["settlement_amount"] = _money(
             r["settlement_amount"], "settlement_amount", optional=True, signed=True
@@ -304,7 +316,9 @@ def line_key(r: dict) -> tuple[str, str]:
 
 
 def reference(report_type: str, r: dict) -> str:
-    return r["settlement_id"] if report_type == "settlements" else r["order_id"]
+    if report_type == "settlements":
+        return r["settlement_id"]
+    return r["order_id"] or r.get("fee_id") or ""
 
 
 # ---- cross-record checks (the mockup's validateLinks) --------------------------------------
@@ -336,11 +350,13 @@ def check_links(report_type: str, accepted: list[tuple[int, dict]], links: Links
             if r["ads"] is not None:
                 ad_days[r["date"]] = ad_days.get(r["date"], ZERO) + Decimal(r["ads"])
             continue
+        reasons = []
         order = links.orders.get(line_key(r))
+        if order is None and r["order_id"] is None:  # store-level fee (no order)
+            order = {"date": r["date"]}
         if order is None:
             errors[n] = "Referenced order/line is not imported for this store. Import orders first."
             continue
-        reasons = []
         if r["date"] < order["date"]:
             reasons.append("Adjustment date precedes its order date.")
         if report_type == "refunds":

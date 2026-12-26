@@ -236,3 +236,118 @@ def test_amazon_report_with_two_accounts_needs_the_account_for_this_store():
     with pytest.raises(dom.UploadError) as exc:  # only the orders report has an Amazon form
         dom.read_file(text, "refunds", tz="Europe/London", account="PWF")
     assert exc.value.code == "IMPORT_COLUMNS"
+
+
+# ---- Amazon "Date Range" transaction report (owner request 2026-12-26) ---------------------
+TXN_HEADER = (
+    '"date/time","settlement id","type","order id","sku","description","quantity","marketplace",'
+    '"fulfilment","order city","order state","order postal","tax collection model",'
+    '"product sales","product sales tax","postage credits","shipping credits tax",'
+    '"gift wrap credits","giftwrap credits tax","promotional rebates","promotional rebates tax",'
+    '"marketplace withheld tax","selling fees","fba fees","other transaction fees","other",'
+    '"total","Transaction status","Transaction Release Date"'
+)
+TXN_PREAMBLE = (
+    '"Includes Amazon Marketplace, Fulfilment by Amazon (FBA), and Amazon Webstore transactions"\n'
+    '"All amounts in GBP, unless specified"\n"Definitions:"\n'
+    '"Other: Includes non-order transaction amounts. See the ""Type"" column."\n'
+)
+
+
+def txn(kind, order="", sku="", desc="Gravity Filter 8 L", qty="", sales="0", tax="0",
+        postage="0", postage_tax="0", promo="0", promo_tax="0", withheld="0", selling="0",
+        fba="0", other_tf="0", other="0", total="0", when="1 Nov 2026 23:30:00 UTC",
+        settlement="SYNTH-STL-T1"):
+    return (
+        f'"{when}","{settlement}","{kind}","{order}","{sku}","{desc}","{qty}","amazon.co.uk",'
+        f'"Amazon","SYNTH Town","","SY1 1AA","","{sales}","{tax}","{postage}","{postage_tax}",'
+        f'"0","0","{promo}","{promo_tax}","{withheld}","{selling}","{fba}","{other_tf}","{other}",'
+        f'"{total}","Released","9 Nov 2026 19:10:51 UTC"'
+    )
+
+
+TXN_REPORT = TXN_PREAMBLE + "\n".join([
+    TXN_HEADER,
+    txn("Order", "SYNTH-AMZ-T1", "SKU-A", qty="1", sales="237.50", tax="47.50", postage="0.31",
+        postage_tax="0.06", selling="-42.75", fba="-5.00", total="237.62"),
+    txn("Order", "SYNTH-AMZ-T1", "SKU-A", qty="1", sales="100", tax="20", selling="-15",
+        total="105"),
+    txn("Order", "SYNTH-AMZ-T2", "SKU-B", qty="1", sales="239.05", tax="47.81", promo="-47.81",
+        promo_tax="-9.56", withheld="-38.25", selling="-20", total="171.24"),
+    txn("Refund", "SYNTH-AMZ-T1", "SKU-A", qty="1", sales="-38.25", tax="-7.65", selling="6.61",
+        other_tf="0.17", total="-39.12", when="12 Nov 2026 08:00:00 UTC"),
+    txn("Service Fee", desc="Cost of Advertising", other_tf="-272.22", other="-54.44",
+        total="-326.66"),
+    txn("Fulfilment by Amazon (FBA) transaction fees",
+        desc="Fulfilment by Amazon (FBA) Inventory Storage Fee", fba="-402.08", total="-402.08"),
+    txn("Transfer", desc="To account ending with: 000", other="-4,113.97", total="-4,113.97",
+        when="15 Nov 2026 10:00:00 UTC", settlement="SYNTH-STL-T2"),
+]) + "\n"  # fmt: skip
+
+
+def txn_rows(report_type, currency="GBP"):
+    headers, rows, notes = dom.read_file(TXN_REPORT, report_type, tz="Europe/London",
+                                         currency=currency)
+    return [dom.normalize(c, headers, report_type, currency) for _, c in rows], notes
+
+
+@pytest.mark.req("REQ-186")
+def test_transaction_report_orders_sum_split_lines_and_net_facilitator_tax():
+    rows, notes = txn_rows("orders")
+    assert [r["order_id"] for r in rows] == ["SYNTH-AMZ-T1", "SYNTH-AMZ-T2"]
+    t1, t2 = rows
+    assert t1["line_id"] == "SKU-A" and t1["quantity"] == "2" and t1["date"] == "2026-11-01"
+    assert t1["gross_ex_tax"] == "337.8100" and t1["tax"] == "67.5600"
+    assert (t1["settlement_id"], t1["settlement_amount"]) == ("SYNTH-STL-T1", "342.6200")
+    assert t2["gross_ex_tax"] == "239.0500" and t2["discount_ex_tax"] == "47.8100"
+    assert t2["tax"] == "0.0000"  # 47.81 - 9.56 promo tax - 38.25 withheld (CALC-113)
+    assert t1["fees_complete"] == "no" and t1["cogs"] is None
+    assert any("3 order, 1 refund, 2 fee or adjustment, 1 transfer" in n for n in notes)
+    assert any("1 split order lines" in n for n in notes)
+
+
+@pytest.mark.req("REQ-186")
+def test_transaction_report_refunds_fees_and_settlements():
+    (r,), _ = txn_rows("refunds")
+    assert r["refund_id"] == "AMZ-REFUND|SYNTH-AMZ-T1|SKU-A|2026-11-12"
+    assert r["refund_ex_tax"] == "38.2500" and r["tax_reversal"] == "7.6500"
+    assert r["returned_quantity"] == "0" and r["cogs_reversal"] is None
+    assert (r["settlement_id"], r["settlement_amount"]) == ("SYNTH-STL-T1", "-39.1200")
+
+    fees, _ = txn_rows("fees")
+    by_desc = {}
+    for f in fees:
+        by_desc.setdefault((f["order_id"], f["description"]), []).append(f["fee_amount"])
+    assert by_desc[("SYNTH-AMZ-T1", "Selling fees")] == ["42.7500", "15.0000", "-6.6100"]
+    assert by_desc[("SYNTH-AMZ-T1", "FBA fees")] == ["5.0000"]
+    assert by_desc[("SYNTH-AMZ-T1", "Other transaction fees")] == ["-0.1700"]
+    assert by_desc[("SYNTH-AMZ-T2", "Selling fees")] == ["20.0000"]
+    ads = next(f for f in fees if f["description"] == "Cost of Advertising")
+    assert ads["order_id"] is None and ads["line_id"] is None
+    assert ads["fee_amount"] == "326.6600" and ads["category"] == "Advertising"
+    storage = next(f for f in fees if "Storage" in f["description"])
+    assert storage["fee_amount"] == "402.0800" and storage["category"] == "Marketplace"
+    assert len({f["fee_id"] for f in fees}) == len(fees) == 8
+    assert dom.reference("fees", ads) == ads["fee_id"]
+    # store-level fees need no order; line fees still do (check_links)
+    links = dom.Links({("SYNTH-AMZ-T1", "SKU-A"): {"date": "2026-11-01"}}, {}, {}, {})
+    bad = dom.check_links("fees", list(enumerate(fees, start=2)), links)
+    assert set(bad) == {n for n, f in enumerate(fees, start=2) if f["order_id"] == "SYNTH-AMZ-T2"}
+    _, numbered, _ = dom.read_file(TXN_REPORT, "fees", tz="Europe/London", currency="GBP")
+    assert [n for n, _ in numbered] == list(range(2, 10))  # unique per batch (upload_record key)
+
+    (s,), _ = txn_rows("settlements")
+    assert (s["settlement_id"], s["date"]) == ("SYNTH-STL-T2", "2026-11-15")
+    assert s["deposit"] == "4113.9700"  # the report's "-4,113.97" transfer, thousands separator
+
+
+@pytest.mark.req("REQ-186")
+def test_transaction_report_takes_its_currency_from_the_preamble():
+    _, rows, _ = dom.read_file(TXN_REPORT, "orders", tz="Europe/London", currency="INR")
+    with pytest.raises(dom.RowError) as exc:
+        dom.normalize(rows[0][1], list(dom.COLUMNS["orders"]), "orders", "INR")
+    assert exc.value.code == "IMPORT_CURRENCY"  # the report says GBP; an INR store refuses it
+    with pytest.raises(dom.UploadError) as exc:
+        dom.read_file(TXN_PREAMBLE + TXN_HEADER + "\n" + txn("Transfer", total="-1") + "\n",
+                      "orders", tz="Europe/London")
+    assert exc.value.code == "IMPORT_FORMAT"
