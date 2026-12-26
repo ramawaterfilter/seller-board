@@ -150,6 +150,7 @@ export function MarketplaceUploads(p: MarketplaceUploadsProps) {
         </div>
         <Text as="p" size="md">{REPORTS[type].guide}</Text>
         {amazonOrders && <Text as="p" size="md">Amazon's native All Orders report is also accepted here: only shipped lines import (pending and cancelled lines wait for the next report), shipping charged to the buyer counts in sales, promotions are taken ex tax, costs stay blank and fees_complete is no. One seller account is one store, so enter the Account value when the file holds several.</Text>}
+        {market === 'amazon' && <Text as="p" size="md">Amazon's monthly transaction report (Payments → Date range reports) is accepted for every report type: upload the same file once as orders, once as fees, once as refunds and once as settlements. Order lines, refund lines, selling / FBA fees, advertising (store-level, no order), adjustments and bank transfers are picked out per type; marketplace-withheld tax nets to zero.</Text>}
         <details>
           <summary><Text size="md" weight="medium">Settlement linkage and field definitions</Text></summary>
           <Text as="p" size="md">On each order, refund or fee, fill both settlement_id and settlement_amount only when the source explicitly identifies that cash movement; otherwise leave both blank. A positive settlement_amount increases the deposit, a negative one reduces it. This cash amount is independent of the profit expense amount. Refunds and fees use their own dates. Settlement deposits never enter sales, orders or profit.</Text>

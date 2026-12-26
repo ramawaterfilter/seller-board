@@ -7,7 +7,7 @@ sent to Amazon or Walmart. The store must have a legal entity and channel `amazo
 ## Preparing the four files
 Download the blank or example template per report type (`GET …/templates/{report_type}`);
 map the native marketplace report into it first - native downloads are not accepted, except the
-Amazon All Orders report for orders (below). UTF-8 CSV
+Amazon All Orders report (orders) and the Amazon transaction report (all types), below. UTF-8 CSV
 or TSV, header row exactly as the template (no extra, missing or duplicate columns), at most
 3 MB and 5,000 data rows, no cell starting with `=`, `+` or `@`. Amounts: digits with up to
 4 decimals, no symbols or thousands separators; `currency` must be the store currency
@@ -41,6 +41,27 @@ Amazon store without re-mapping; it is converted to the template above on the se
   must be narrowed with the page's *Account value* field when the file holds several values
   (`IMPORT_FORMAT` otherwise). Buyer and shipping-address columns are never read or stored; only
   the file's SHA-256 is kept with the batch.
+
+### Amazon "Date Range" transaction report (owner request 2026-12-26)
+The monthly transaction download (Payments → Reports repository → Transaction; preamble lines,
+then `date/time`, `settlement id`, `type`, `order id`, `sku`, `product sales`, `selling fees`,
+`fba fees`, `total`, ...) is accepted for **every** report type of an Amazon store. Upload the
+same file once per type; each pass picks its lines (`ingestion/domain/amazon_transaction.py`):
+
+| Type | Lines used | Mapping |
+|---|---|---|
+| orders | `Order` | one row per order x SKU (split lines summed); `gross_ex_tax` = product sales + postage + gift-wrap credits; `discount_ex_tax` = −promotional rebates; `tax` = the tax columns + promotional rebates tax + marketplace withheld tax (facilitator tax nets to zero, CALC-113); `settlement_amount` = line total (after fees); `fees_complete` = no |
+| refunds | `Refund` | `refund_id` = `AMZ-REFUND\|order\|sku\|day`; `refund_ex_tax`, `tax_reversal` = the negated revenue / tax columns; `returned_quantity` = 0 (resalable units unknown) |
+| fees | `Order` + `Refund` fee columns; every other non-`Transfer` line | selling / FBA / other fees per order line (positive on a refund line = reversal); advertising, FBA inventory, voucher, adjustment lines are **store-level fees without an order** (`order_id` and `line_id` blank); `Cost of Advertising` → category Advertising (ad spend, CALC-079) |
+| settlements | `Transfer` | `deposit` = −total (money moved to the bank) |
+
+The report's currency comes from its preamble ("All amounts in GBP") and must equal the store
+currency. Dates convert from the report's UTC stamps to the store timezone. Prepared rows are
+numbered 2.. in file order (one file line can yield several fee rows). Buyer city / postcode
+columns are never read. Fee rows carry no settlement link (the order row already does).
+
+Template change: a fees row may leave `order_id` and `line_id` blank together for a store-level
+fee; such rows skip the order link check.
 
 ## Validate, then commit
 `mode=validate_only` returns the preview (first 100 rows), row errors, warnings and

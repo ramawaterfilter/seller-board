@@ -465,3 +465,61 @@ def test_amazon_all_orders_report_imports_shipped_lines_of_one_account(env):
         "'SYNTH-AMZ-%'",
     )
     assert row == [("SYNTH-AMZ-901", "2026-11-05", "10000.0000")]
+
+
+def _txn(kind, order, sku, qty, sales, tax, selling, fba, other, total, desc="Gravity Filter",
+         when="5 Nov 2026 10:00:00 UTC", settlement="SYNTH-STL-TX1"):
+    return (
+        f'"{when}","{settlement}","{kind}","{order}","{sku}","{desc}","{qty}","amazon.in",'
+        f'"Amazon","SYNTH Town","","560001","","{sales}","{tax}","0","0","0","0","0","0","0",'
+        f'"{selling}","{fba}","0","{other}","{total}","Released","9 Nov 2026 19:10:51 UTC"'
+    )
+
+
+TXN_REPORT = (
+    '"Includes Amazon Marketplace, Fulfilment by Amazon (FBA), and Amazon Webstore transactions"\n'
+    '"All amounts in INR, unless specified"\n"Definitions:"\n'
+    '"date/time","settlement id","type","order id","sku","description","quantity","marketplace",'
+    '"fulfilment","order city","order state","order postal","tax collection model",'
+    '"product sales","product sales tax","postage credits","shipping credits tax",'
+    '"gift wrap credits","giftwrap credits tax","promotional rebates","promotional rebates tax",'
+    '"marketplace withheld tax","selling fees","fba fees","other transaction fees","other",'
+    '"total","Transaction status","Transaction Release Date"\n'
+    + _txn("Order", "SYNTH-AMZ-T801", "SKU-GF-17L", 1, "10000", "1800", "-1500", "-300", "0",
+           "10000") + "\n"
+    + _txn("Service Fee", "", "", "", "0", "0", "0", "0", "-700", "-700",
+           desc="Cost of Advertising") + "\n"
+    + _txn("Transfer", "", "", "", "0", "0", "0", "0", "-9300", "-9300", desc="To account ending",
+           settlement="SYNTH-STL-TX2") + "\n"
+)
+
+
+def test_amazon_transaction_report_feeds_orders_fees_and_settlements(env):
+    """Owner request 2026-12-26: the monthly transaction download is accepted for every report
+    type; store-level fees (advertising) need no order (REQ-186, CALC-079)."""
+    before = metrics(env)
+    orders = upload(env, "orders", TXN_REPORT, file_name="2026NovMonthlyTransaction.csv")
+    assert orders.status_code == 200, orders.text
+    assert orders.json()["new_count"] == 1
+    assert any("Amazon transaction report detected" in w for w in orders.json()["warnings"])
+    mid = metrics(env)
+    assert amount(mid["sales"]) == amount(before["sales"]) + Decimal("11800")
+
+    fees = upload(env, "fees", TXN_REPORT, file_name="2026NovMonthlyTransaction.csv")
+    assert fees.status_code == 200, fees.text
+    assert fees.json()["new_count"] == 3  # selling, FBA, advertising (store-level)
+    after = metrics(env)
+    assert amount(after["ad_cost"]) == amount(mid["ad_cost"]) + Decimal("700")  # CALC-079
+    assert amount(after["sales"]) == amount(mid["sales"])
+    assert sql(
+        env,
+        "SELECT count(*) FROM ledger.fee_event WHERE store_id = CAST(:store AS uuid)"
+        " AND order_id IS NULL AND amount <> 0",
+    )[0][0] == 0  # advertising is ad spend, not a fee event; line fees carry their order
+
+    settled = upload(env, "settlements", TXN_REPORT, file_name="2026NovMonthlyTransaction.csv")
+    assert settled.status_code == 200, settled.text
+    recon = call(env, "GET", "/marketplace-uploads/reconciliation")
+    assert recon.status_code == 200, recon.text
+    assert any(i["settlement_id"] == "SYNTH-STL-TX2" and i["deposit"]["amount"] == "9300.0000"
+               for i in recon.json()["items"])

@@ -66,7 +66,7 @@ All under `/api/v1`. Shopify routes need `connectors.manage` for the connection'
 | GET | `/courier/status` | (router) | |
 | GET | `/marketplace-uploads/templates/{report_type}?example=` | `uploads.template` | |
 | GET | `/marketplace-uploads`, `/marketplace-uploads/reconciliation` | `uploads.overview`, `uploads.reconciliation` | |
-| POST | `/marketplace-uploads` (`validate_only` \| `commit`; optional `account` narrows an Amazon All Orders report) | `uploads.import_file` | `IMPORT_TOO_LARGE`, `IMPORT_FORMAT`, `IMPORT_COLUMNS`, `IMPORT_HAS_ERRORS` (row codes incl. `IMPORT_CONFLICT`, `IMPORT_CURRENCY`), `IMPORT_NOTHING_NEW`, `PERIOD_CLOSED`, `STORE_ENTITY_MISSING` |
+| POST | `/marketplace-uploads` (`validate_only` \| `commit`; optional `account` narrows an Amazon All Orders report; the Amazon transaction report is accepted for every type, fees may be store-level) | `uploads.import_file` | `IMPORT_TOO_LARGE`, `IMPORT_FORMAT`, `IMPORT_COLUMNS`, `IMPORT_HAS_ERRORS` (row codes incl. `IMPORT_CONFLICT`, `IMPORT_CURRENCY`), `IMPORT_NOTHING_NEW`, `PERIOD_CLOSED`, `STORE_ENTITY_MISSING` |
 | POST | `/marketplace-uploads/batches/{id}/undo` (users.manage) | `uploads.undo_batch` | `IMPORT_DEPENDENTS`, `INVALID_STATE_TRANSITION` |
 | POST | `/marketplace-uploads/batches/{id}/fee-coverage` | `uploads.confirm_fee_coverage` | `VALIDATION_ERROR`, `INVALID_STATE_TRANSITION` |
 

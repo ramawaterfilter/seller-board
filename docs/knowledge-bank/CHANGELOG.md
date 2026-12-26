@@ -1862,3 +1862,12 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   Optional `account` on the upload body narrows a multi-account export (one account = one store);
   the page shows an *Account value* field for Amazon orders. Notes return as warnings. Buyer and
   address columns are never read. Tests: 3 domain, 1 API, 1 web.
+
+## 2026-12-26 — SCR-138 accepts Amazon's monthly transaction report for every type (WP-23, REQ-186)
+- `ingestion/domain/amazon_transaction.py`: the Date Range transaction download (preamble +
+  settlement lines) maps to orders (order x SKU, split lines summed, facilitator tax netted),
+  refunds (returned_quantity 0), fees (per-line selling / FBA / other fees, store-level advertising,
+  FBA inventory, voucher and adjustment lines) and settlements (transfers). Currency from the
+  preamble, dates UTC → store timezone, prepared rows numbered per batch.
+- Fees template: `order_id` / `line_id` may be blank together (store-level fee); the link check
+  skips those rows; `reference` shows the fee id. Tests: 3 domain, 1 API; runbook table.

@@ -200,7 +200,9 @@ def validate(
 ) -> dict:
     """The preview result plus `_accepted` [(row, key, payload)] for the commit."""
     try:
-        headers, rows, notes = dom.read_file(content, report_type, store["timezone"], account)
+        headers, rows, notes = dom.read_file(
+            content, report_type, store["timezone"], account, store["currency"]
+        )
     except dom.UploadError as exc:
         raise AppError(422, exc.code, exc.message) from None
     active = repo.active_records(conn, workspace, store["id"], report_type)
