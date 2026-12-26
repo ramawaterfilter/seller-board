@@ -1871,3 +1871,6 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   preamble, dates UTC → store timezone, prepared rows numbered per batch.
 - Fees template: `order_id` / `line_id` may be blank together (store-level fee); the link check
   skips those rows; `reference` shows the fee id. Tests: 3 domain, 1 API; runbook table.
+- Follow-up (owner upload 2026-12-26): a multi-SKU order whose lines posted on different days
+  failed "Every line of the same order must have the same order date"; every line now takes the
+  order's earliest posted day (the template keeps one date per order). Domain test extended.

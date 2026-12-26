@@ -274,6 +274,8 @@ TXN_REPORT = TXN_PREAMBLE + "\n".join([
         total="105"),
     txn("Order", "SYNTH-AMZ-T2", "SKU-B", qty="1", sales="239.05", tax="47.81", promo="-47.81",
         promo_tax="-9.56", withheld="-38.25", selling="-20", total="171.24"),
+    txn("Order", "SYNTH-AMZ-T2", "SKU-C", qty="1", sales="10", tax="2", total="12",
+        when="3 Nov 2026 09:00:00 UTC"),  # second SKU shipped two days later
     txn("Refund", "SYNTH-AMZ-T1", "SKU-A", qty="1", sales="-38.25", tax="-7.65", selling="6.61",
         other_tf="0.17", total="-39.12", when="12 Nov 2026 08:00:00 UTC"),
     txn("Service Fee", desc="Cost of Advertising", other_tf="-272.22", other="-54.44",
@@ -294,15 +296,16 @@ def txn_rows(report_type, currency="GBP"):
 @pytest.mark.req("REQ-186")
 def test_transaction_report_orders_sum_split_lines_and_net_facilitator_tax():
     rows, notes = txn_rows("orders")
-    assert [r["order_id"] for r in rows] == ["SYNTH-AMZ-T1", "SYNTH-AMZ-T2"]
-    t1, t2 = rows
+    assert [r["order_id"] for r in rows] == ["SYNTH-AMZ-T1", "SYNTH-AMZ-T2", "SYNTH-AMZ-T2"]
+    t1, t2, t2c = rows
+    assert t2c["line_id"] == "SKU-C" and t2c["date"] == t2["date"] == "2026-11-01"  # one date
     assert t1["line_id"] == "SKU-A" and t1["quantity"] == "2" and t1["date"] == "2026-11-01"
     assert t1["gross_ex_tax"] == "337.8100" and t1["tax"] == "67.5600"
     assert (t1["settlement_id"], t1["settlement_amount"]) == ("SYNTH-STL-T1", "342.6200")
     assert t2["gross_ex_tax"] == "239.0500" and t2["discount_ex_tax"] == "47.8100"
     assert t2["tax"] == "0.0000"  # 47.81 - 9.56 promo tax - 38.25 withheld (CALC-113)
     assert t1["fees_complete"] == "no" and t1["cogs"] is None
-    assert any("3 order, 1 refund, 2 fee or adjustment, 1 transfer" in n for n in notes)
+    assert any("4 order, 1 refund, 2 fee or adjustment, 1 transfer" in n for n in notes)
     assert any("1 split order lines" in n for n in notes)
 
 
@@ -321,7 +324,7 @@ def test_transaction_report_refunds_fees_and_settlements():
     assert by_desc[("SYNTH-AMZ-T1", "Selling fees")] == ["42.7500", "15.0000", "-6.6100"]
     assert by_desc[("SYNTH-AMZ-T1", "FBA fees")] == ["5.0000"]
     assert by_desc[("SYNTH-AMZ-T1", "Other transaction fees")] == ["-0.1700"]
-    assert by_desc[("SYNTH-AMZ-T2", "Selling fees")] == ["20.0000"]
+    assert by_desc[("SYNTH-AMZ-T2", "Selling fees")] == ["20.0000"]  # SKU-C line has no fees
     ads = next(f for f in fees if f["description"] == "Cost of Advertising")
     assert ads["order_id"] is None and ads["line_id"] is None
     assert ads["fee_amount"] == "326.6600" and ads["category"] == "Advertising"
