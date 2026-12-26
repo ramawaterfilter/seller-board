@@ -153,19 +153,26 @@ def _orders(typed, cell, tz, currency, counts):
         g["tax"] += sum(_dec(cell(c, k)) for k in TAXES)
         g["promo"] += _dec(cell(c, "promotional rebates"))
         g["total"] += _dec(cell(c, "total"))
+    # lines of one order post on different days (shipments); the template wants one order
+    # date, so every line takes the order's earliest posted day
+    order_day: dict[str, str] = {}
+    for (order_id, _), g in groups.items():
+        order_day[order_id] = min(order_day.get(order_id, g["date"]), g["date"])
     out = []
     for (order_id, sku), g in groups.items():
         settlement = (g["settlement"], _money(g["total"])) if g["total"] >= ZERO else ("", "")
         out.append((g["row"], [
-            order_id, sku, g["date"], sku, g["product"][:200], str(g["qty"]), _money(g["gross"]),
+            order_id, sku, order_day[order_id], sku, g["product"][:200], str(g["qty"]),
+            _money(g["gross"]),
             _money(-g["promo"]), _money(g["tax"]), "", "", "", "", "no", currency, *settlement,
         ]))  # fmt: skip
     merged = counts["order"] - len(out)
     notes = [
         "Order lines: sales include postage and gift-wrap credits; promotional rebates become"
         " the discount; marketplace-withheld tax is netted into the tax column (CALC-113);"
-        " settlement_amount is the line total after Amazon fees; fees_complete = no until the"
-        " fees of this report are uploaded and confirmed."
+        " settlement_amount is the line total after Amazon fees; every line of an order takes"
+        " the order's earliest posted day; fees_complete = no until the fees of this report are"
+        " uploaded and confirmed."
     ]
     if merged:
         notes.append(f"{merged} split order lines were summed into their order x SKU row.")

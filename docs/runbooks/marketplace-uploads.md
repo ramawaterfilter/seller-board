@@ -50,7 +50,7 @@ same file once per type; each pass picks its lines (`ingestion/domain/amazon_tra
 
 | Type | Lines used | Mapping |
 |---|---|---|
-| orders | `Order` | one row per order x SKU (split lines summed); `gross_ex_tax` = product sales + postage + gift-wrap credits; `discount_ex_tax` = −promotional rebates; `tax` = the tax columns + promotional rebates tax + marketplace withheld tax (facilitator tax nets to zero, CALC-113); `settlement_amount` = line total (after fees); `fees_complete` = no |
+| orders | `Order` | one row per order x SKU (split lines summed); `date` = the order's earliest posted day (lines shipped on later days keep that date, since the template has one date per order); `gross_ex_tax` = product sales + postage + gift-wrap credits; `discount_ex_tax` = −promotional rebates; `tax` = the tax columns + promotional rebates tax + marketplace withheld tax (facilitator tax nets to zero, CALC-113); `settlement_amount` = line total (after fees); `fees_complete` = no |
 | refunds | `Refund` | `refund_id` = `AMZ-REFUND\|order\|sku\|day`; `refund_ex_tax`, `tax_reversal` = the negated revenue / tax columns; `returned_quantity` = 0 (resalable units unknown) |
 | fees | `Order` + `Refund` fee columns; every other non-`Transfer` line | selling / FBA / other fees per order line (positive on a refund line = reversal); advertising, FBA inventory, voucher, adjustment lines are **store-level fees without an order** (`order_id` and `line_id` blank); `Cost of Advertising` → category Advertising (ad spend, CALC-079) |
 | settlements | `Transfer` | `deposit` = −total (money moved to the bank) |
