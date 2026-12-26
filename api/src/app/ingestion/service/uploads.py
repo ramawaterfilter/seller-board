@@ -256,10 +256,16 @@ def validate(
         [(n, r) for n, _, r in accepted],
         _links(conn, workspace, store["id"], report_type, payloads),
     )
+    # a marketplace report (notes present) carries refunds and fees of earlier months' orders;
+    # those rows are skipped, not refused, so the rest of the month can be committed
+    skip_unlinked = bool(notes) and report_type in ("refunds", "fees")
     if linked:
         accepted = [a for a in accepted if a[0] not in linked]
+        skipped = {n for n, m in linked.items() if skip_unlinked and m == dom.NOT_IMPORTED}
         for p in preview:
-            if p["row"] in linked:
+            if p["row"] in skipped:
+                p.update(status="skipped", reason="Order not imported here (earlier month).")
+            elif p["row"] in linked:
                 p.update(status="error", reason=linked[p["row"]])
                 errors.append(
                     {
@@ -270,6 +276,12 @@ def validate(
                     }
                 )
         payloads = [r for _, _, r in accepted]
+        if skipped:
+            notes.append(
+                f"{len(skipped)} rows refer to orders not imported for this store (an earlier"
+                " month's orders); they were skipped. Upload that month's report as orders, then"
+                " this file again, to include them."
+            )
     if payloads and report_type != "settlements":  # deposits never enter a period's P&L
         days = sorted(r["date"] for r in payloads)
         require_open(

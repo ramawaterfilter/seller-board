@@ -334,6 +334,9 @@ class Links:
     order_dates: dict[str, str]
 
 
+NOT_IMPORTED = "Referenced order/line is not imported for this store. Import orders first."
+
+
 def check_links(report_type: str, accepted: list[tuple[int, dict]], links: Links) -> dict[int, str]:
     """{file row: reason} for rows that contradict the active records (cumulative, in file
     order so a file that over-refunds names the row that crossed the line)."""
@@ -355,7 +358,7 @@ def check_links(report_type: str, accepted: list[tuple[int, dict]], links: Links
         if order is None and r["order_id"] is None:  # store-level fee (no order)
             order = {"date": r["date"]}
         if order is None:
-            errors[n] = "Referenced order/line is not imported for this store. Import orders first."
+            errors[n] = NOT_IMPORTED
             continue
         if r["date"] < order["date"]:
             reasons.append("Adjustment date precedes its order date.")

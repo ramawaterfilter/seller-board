@@ -32,7 +32,7 @@ const RECON_STATE: Record<ReconciliationItem['state'], { label: string; tone: 's
   variance: { label: 'Variance to review', tone: 'warning' },
   no_linked_movements: { label: 'No linked movements', tone: 'warning' },
 };
-const PREVIEW_TONE = { new: 'success', duplicate: 'neutral', error: 'danger' } as const;
+const PREVIEW_TONE = { new: 'success', duplicate: 'neutral', skipped: 'warning', error: 'danger' } as const;
 const PREVIEW: DataColumn<PreviewRow>[] = [
   { key: 'row', header: 'File row', rowHeader: true, align: 'right', cell: r => r.row },
   { key: 'ref', header: 'Reference', cell: r => r.reference || '—' },
