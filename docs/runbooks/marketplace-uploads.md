@@ -63,6 +63,11 @@ columns are never read. Fee rows carry no settlement link (the order row already
 Template change: a fees row may leave `order_id` and `line_id` blank together for a store-level
 fee; such rows skip the order link check.
 
+Refund and fee rows of a marketplace report whose order is not imported for the store (an
+earlier month's order) are **skipped** with a warning instead of failing the file (preview status
+`skipped`); upload that month's report as orders, then the file again, to include them. Template
+files keep the error. A report whose every refund is of an earlier month has nothing to commit.
+
 ## Validate, then commit
 `mode=validate_only` returns the preview (first 100 rows), row errors, warnings and
 `can_commit`; it writes nothing. `mode=commit` re-runs the same validation and writes only

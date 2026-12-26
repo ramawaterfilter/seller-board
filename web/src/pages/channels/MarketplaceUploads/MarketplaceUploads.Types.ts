@@ -20,7 +20,7 @@ export interface UploadsData {
   summary: { active_records: number; unlinked_records: number; last_import: string | null };
 }
 export interface ImportProblem { row: number; field: string; code: string; message: string }
-export interface PreviewRow { row: number; reference: string; status: 'new' | 'duplicate' | 'error'; reason: string }
+export interface PreviewRow { row: number; reference: string; status: 'new' | 'duplicate' | 'skipped' | 'error'; reason: string }
 export interface ImportResult {
   rows: number; new_count: number; duplicate_count: number; errors: ImportProblem[]; warnings: string[];
   can_commit: boolean; batch_id: string | null; preview: PreviewRow[];

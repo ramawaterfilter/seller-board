@@ -1874,3 +1874,6 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
 - Follow-up (owner upload 2026-12-26): a multi-SKU order whose lines posted on different days
   failed "Every line of the same order must have the same order date"; every line now takes the
   order's earliest posted day (the template keeps one date per order). Domain test extended.
+- Follow-up 2: refund and fee rows of a marketplace report whose order is not imported (an
+  earlier month's order) are skipped with a warning (preview status `skipped`) instead of failing
+  the file; template files keep the `IMPORT_LINK` error. API test extended; runbook.

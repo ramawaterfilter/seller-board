@@ -489,6 +489,9 @@ TXN_REPORT = (
            "10000") + "\n"
     + _txn("Service Fee", "", "", "", "0", "0", "0", "0", "-700", "-700",
            desc="Cost of Advertising") + "\n"
+    # refund of an order placed in an earlier month (not in this report)
+    + _txn("Refund", "SYNTH-AMZ-T700", "SKU-GF-17L", 1, "-5000", "-900", "750", "0", "0",
+           "-5150", when="6 Nov 2026 10:00:00 UTC") + "\n"
     + _txn("Transfer", "", "", "", "0", "0", "0", "0", "-9300", "-9300", desc="To account ending",
            settlement="SYNTH-STL-TX2") + "\n"
 )
@@ -508,6 +511,8 @@ def test_amazon_transaction_report_feeds_orders_fees_and_settlements(env):
     fees = upload(env, "fees", TXN_REPORT, file_name="2026NovMonthlyTransaction.csv")
     assert fees.status_code == 200, fees.text
     assert fees.json()["new_count"] == 3  # selling, FBA, advertising (store-level)
+    assert [p["status"] for p in fees.json()["preview"]].count("skipped") == 1  # old refund fee
+    assert any("skipped" in w for w in fees.json()["warnings"])
     after = metrics(env)
     assert amount(after["ad_cost"]) == amount(mid["ad_cost"]) + Decimal("700")  # CALC-079
     assert amount(after["sales"]) == amount(mid["sales"])
@@ -516,6 +521,12 @@ def test_amazon_transaction_report_feeds_orders_fees_and_settlements(env):
         "SELECT count(*) FROM ledger.fee_event WHERE store_id = CAST(:store AS uuid)"
         " AND order_id IS NULL AND amount <> 0",
     )[0][0] == 0  # advertising is ad spend, not a fee event; line fees carry their order
+
+    refunds = upload(env, "refunds", TXN_REPORT, mode="validate_only",
+                     file_name="2026NovMonthlyTransaction.csv")
+    assert refunds.status_code == 200, refunds.text
+    assert refunds.json()["new_count"] == 0  # the only refund belongs to an earlier month
+    assert refunds.json()["can_commit"] is False and refunds.json()["errors"] == []
 
     settled = upload(env, "settlements", TXN_REPORT, file_name="2026NovMonthlyTransaction.csv")
     assert settled.status_code == 200, settled.text
