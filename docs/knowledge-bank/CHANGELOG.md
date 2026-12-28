@@ -1884,3 +1884,21 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   `docs/superpowers/specs/2026-12-28-b2b-vat-seller-design.md`, plan
   `docs/superpowers/plans/2026-12-28-b2b-vat-seller.md` (4 PRs), CC-002, DECISIONS entry.
   No code yet; tax treatment UNVERIFIED until accountant sign-off.
+
+## 2026-12-28 — CC-002 PR 1: tax regime per entity, VAT rate master, VAT documents (WP-31, REQ-106..108, REQ-113, REQ-180)
+- Migration `0040_b2b_vat_seller`: `tax.entity_setting.tax_regime` (canonical enum, default
+  GST_SELLER) and `vat_number`; `tax.vat_rate` (entity x code, effective dates, maker != checker,
+  no overlap); `vat` / `vat_total` / `freight_vat` / `tax_code` / `vat_rate_id` on B2B documents
+  (CHECKs keep GST heads 0 on a `vat` document and VAT 0 on GST documents); `hsn` and
+  `supplier_state_code` nullable for VAT; `b2b.v_posted_sales_fact` gains `vat` and a country
+  `region_key` for VAT documents. Downgrade re-tightens the CHECKs when no VAT document exists.
+- `tax.domain.gst.tax_split` (4 buckets), `VatRate` / `resolve_vat_rate` (exact code, never a
+  default); `DocTotals.vat_total`; routes `POST /tax/vat-rates`, `/approve`, `GET /tax/masters`
+  lists `vat_rates`; entity settings accept `tax_regime` and `vat_number`.
+- `b2b.service.invoices._context` branches on the entity regime (store currency, `supply_type`
+  `vat`, no state / place of supply / export mode); lines take `tax_code` (422 `TAX_CODE_REQUIRED`)
+  or `hsn`; approval and posting resolve the VAT rate (422 `VAT_RATE_MISSING`, 409
+  `TAX_RATE_CHANGED` on `vat_rate_id`); credit notes reverse VAT; customers carry `currency`
+  (credit limit in that currency) and `vat_number`. Compliance flags skip non-GST entities.
+- Tests: `api/tests/b2b/test_b2b_vat.py` (REQ-113, REQ-107/180, REQ-108, REQ-106),
+  `test_invariant_vat_document_foots`; downgrade / upgrade run on the test database.

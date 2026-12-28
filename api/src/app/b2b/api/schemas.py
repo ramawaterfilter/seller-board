@@ -35,6 +35,8 @@ class CustomerBody(Strict):
     )
     gstin: str | None = Field(default=None, pattern=r"^[0-9]{2}[A-Z0-9]{13}$")
     pan: str | None = Field(default=None, pattern=r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+    vat_number: str | None = Field(default=None, min_length=1, max_length=20)  # CC-002
+    currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")  # the customer's trading currency
     state_code: str | None = Field(default=None, pattern=STATE)
     country: str = Field(default="IN", pattern=r"^[A-Z]{2}$")
     place_of_supply_default: str | None = Field(default=None, pattern=STATE)

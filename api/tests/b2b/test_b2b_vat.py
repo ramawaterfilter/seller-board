@@ -73,6 +73,8 @@ def uk(env):
             "customer_type": "dealer",
             "gst_registration_type": "unregistered",
             "country": "GB",
+            "currency": "GBP",
+            "vat_number": "GB SYNTH 456",
             "credit_terms_days": 30,
         },
     ).json()["id"]
@@ -159,4 +161,43 @@ def test_vat_entity_invoice_draft_approve_post(env, uk):
     # a GST entity refuses a tax code
     gst = {"customer_id": str(env["customers"]["C-001"]), "doc_date": DAY, "lines": [{"variant_id": env["variant"], "warehouse_id": env["warehouse"], "hsn": "842121", "tax_code": "STD", "qty": "1", "list_price": "10"}]}
     r = call(env, "maker", "POST", "/b2b/invoices", json=gst)
-    assert r.status_code == 422 and code(r) == "VALIDATION_ERROR"
+    assert r.status_code == 400 and code(r) == "VALIDATION_ERROR"
+
+
+@pytest.mark.req("REQ-108")
+def test_vat_credit_note_negates_vat_in_sales_fact(env, uk):
+    inv = vat_draft(env, uk, lines=[vat_invoice_body(env, uk)["lines"][0] | {"qty": "4", "list_price": "25"}]).json()
+    a = approve(env, inv).json()
+    call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/post", 200, json={"revision": a["revision"], "doc_no": "SYN/26-27/02"})
+    line = call(env, "maker", "GET", f"/b2b/invoices/{inv['id']}", 200).json()["lines"][0]
+    # 1 of 4 units back: 25.00 taxable, 5.00 VAT, 30.00 GBP
+    cn = call(env, "maker", "POST", "/b2b/credit-notes", 201, json={"invoice_id": inv["id"], "doc_date": DAY, "reason": "sales_return", "lines": [{"invoice_line_id": line["id"], "qty": "1"}]}).json()
+    assert cn["grand_total"] == "30.0000"
+    a = call(env, "checker", "POST", f"/b2b/credit-notes/{cn['id']}/approve", 200, json={"revision": cn["revision"]}).json()
+    call(env, "checker", "POST", f"/b2b/credit-notes/{cn['id']}/post", 200, json={"revision": a["revision"]})
+    listed = next(n for n in call(env, "maker", "GET", "/b2b/invoices", 200).json()["credit_notes"] if n["id"] == cn["id"])
+    assert (listed["taxable_total"], listed["vat_total"], listed["cgst_total"], listed["currency"]) == ("25.0000", "5.0000", "0.0000", "GBP")
+    # the bound trigger still holds on VAT documents
+    r = call(env, "maker", "POST", "/b2b/credit-notes", json={"invoice_id": inv["id"], "doc_date": DAY, "reason": "sales_return", "lines": [{"invoice_line_id": line["id"], "qty": "4"}]})
+    assert r.status_code == 422 and code(r) == "CN_EXCEEDS_INVOICE"
+    with env["engine"].begin() as conn:
+        conn.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(env["workspace"])})
+        rows = conn.execute(
+            text("""SELECT doc_kind, taxable, vat, cgst + sgst + igst, region_key, currency
+                    FROM b2b.v_posted_sales_fact WHERE doc_id IN (:i, :n) ORDER BY doc_kind, taxable DESC"""),
+            {"i": inv["id"], "n": cn["id"]},
+        ).all()
+    assert [tuple(map(str, r)) for r in rows] == [
+        ("credit_note", "-25.0000", "-5.0000", "0.0000", "GB", "GBP"),
+        ("invoice", "100.0000", "20.0000", "0.0000", "GB", "GBP"),
+    ]
+
+
+@pytest.mark.req("REQ-106")
+def test_vat_customer_without_gstin(env, uk):
+    cust = next(c for c in call(env, "maker", "GET", "/b2b/customers", 200).json()["items"] if str(c["id"]) == uk["customer"])
+    assert (cust["currency"], cust["vat_number"], cust["gstin"], cust["country"]) == ("GBP", "GB SYNTH 456", None, "GB")
+    # the credit limit is kept in the customer's currency, and the number is editable
+    r = call(env, "maker", "PATCH", f"/b2b/customers/{uk['customer']}", 200, json={"revision": cust["revision"], "credit_limit": "5000", "vat_number": "GB SYNTH 789"}).json()
+    cust = next(c for c in call(env, "maker", "GET", "/b2b/customers", 200).json()["items"] if str(c["id"]) == uk["customer"])
+    assert (cust["credit_limit"], cust["credit_limit_currency"], cust["vat_number"], cust["revision"]) == ("5000.0000", "GBP", "GB SYNTH 789", r["revision"])

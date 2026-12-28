@@ -111,9 +111,9 @@ def _lines(conn, workspace, raw: list[dict], supply: str) -> list[dict]:
                 raise AppError(422, "TAX_CODE_REQUIRED", "Every line of a VAT invoice needs a tax code.")
             ln["hsn"] = None
         elif ln.get("tax_code"):
-            raise AppError(422, "VALIDATION_ERROR", "Tax codes apply only to VAT entities; use HSN.")
+            raise AppError(400, "VALIDATION_ERROR", "Tax codes apply only to VAT entities; use HSN.")
         elif not ln.get("hsn"):
-            raise AppError(422, "VALIDATION_ERROR", "Every line of a GST invoice needs an HSN.")
+            raise AppError(400, "VALIDATION_ERROR", "Every line of a GST invoice needs an HSN.")
     return raw
 
 

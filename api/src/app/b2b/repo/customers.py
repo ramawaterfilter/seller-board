@@ -83,7 +83,7 @@ def update(conn, workspace, customer_id, merged: dict) -> None:
             "id": customer_id,
             "ws": workspace,
             **merged,
-            "limit_ccy": None if merged["credit_limit"] is None else "INR",
+            "limit_ccy": None if merged["credit_limit"] is None else merged["currency"],
         },
     )
 

@@ -291,7 +291,7 @@ def list_invoices(conn, workspace, status: str = "") -> list[dict]:
         for r in conn.execute(
             text("""
             SELECT i.id, i.doc_no, i.doc_date, i.status, i.supply_type, i.place_of_supply,
-                   i.taxable_total, i.cgst_total, i.sgst_total, i.igst_total, i.grand_total, i.currency,
+                   i.taxable_total, i.cgst_total, i.sgst_total, i.igst_total, i.vat_total, i.grand_total, i.currency,
                    i.dedup_status, i.external_ref, i.revision, i.source, i.discount_reason, c.legal_name AS customer,
                    c.customer_code, m.display_name AS maker, k.display_name AS checker,
                    i.maker_id, i.checker_id, e.name AS entity
@@ -340,7 +340,7 @@ def detail_parts(conn, invoice_id) -> tuple[list[dict], list[dict], list[dict]]:
                     JOIN inv.warehouse w ON w.id = l.warehouse_id
                     WHERE l.invoice_id = :id ORDER BY l.line_no""")
     notes = rows("""SELECT n.id, n.doc_no, n.doc_date, n.status, n.reason, n.gst_adjusted, n.taxable_total,
-                      n.cgst_total, n.sgst_total, n.igst_total, n.grand_total, n.revision, n.maker_id,
+                      n.cgst_total, n.sgst_total, n.igst_total, n.vat_total, n.grand_total, n.revision, n.maker_id,
                       n.checker_id, n.gst_deadline
                     FROM b2b.credit_note n WHERE n.linked_invoice_id = :id AND n.deleted_at IS NULL
                     ORDER BY n.created_at""")
