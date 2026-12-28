@@ -1960,3 +1960,9 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   `test_import_template_vat_lines` (REQ-109); b2b + architecture + error codes 76 passed; web
   `src/pages/b2b` 26 passed; ruff, tsc, eslint, register, 155/155 vectors, cassette scan clean.
 
+## 2026-12-28 — Connectors screen 500 after a marketplace upload (WP-23, WP-04, REQ-186)
+- `ingestion/repo/connectors.py`: the store's hidden upload row (`config.manual_marketplace_upload`,
+  no `shop_domain`) is excluded from `list_permitted` and `get`, like the manual ad-spend row.
+  `GET /connectors/shopify` answered 500 (`KeyError: 'shop_domain'`) on the office server once the
+  Amazon UK store had an upload. Test `test_hidden_upload_connector_is_not_a_shopify_connection`.
+

@@ -276,6 +276,22 @@ def test_validate_only_writes_nothing_and_commit_books_orders(env):
     env["orders_batch"] = batch["id"]
 
 
+@pytest.mark.req("REQ-186")
+def test_hidden_upload_connector_is_not_a_shopify_connection(env):
+    """The store's hidden upload row (config manual_marketplace_upload, no shop_domain) must not
+    reach the connectors screen: GET /connectors/shopify answered 500 on the office server once an
+    Amazon upload existed (2026-12-28)."""
+    upload(env, "orders", ORDERS)  # creates the store's hidden row on first use (a repeat is fine)
+    hidden = env["engine"].connect().execute(
+        text("SELECT id FROM ing.connector WHERE config->>'manual_marketplace_upload' IS NOT NULL")
+    ).scalars().first()
+    assert hidden is not None
+    r = call(env, "GET", "/connectors/shopify")
+    assert r.status_code == 200, r.text
+    assert all("shop_domain" in c for c in r.json()["connections"])
+    assert call(env, "GET", f"/connectors/shopify/{hidden}").status_code == 404
+
+
 def test_identical_rows_are_duplicates_and_changed_rows_conflict(env):
     again = upload(env, "orders", ORDERS, mode="validate_only").json()
     assert (again["new_count"], again["duplicate_count"], again["can_commit"]) == (0, 3, False)

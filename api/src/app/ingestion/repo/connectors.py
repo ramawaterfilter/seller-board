@@ -12,7 +12,8 @@ async def list_permitted(session, workspace, user_id):
             await session.execute(
                 text("""
             SELECT c.* FROM ing.connector c WHERE c.workspace_id=:ws
-              AND c.config->>'manual_ad_spend' IS NULL AND EXISTS (
+              AND c.config->>'manual_ad_spend' IS NULL
+              AND c.config->>'manual_marketplace_upload' IS NULL AND EXISTS (
               SELECT 1 FROM ws.permission_scope p WHERE p.workspace_id=c.workspace_id
                 AND p.user_id=:user AND p.function_code IN ('*','connectors.manage')
                 AND p.product_scope='*'
@@ -41,9 +42,12 @@ async def get(session, workspace, connector_id, *, lock=False):
         (
             await session.execute(
                 text(
-                    # the hidden manual ad-spend connector is no connection (404, not a 500)
+                    # hidden rows (manual ad spend, marketplace uploads) are no connection:
+                    # 404, not a 500
                     "SELECT * FROM ing.connector WHERE id=:id AND workspace_id=:ws"
-                    " AND config->>'manual_ad_spend' IS NULL" + (" FOR UPDATE" if lock else "")
+                    " AND config->>'manual_ad_spend' IS NULL"
+                    " AND config->>'manual_marketplace_upload' IS NULL"
+                    + (" FOR UPDATE" if lock else "")
                 ),
                 {"id": connector_id, "ws": workspace},
             )
