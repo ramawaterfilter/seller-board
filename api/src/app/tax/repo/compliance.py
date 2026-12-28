@@ -22,7 +22,7 @@ def posted_invoices(conn, workspace):
                i.legal_entity_id, c.legal_name AS customer, s.aato_cr,
                COALESCE(s.ewb_threshold, 50000) AS ewb_threshold,
                COALESCE(s.irn_required_aato_cr, 5) AS irn_req, COALESCE(s.irn_late_aato_cr, 10) AS irn_late,
-               COALESCE(s.irn_report_days, 30) AS irn_days,
+               COALESCE(s.irn_report_days, 30) AS irn_days, COALESCE(s.tax_regime, 'GST_SELLER') AS tax_regime,
                ARRAY(SELECT l.hsn FROM b2b.invoice_line l WHERE l.invoice_id = i.id) AS hsn
         FROM b2b.invoice i JOIN b2b.customer c ON c.id = i.customer_id
         LEFT JOIN tax.entity_setting s ON s.legal_entity_id = i.legal_entity_id

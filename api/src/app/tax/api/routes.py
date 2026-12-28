@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from app.b2b.service import masters as b2b_masters
 from app.platform.http.deps import require_permission, selected_workspace
 from app.platform.http.records import run_read, run_write
-from app.tax.api.schemas import LutBody, RateBody, Revision, SeriesBody, SettingBody
+from app.tax.api.schemas import LutBody, RateBody, Revision, SeriesBody, SettingBody, VatRateBody
 from app.tax.service import masters as svc
 
 router = APIRouter(prefix="/tax", tags=["tax"])
@@ -26,6 +26,7 @@ async def masters(request: Request, workspace=Depends(selected_workspace), user=
         workspace,
         lambda c: {
             "rates": svc.list_rates(c, workspace),
+            "vat_rates": svc.list_vat_rates(c, workspace),
             "settings": svc.entity_settings(c, workspace),
             "luts": svc.list_luts(c, workspace),
             "series": b2b_masters.lookups(c, workspace)["series"],
@@ -79,6 +80,41 @@ async def approve_rate(
         lambda c: svc.approve_rate(c, workspace, user["id"], rate_id, body.revision),
         "tax.hsn_rate_approved",
         "hsn_rate",
+    )
+
+
+@router.post("/vat-rates", status_code=201)
+async def propose_vat_rate(
+    body: VatRateBody, request: Request, workspace=Depends(selected_workspace), user=Depends(WRITE)
+):
+    """CC-002: propose a VAT rate for an entity's tax code (a second person approves)."""
+    data = body.model_dump()
+    return await run_write(
+        request,
+        workspace,
+        user,
+        lambda c: svc.propose_vat_rate(c, workspace, user["id"], data),
+        "tax.vat_rate_proposed",
+        "vat_rate",
+        after=data,
+    )
+
+
+@router.post("/vat-rates/{rate_id}/approve")
+async def approve_vat_rate(
+    rate_id: UUID,
+    body: Revision,
+    request: Request,
+    workspace=Depends(selected_workspace),
+    user=Depends(APPROVE),
+):
+    return await run_write(
+        request,
+        workspace,
+        user,
+        lambda c: svc.approve_vat_rate(c, workspace, user["id"], rate_id, body.revision),
+        "tax.vat_rate_approved",
+        "vat_rate",
     )
 
 

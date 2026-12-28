@@ -1,0 +1,113 @@
+# ruff: noqa: E501, F811
+"""CC-002 (owner decision 2026-12-28): B2B documents of a VAT_SELLER entity against PostgreSQL 16.
+A GB entity invoices in its B2B store's currency (GBP) with one VAT rate per line from the
+effective-dated tax.vat_rate master; CGST/SGST/IGST stay 0; the Indian GST path is untouched
+(test_b2b_api.py). Synthetic data only (SYNTH Water UK, SYNTH Dealer Ltd, @example.test users).
+Reuses the module fixture and helpers of test_b2b_api.py (pytest prepends this directory)."""
+
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import text
+from test_b2b_api import DAY, call, code, env  # noqa: F401  (env: the module fixture)
+
+pytestmark = pytest.mark.db
+RATE_NOTE = "Synthetic UK standard rate - not accountant-confirmed"
+
+
+@pytest.fixture(scope="module")
+def uk(env):
+    """A GB legal entity with a GBP B2B store (SQL), its VAT regime and invoice series (API) and
+    one unregistered dealer customer (API). Returned ids are strings."""
+    entity, store = uuid4(), uuid4()
+    with env["engine"].begin() as conn:
+        conn.execute(
+            text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(env["workspace"])}
+        )
+        conn.execute(
+            text("INSERT INTO ws.legal_entity (id, workspace_id, name, country) VALUES (:id, :ws, 'SYNTH Water UK', 'GB')"),
+            {"id": entity, "ws": env["workspace"]},
+        )
+        conn.execute(
+            text("""INSERT INTO ws.store (id, workspace_id, name, channel, market, currency, timezone, legal_entity_id, tax_basis)
+                    VALUES (:id, :ws, 'B2B UK (SYNTH)', 'b2b', 'GB', 'GBP', 'Europe/London', :e, 'exclusive')"""),
+            {"id": store, "ws": env["workspace"], "e": entity},
+        )
+    settings = call(env, "maker", "GET", "/tax/masters", 200).json()["settings"]
+    mine = next(s for s in settings if str(s["legal_entity_id"]) == str(entity))
+    assert mine["tax_regime"] == "GST_SELLER"  # the default until the owner sets the regime
+    call(
+        env,
+        "maker",
+        "PUT",
+        f"/tax/entity-settings/{entity}",
+        200,
+        json={"revision": mine["revision"], "tax_regime": "VAT_SELLER", "vat_number": "GB SYNTH 123"},
+    )
+    call(
+        env,
+        "maker",
+        "POST",
+        "/tax/doc-series",
+        201,
+        json={"legal_entity_id": str(entity), "fy": "2026-27", "doc_type": "invoice", "prefix": "SYN/26-27/", "numbering_mode": "external"},
+    )
+    call(
+        env,
+        "maker",
+        "POST",
+        "/tax/doc-series",
+        201,
+        json={"legal_entity_id": str(entity), "fy": "2026-27", "doc_type": "credit_note", "prefix": "SYNCN/", "numbering_mode": "internal"},
+    )
+    customer = call(
+        env,
+        "maker",
+        "POST",
+        "/b2b/customers",
+        201,
+        json={
+            "legal_entity_id": str(entity),
+            "customer_code": "UK-D-001",
+            "legal_name": "SYNTH Dealer Ltd",
+            "customer_type": "dealer",
+            "gst_registration_type": "unregistered",
+            "country": "GB",
+            "credit_terms_days": 30,
+        },
+    ).json()["id"]
+    return {"entity": str(entity), "store": str(store), "customer": str(customer)}
+
+
+def vat_rate(env, uk, code_="STD", rate="0.2", **extra):
+    body = {"legal_entity_id": uk["entity"], "code": code_, "rate": rate, "effective_from": "2026-04-01", "source_note": RATE_NOTE} | extra
+    return call(env, "maker", "POST", "/tax/vat-rates", json=body)
+
+
+@pytest.mark.req("REQ-113")
+def test_vat_rate_master_maker_checker_and_regime(env, uk):
+    r = vat_rate(env, uk)
+    assert r.status_code == 201, r.text
+    rate_id = r.json()["id"]
+    listed = next(v for v in call(env, "maker", "GET", "/tax/masters", 200).json()["vat_rates"] if v["id"] == rate_id)
+    assert listed["code"] == "STD" and listed["checker_id"] is None and listed["entity"] == "SYNTH Water UK"
+    # the maker cannot approve their own rate; the checker can
+    r = call(env, "maker", "POST", f"/tax/vat-rates/{rate_id}/approve", json={"revision": 1})
+    assert r.status_code == 403 and code(r) == "MAKER_CHECKER_VIOLATION"
+    call(env, "checker", "POST", f"/tax/vat-rates/{rate_id}/approve", 200, json={"revision": 1})
+    r = call(env, "checker", "POST", f"/tax/vat-rates/{rate_id}/approve", json={"revision": 2})
+    assert r.status_code == 409 and code(r) == "ALREADY_APPROVED"
+    # overlapping dates for the same entity x code are refused; another code is fine
+    r = vat_rate(env, uk, rate="0.05", effective_from="2026-06-01")
+    assert r.status_code == 409 and code(r) == "VAT_RATE_OVERLAP"
+    assert vat_rate(env, uk, code_="ZERO", rate="0").status_code == 201
+    # the regime is on the settings row and in the B2B lookups
+    settings = call(env, "maker", "GET", "/tax/masters", 200).json()["settings"]
+    mine = next(s for s in settings if str(s["legal_entity_id"]) == uk["entity"])
+    assert mine["tax_regime"] == "VAT_SELLER" and mine["vat_number"] == "GB SYNTH 123"
+    entities = call(env, "maker", "GET", "/b2b/lookups", 200).json()["entities"]
+    assert next(e for e in entities if str(e["id"]) == uk["entity"])["tax_regime"] == "VAT_SELLER"
+    assert all(e["tax_regime"] == "GST_SELLER" for e in entities if str(e["id"]) != uk["entity"])
+    # compliance flags (IRN / e-way bill) never look at the VAT entity
+    flags = call(env, "maker", "GET", "/tax/compliance-flags", 200).json()["items"]
+    assert all(f["customer"] != "SYNTH Dealer Ltd" for f in flags)

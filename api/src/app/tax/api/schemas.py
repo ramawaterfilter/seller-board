@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.platform.http.records import AMOUNT
 
 RATE = r"^(0(\.\d{1,6})?|1(\.0{1,6})?)$"
+Regime = Literal["VAT_SELLER", "GST_SELLER", "CONSUMPTION_TAX", "SALES_TAX_MF", "MF_VAT"]
 
 
 class RateBody(BaseModel):
@@ -17,6 +18,19 @@ class RateBody(BaseModel):
     hsn_code: str = Field(pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")
     description: str | None = Field(default=None, max_length=200)
     gst_rate: str = Field(pattern=RATE)
+    effective_from: date
+    effective_to: date | None = None
+    source_note: str = Field(min_length=1, max_length=300)
+
+
+class VatRateBody(BaseModel):
+    """CC-002: one VAT rate per legal entity and tax code, effective-dated, maker != checker."""
+
+    model_config = ConfigDict(extra="forbid")
+    legal_entity_id: UUID
+    code: str = Field(pattern=r"^[A-Z0-9_]{1,16}$")
+    description: str | None = Field(default=None, max_length=200)
+    rate: str = Field(pattern=RATE)
     effective_from: date
     effective_to: date | None = None
     source_note: str = Field(min_length=1, max_length=300)
@@ -42,6 +56,8 @@ class SettingBody(BaseModel):
     tds_threshold: str | None = Field(default=None, pattern=AMOUNT)
     msme_payment_days: int | None = Field(default=None, ge=1, le=365)
     export_realisation_months: int | None = Field(default=None, ge=1, le=36)
+    tax_regime: Regime | None = None
+    vat_number: str | None = Field(default=None, min_length=1, max_length=20)
 
 
 class LutBody(BaseModel):
@@ -56,7 +72,7 @@ class SeriesBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     legal_entity_id: UUID
     fy: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}$")
-    doc_type: Literal["invoice", "credit_note"]
+    doc_type: Literal["invoice", "credit_note", "export_invoice"]
     prefix: str = Field(default="", max_length=15, pattern=r"^[A-Za-z0-9/-]*$")
     pad_width: int = Field(default=5, ge=1, le=10)
     numbering_mode: Literal["external", "internal"] = "external"

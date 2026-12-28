@@ -59,6 +59,33 @@ def resolve_rate(hsn: str, day: date, rates: list[Rate]) -> Rate | None:
     return max(usable, key=lambda r: len(r.hsn_code), default=None)
 
 
+@dataclass(frozen=True)
+class VatRate:
+    id: str
+    code: str
+    rate: Decimal
+    effective_from: date
+    effective_to: date | None
+    approved: bool
+
+
+def resolve_vat_rate(code: str, day: date, rates: list[VatRate]) -> VatRate | None:
+    """CC-002: the approved rate of exactly this tax code valid on `day`; None -> VAT_RATE_MISSING
+    (never a default rate)."""
+    for r in rates:
+        if (
+            r.approved
+            and r.code == code
+            and r.effective_from <= day
+            and (r.effective_to is None or day <= r.effective_to)
+        ):
+            return r
+    return None
+
+
+REGIMES = ("VAT_SELLER", "GST_SELLER", "CONSUMPTION_TAX", "SALES_TAX_MF", "MF_VAT")
+
+
 def supply_type(supplier_state: str, place_of_supply: str | None, export_mode: str | None) -> str:
     """CALC-094 classification. export_mode: None or one of export_lut / export_igst /
     sez_lut / sez_igst."""
