@@ -111,3 +111,52 @@ def test_vat_rate_master_maker_checker_and_regime(env, uk):
     # compliance flags (IRN / e-way bill) never look at the VAT entity
     flags = call(env, "maker", "GET", "/tax/compliance-flags", 200).json()["items"]
     assert all(f["customer"] != "SYNTH Dealer Ltd" for f in flags)
+
+
+def vat_invoice_body(env, uk, **extra):
+    line = {"variant_id": env["variant"], "warehouse_id": env["warehouse"], "tax_code": "STD"}
+    return {
+        "customer_id": uk["customer"],
+        "doc_date": DAY,
+        "lines": [line | {"qty": "2", "list_price": "50"}],
+    } | extra
+
+
+def vat_draft(env, uk, expect=201, **extra):
+    return call(env, "maker", "POST", "/b2b/invoices", expect, json=vat_invoice_body(env, uk, **extra))
+
+
+def approve(env, inv, expect=200):
+    return call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/approve", expect, json={"revision": inv["revision"]})
+
+
+@pytest.mark.req("REQ-107")
+@pytest.mark.req("REQ-180")
+def test_vat_entity_invoice_draft_approve_post(env, uk):
+    # a draft tolerates a tax code without an approved rate; approval does not (never a default rate)
+    red = vat_draft(env, uk, lines=[vat_invoice_body(env, uk)["lines"][0] | {"tax_code": "RED"}]).json()
+    d = call(env, "maker", "GET", f"/b2b/invoices/{red['id']}", 200).json()
+    assert d["rate_missing"] is True and d["supply_type"] == "vat" and d["currency"] == "GBP"
+    r = approve(env, red, None)
+    assert r.status_code == 422 and code(r) == "VAT_RATE_MISSING", r.text
+    # STD 0.20 (approved in the master test): 2 x 50.00 ex VAT -> 100.00 + 20.00 = 120.00 GBP
+    inv = vat_draft(env, uk).json()
+    a = approve(env, inv).json()
+    posted = call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/post", 200, json={"revision": a["revision"], "doc_no": "SYN/26-27/01"}).json()
+    assert posted["doc_no"] == "SYN/26-27/01"
+    d = call(env, "maker", "GET", f"/b2b/invoices/{inv['id']}", 200).json()
+    assert d["status"] == "posted" and d["currency"] == "GBP" and d["fx_rate"] == "1.0000"
+    assert (d["taxable_total"], d["vat_total"], d["grand_total"]) == ("100.0000", "20.0000", "120.0000")
+    assert d["cgst_total"] == d["sgst_total"] == d["igst_total"] == "0.0000"
+    assert d["supplier_state_code"] is None and d["place_of_supply"] is None
+    ln = d["lines"][0]
+    assert ln["tax_code"] == "STD" and ln["hsn"] is None and ln["vat"] == "20.0000" and ln["vat_rate_id"]
+    # the VAT entity refuses GST export modes and lines without a tax code
+    r = vat_draft(env, uk, None, export_mode="export_lut")
+    assert r.status_code == 400 and code(r) == "VALIDATION_ERROR"
+    r = vat_draft(env, uk, None, lines=[{"variant_id": env["variant"], "warehouse_id": env["warehouse"], "hsn": "842121", "qty": "1", "list_price": "10"}])
+    assert r.status_code == 422 and code(r) == "TAX_CODE_REQUIRED"
+    # a GST entity refuses a tax code
+    gst = {"customer_id": str(env["customers"]["C-001"]), "doc_date": DAY, "lines": [{"variant_id": env["variant"], "warehouse_id": env["warehouse"], "hsn": "842121", "tax_code": "STD", "qty": "1", "list_price": "10"}]}
+    r = call(env, "maker", "POST", "/b2b/invoices", json=gst)
+    assert r.status_code == 422 and code(r) == "VALIDATION_ERROR"

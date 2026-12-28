@@ -15,7 +15,8 @@ from app.b2b.repo.invoices import totals_params, write_lines
 from app.b2b.service import masters
 from app.b2b.service.common import dec, guarded, line_rates, load, unique_violation
 from app.errors import AppError
-from app.tax.domain.gst import supply_type
+from app.tax.domain.gst import VAT, supply_type
+from app.tax.service import masters as tax
 
 ZERO = Decimal(0)
 SEZ = {"sez_lut", "sez_igst"}
@@ -32,21 +33,36 @@ def _customer(conn, workspace, customer_id) -> dict:
 
 
 def _context(conn, workspace, customer: dict, body: dict) -> dict:
-    """Seller store, supplier state, place of supply and supply type for a document."""
+    """Seller store, supplier state, place of supply and supply type for a document. A VAT_SELLER
+    entity (CC-002) invoices in its B2B store's currency with one VAT bucket and no GST fields."""
     entity = customer["legal_entity_id"]
     store = repo.b2b_store(conn, workspace, entity)
     if store is None:
         raise AppError(
             422, "B2B_STORE_MISSING", "Add a B2B store for this entity in Account settings first."
         )
+    export_mode = body.get("export_mode")
+    if export_mode not in (None, *SEZ, *EXPORT):
+        raise AppError(400, "VALIDATION_ERROR", "Unknown supply type.")
+    if tax.entity_regime(conn, entity) == "VAT_SELLER":
+        if export_mode is not None:
+            raise AppError(400, "VALIDATION_ERROR", "A VAT entity has no GST export or SEZ mode.")
+        return {
+            "legal_entity_id": entity,
+            "store_id": store["id"],
+            "supplier_state_code": None,
+            "place_of_supply": None,
+            "supply_type": VAT,
+            "doc_type": "invoice",
+            "currency": store["currency"],
+            "fx_rate": Decimal(1),
+            "lut_mode": False,
+        }
     state = repo.supplier_state(conn, entity)
     if state is None:
         raise AppError(
             422, "SUPPLIER_STATE_MISSING", "Set the entity's GST state in Tax masters first."
         )
-    export_mode = body.get("export_mode")
-    if export_mode not in (None, *SEZ, *EXPORT):
-        raise AppError(400, "VALIDATION_ERROR", "Unknown supply type.")
     if export_mode in EXPORT:  # CALC-099: foreign currency at the document rate, no place of supply
         currency = body.get("currency") or customer["currency"]
         rate = (
@@ -69,7 +85,7 @@ def _context(conn, workspace, customer: dict, body: dict) -> dict:
     supply = supply_type(state, pos, export_mode)
     return {
         "legal_entity_id": entity,
-        "store_id": store,
+        "store_id": store["id"],
         "supplier_state_code": state,
         "place_of_supply": pos,
         "supply_type": supply,
@@ -80,7 +96,7 @@ def _context(conn, workspace, customer: dict, body: dict) -> dict:
     }
 
 
-def _lines(conn, workspace, raw: list[dict]) -> list[dict]:
+def _lines(conn, workspace, raw: list[dict], supply: str) -> list[dict]:
     if not raw:
         raise AppError(422, "LINES_REQUIRED", "Add at least one line.")
     if len(raw) > 200:
@@ -90,6 +106,14 @@ def _lines(conn, workspace, raw: list[dict]) -> list[dict]:
     for ln in raw:
         if str(ln["variant_id"]) not in variants or str(ln["warehouse_id"]) not in warehouses:
             raise AppError(400, "VALIDATION_ERROR", "Unknown product or warehouse on a line.")
+        if supply == VAT:  # CC-002: the tax code keys the rate; HSN is not recorded
+            if not ln.get("tax_code"):
+                raise AppError(422, "TAX_CODE_REQUIRED", "Every line of a VAT invoice needs a tax code.")
+            ln["hsn"] = None
+        elif ln.get("tax_code"):
+            raise AppError(422, "VALIDATION_ERROR", "Tax codes apply only to VAT entities; use HSN.")
+        elif not ln.get("hsn"):
+            raise AppError(422, "VALIDATION_ERROR", "Every line of a GST invoice needs an HSN.")
     return raw
 
 
@@ -136,17 +160,17 @@ def _discount_reason(body: dict, over: list[int]) -> str | None:
     return reason
 
 
-def _totals(conn, workspace, doc_date, lines: list[dict], body: dict, supply: str, required: bool):
-    rates = line_rates(conn, workspace, [ln["hsn"] for ln in lines], doc_date, required)
+def _totals(conn, workspace, doc_date, lines: list[dict], body: dict, supply: str, required: bool, entity=None):
+    rates, pcts = line_rates(conn, workspace, lines, doc_date, required, supply, entity)
     ins = [
         LineIn(
             dec(ln["qty"]),
             dec(ln["list_price"]),
             dec(ln.get("disc_pct") or 0),
-            r.gst_rate if r else ZERO,
+            pct if pct is not None else ZERO,
             bool(ln.get("foc")),
         )
-        for ln, r in zip(lines, rates, strict=True)
+        for ln, pct in zip(lines, pcts, strict=True)
     ]
     try:
         totals = compute(
@@ -164,11 +188,11 @@ def _totals(conn, workspace, doc_date, lines: list[dict], body: dict, supply: st
 def create_draft(conn, workspace, user_id, body: dict, source: str = "manual", batch=None) -> dict:
     customer = _customer(conn, workspace, body["customer_id"])
     ctx = _context(conn, workspace, customer, body)
-    lines = _lines(conn, workspace, body["lines"])
+    lines = _lines(conn, workspace, body["lines"], ctx["supply_type"])
     price_list, over = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
     reason = _discount_reason(body, over)
     rates, ins, totals = _totals(
-        conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False
+        conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False, ctx["legal_entity_id"]
     )
     ref = normalise_ref(body.get("external_ref"))
     params = {
@@ -215,11 +239,11 @@ def update_draft(conn, workspace, user_id, invoice_id, body: dict) -> dict:
         raise AppError(409, "B2B_DOC_IMMUTABLE", "Only drafts can be edited; reopen it first.")
     customer = _customer(conn, workspace, body["customer_id"])
     ctx = _context(conn, workspace, customer, body)
-    lines = _lines(conn, workspace, body["lines"])
+    lines = _lines(conn, workspace, body["lines"], ctx["supply_type"])
     price_list, over = _fill_prices(conn, workspace, customer, ctx, body["doc_date"], lines)
     reason = _discount_reason(body, over)
     rates, ins, totals = _totals(
-        conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False
+        conn, workspace, body["doc_date"], lines, body, ctx["supply_type"], False, ctx["legal_entity_id"]
     )
     ref = normalise_ref(body.get("external_ref"))
     try:
@@ -314,5 +338,7 @@ def detail(conn, workspace, invoice_id) -> dict:
         "lines": lines,
         "credit_notes": notes,
         "dedup_checks": checks,
-        "rate_missing": any(ln["hsn_rate_id"] is None for ln in lines),
+        "rate_missing": any(
+            ln["hsn_rate_id"] is None and ln["vat_rate_id"] is None for ln in lines
+        ),
     }

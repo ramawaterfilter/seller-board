@@ -116,7 +116,8 @@ class PriceListImportBody(Strict):
 
 class LineBody(Strict):
     variant_id: UUID
-    hsn: str = Field(pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")
+    hsn: str | None = Field(default=None, pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")  # GST entities
+    tax_code: str | None = Field(default=None, pattern=r"^[A-Z0-9_]{1,16}$")  # VAT (CC-002)
     qty: str = Field(pattern=QTY)
     list_price: str | None = Field(default=None, pattern=AMOUNT)  # None: customer's price list
     disc_pct: str = Field(default="0", pattern=PCT)

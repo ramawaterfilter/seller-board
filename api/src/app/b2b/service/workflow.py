@@ -55,7 +55,7 @@ def approve(conn, workspace, user_id, invoice_id, revision: int) -> dict:
         raise AppError(409, "INVALID_STATE_TRANSITION", "Only drafts can be approved.")
     lines = repo.stored_lines(conn, invoice_id)
     rates, ins, totals = _totals(
-        conn, workspace, inv["doc_date"], lines, inv, inv["supply_type"], True
+        conn, workspace, inv["doc_date"], lines, inv, inv["supply_type"], True, inv["legal_entity_id"]
     )
     lut = None
     if inv["supply_type"] in ("sez_lut", "export_lut"):
@@ -110,13 +110,18 @@ def post(conn, workspace, user_id, invoice_id, revision: int, doc_no: str | None
     require_open_period(conn, workspace, inv["store_id"], inv["doc_date"])
     lines = repo.stored_lines(conn, invoice_id)
     rates, _, totals = _totals(
-        conn, workspace, inv["doc_date"], lines, inv, inv["supply_type"], True
+        conn, workspace, inv["doc_date"], lines, inv, inv["supply_type"], True, inv["legal_entity_id"]
     )
-    if any(str(r.id) != str(ln["hsn_rate_id"]) for r, ln in zip(rates, lines, strict=True)):
+    key = "vat_rate_id" if inv["supply_type"] == "vat" else "hsn_rate_id"
+    if any(str(r.id) != str(ln[key]) for r, ln in zip(rates, lines, strict=True)):
         raise AppError(
-            409, "TAX_RATE_CHANGED", "A GST rate changed since approval; reopen and re-approve."
+            409, "TAX_RATE_CHANGED", "A tax rate changed since approval; reopen and re-approve."
         )
-    if totals.grand_total != inv["grand_total"] or totals.cgst_total != totals.sgst_total:
+    if (
+        totals.grand_total != inv["grand_total"]
+        or totals.vat_total != inv["vat_total"]
+        or totals.cgst_total != totals.sgst_total
+    ):
         raise AppError(409, "TAX_RATE_CHANGED", "Totals no longer match the approved document.")
     status = check_duplicates(conn, workspace, inv)
     if status == "blocked" and inv["dedup_status"] != "overridden":

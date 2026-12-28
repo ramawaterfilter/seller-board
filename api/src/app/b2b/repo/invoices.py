@@ -8,6 +8,7 @@ from sqlalchemy import text
 LINE_KEYS = (
     "variant_id",
     "hsn",
+    "tax_code",
     "qty",
     "list_price",
     "disc_pct",
@@ -17,7 +18,7 @@ LINE_KEYS = (
 )
 TOTALS_SET = """freight_taxable = :ft, freight_gst_rate = :fr, freight_cgst = :fc, freight_sgst = :fs,
   freight_igst = :fi, taxable_total = :tt, cgst_total = :ct, sgst_total = :st, igst_total = :it,
-  grand_total = :gt"""
+  grand_total = :gt, vat_total = :vt, freight_vat = :fv"""
 
 
 def totals_params(totals) -> dict:
@@ -32,16 +33,23 @@ def totals_params(totals) -> dict:
         "st": totals.sgst_total,
         "it": totals.igst_total,
         "gt": totals.grand_total,
+        "vt": totals.vat_total,
+        "fv": totals.freight_tax[3],
     }
 
 
 # ---- document context (seller store, supplier state, known lines) --------------------------
 def b2b_store(conn, workspace, entity):
-    return conn.execute(
-        text("""SELECT id FROM ws.store WHERE workspace_id = :ws AND legal_entity_id = :e
+    """The entity's B2B store (id, currency) or None."""
+    return (
+        conn.execute(
+            text("""SELECT id, currency FROM ws.store WHERE workspace_id = :ws AND legal_entity_id = :e
                 AND channel = 'b2b' AND active ORDER BY created_at LIMIT 1"""),
-        {"ws": workspace, "e": entity},
-    ).scalar_one_or_none()
+            {"ws": workspace, "e": entity},
+        )
+        .mappings()
+        .first()
+    )
 
 
 def supplier_state(conn, entity):
@@ -77,10 +85,10 @@ def write_lines(
         conn.execute(
             text("""
             INSERT INTO b2b.invoice_line (workspace_id, invoice_id, line_no, variant_id, description,
-              hsn, qty, list_price, disc_pct, invoice_discount_alloc, taxable, hsn_rate_id, gst_rate,
-              cgst, sgst, igst, currency, warehouse_id, foc)
-            VALUES (:ws, :inv, :n, :v, :d, :hsn, :qty, :lp, :disc, :alloc, :tx, :rid, :rate,
-              :c, :s, :i, :cur, :wh, :foc)"""),
+              hsn, tax_code, qty, list_price, disc_pct, invoice_discount_alloc, taxable, hsn_rate_id,
+              vat_rate_id, gst_rate, cgst, sgst, igst, vat, currency, warehouse_id, foc)
+            VALUES (:ws, :inv, :n, :v, :d, :hsn, :tc, :qty, :lp, :disc, :alloc, :tx, :rid, :vrid, :rate,
+              :c, :s, :i, :vat, :cur, :wh, :foc)"""),
             {
                 "ws": workspace,
                 "inv": invoice_id,
@@ -88,16 +96,19 @@ def write_lines(
                 "v": ln["variant_id"],
                 "d": ln.get("description"),
                 "hsn": ln["hsn"],
+                "tc": ln.get("tax_code"),
                 "qty": i.qty,
                 "lp": i.list_price,
                 "disc": i.disc_pct,
                 "alloc": o.alloc,
                 "tx": o.taxable,
-                "rid": r.id if r else None,
+                "rid": r.id if r and ln["hsn"] else None,
+                "vrid": r.id if r and ln.get("tax_code") else None,
                 "rate": i.rate,
                 "c": o.cgst,
                 "s": o.sgst,
                 "i": o.igst,
+                "vat": o.vat,
                 "cur": currency,
                 "wh": ln["warehouse_id"],
                 "foc": i.foc,
@@ -194,7 +205,7 @@ def stored_lines(conn, invoice_id) -> list[dict]:
         dict(r)
         for r in conn.execute(
             text(
-                f"SELECT {', '.join(LINE_KEYS)}, hsn_rate_id FROM b2b.invoice_line "
+                f"SELECT {', '.join(LINE_KEYS)}, hsn_rate_id, vat_rate_id FROM b2b.invoice_line "
                 "WHERE invoice_id = :id ORDER BY line_no"
             ),
             {"id": invoice_id},
