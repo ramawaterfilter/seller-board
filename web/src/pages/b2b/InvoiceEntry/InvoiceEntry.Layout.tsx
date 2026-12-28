@@ -10,13 +10,14 @@ import { useRunner } from '../../../hooks/useRunner';
 import type { CustomerOption, InvoiceEntryProps, LineDraft, Lookups, Quote } from './InvoiceEntry.Types';
 
 /* B2B invoice entry (SCR-123; REQ-107, REQ-111). Documents are recorded only: no IRN, e-way bill
-   or GST return is generated or filed. GST and totals are computed by the API; the only client-side
-   arithmetic is the discount % -> fraction conversion, done in decimal.js. */
+   or GST return is generated or filed. Tax and totals are computed by the API; the only client-side
+   arithmetic is the discount % -> fraction conversion, done in decimal.js. CC-002: a VAT_SELLER
+   entity's invoice has tax-code lines in the B2B store currency and no GST fields. */
 const AMOUNT = '^\\d{1,14}(\\.\\d{1,4})?$';
 const FORM = 'grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4';
 // Line rows top-align: the list-price hint changes height and must not lift that row's inputs.
 const LINE = 'grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4';
-const line = (): LineDraft => ({ variant_id: '', hsn: '', qty: '1', list_price: '', disc_pct: '0', warehouse_id: '', foc: false });
+const line = (): LineDraft => ({ variant_id: '', hsn: '', tax_code: 'STD', qty: '1', list_price: '', disc_pct: '0', warehouse_id: '', foc: false });
 
 function RecordOnly() {
   return <Text as="p" size="xs" tone="muted">Records only: the app never generates an e-invoice (IRN) or e-way bill and never files GST returns.
@@ -58,7 +59,10 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
 
   const active = (customers.data?.items ?? []).filter(c => c.status === 'active');
   const customer = active.find(c => c.id === h.customer_id);
-  const exporting = h.export_mode.startsWith('export');
+  const entity = lk.data?.entities.find(e => e.id === customer?.legal_entity_id);
+  const vat = entity?.tax_regime === 'VAT_SELLER';
+  const tax = vat ? 'VAT' : 'GST';
+  const exporting = !vat && h.export_mode.startsWith('export');
   const setLine = (i: number, patch: Partial<LineDraft>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const amount = (k: 'invoice_discount' | 'freight_charged' | 'freight_borne') =>
     (e: { target: { value: string } }) => setH({ ...h, [k]: e.target.value.trim() });
@@ -67,12 +71,13 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
     void run(async () => {
       const made = await send<{ id: string }>('POST', '/b2b/invoices', p.workspace, p.csrf, {
         discount_reason: h.discount_reason.trim() || null,
-        customer_id: h.customer_id, doc_date: h.doc_date, place_of_supply: h.place_of_supply || null,
-        export_mode: h.export_mode || null, ...(exporting ? { currency: h.currency, fx_rate: h.fx_rate } : {}),
+        customer_id: h.customer_id, doc_date: h.doc_date, place_of_supply: vat ? null : h.place_of_supply || null,
+        export_mode: vat ? null : h.export_mode || null, ...(exporting ? { currency: h.currency, fx_rate: h.fx_rate } : {}),
         invoice_discount: h.invoice_discount || '0', freight_charged: h.freight_charged || '0',
         freight_borne: h.freight_borne || '0', external_ref_type: h.external_ref ? h.external_ref_type || 'customer_po' : null,
         external_ref: h.external_ref || null, notes: h.notes || null,
-        lines: lines.map(l => ({ ...l, list_price: l.list_price || null, disc_pct: new Decimal(l.disc_pct || '0').div(100).toString() })),
+        lines: lines.map(({ hsn, tax_code, ...l }) => ({ ...l, ...(vat ? { tax_code } : { hsn }), list_price: l.list_price || null,
+          disc_pct: new Decimal(l.disc_pct || '0').div(100).toString() })),
       }).catch((err: unknown) => {
         if (err instanceof ApiError && err.code === 'DISCOUNT_REASON_REQUIRED') setNeedReason(true);
         throw err;
@@ -86,19 +91,20 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
     {(error || customers.error || lk.error) && <ErrorState message={error || customers.error || lk.error!}
       retry={error ? undefined : () => { customers.retry(); lk.retry(); }} />}
     <form onSubmit={submit} aria-label="New invoice"><Panel title="New B2B invoice · draft"
-      footer="The draft is checked and its GST worked out by the server. Another person approves it and then posts it with its number; freight is taxed at the rate of the main line. Posted invoices can only be corrected by a credit note.">
+      footer={`The draft is checked and its ${tax} worked out by the server. Another person approves it and then posts it with its number; freight is taxed at the rate of the main line. Posted invoices can only be corrected by a credit note.`}>
       <div className="flex flex-col gap-4">
         <div className={FORM}>
           <Field label="Customer" className="sm:col-span-2">{c => <Select {...c} required value={h.customer_id}
             onChange={e => setH({ ...h, customer_id: e.target.value, place_of_supply: '' })}><option value="">Choose…</option>
             {active.map(x => <option key={x.id} value={x.id}>{x.legal_name} · {x.customer_code}</option>)}</Select>}</Field>
           <Field label="Invoice date">{c => <Input {...c} type="date" required value={h.doc_date} onChange={e => setH({ ...h, doc_date: e.target.value })} />}</Field>
-          {!exporting && <Field label="Place of supply">{c => <Select {...c} value={h.place_of_supply} onChange={e => setH({ ...h, place_of_supply: e.target.value })}>
+          {!vat && !exporting && <Field label="Place of supply">{c => <Select {...c} value={h.place_of_supply} onChange={e => setH({ ...h, place_of_supply: e.target.value })}>
             <option value="">{defaultPos ? `Customer default (${defaultPos})` : 'Customer default'}</option>
             {(lk.data?.states ?? []).map(s => <option key={s.code} value={s.code}>{s.code} · {s.name}</option>)}</Select>}</Field>}
-          <Field label="Supply">{c => <Select {...c} value={h.export_mode} onChange={e => setH({ ...h, export_mode: e.target.value })}>
+          {!vat && <Field label="Supply">{c => <Select {...c} value={h.export_mode} onChange={e => setH({ ...h, export_mode: e.target.value })}>
             <option value="">Domestic</option><option value="sez_lut">SEZ under LUT (zero-rated)</option><option value="sez_igst">SEZ with IGST</option>
-            <option value="export_lut">Export under LUT (zero-rated)</option><option value="export_igst">Export with IGST</option></Select>}</Field>
+            <option value="export_lut">Export under LUT (zero-rated)</option><option value="export_igst">Export with IGST</option></Select>}</Field>}
+          {vat && <Field label="Invoice currency" hint="The entity's B2B store currency">{c => <Input {...c} readOnly value={entity?.b2b_currency ?? ''} />}</Field>}
           {exporting && <>
             <Field label="Invoice currency">{c => <Select {...c} value={h.currency} onChange={e => setH({ ...h, currency: e.target.value })}>
               {['USD', 'GBP', 'EUR', 'INR'].map(x => <option key={x}>{x}</option>)}</Select>}</Field>
@@ -112,12 +118,15 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
             onChange={e => setH({ ...h, external_ref: e.target.value })} />}</Field>
         </div>
         <fieldset className="flex min-w-0 flex-col gap-4">
-          <legend className="mb-2"><Text size="xs" tone="muted">Lines (prices before GST)</Text></legend>
+          <legend className="mb-2"><Text size="xs" tone="muted">Lines (prices before {tax})</Text></legend>
           {lines.map((l, i) => <div key={i} role="group" aria-label={`Line ${i + 1}`} className={LINE}>
             {lines.length > 1 && <Text weight="medium" className="sm:col-span-2 lg:col-span-4">Line {i + 1}</Text>}
             <Field label="Product" className="sm:col-span-2">{c => <Select {...c} required value={l.variant_id} onChange={e => setLine(i, { variant_id: e.target.value })}>
               <option value="">Choose…</option>{(lk.data?.variants ?? []).map(v => <option key={v.id} value={v.id}>{v.sku} · {v.title}</option>)}</Select>}</Field>
-            <Field label="HSN">{c => <Input {...c} required pattern="^\d{4}(\d{2}){0,2}$" value={l.hsn} onChange={e => setLine(i, { hsn: e.target.value.trim() })} />}</Field>
+            {vat
+              ? <Field label="Tax code" hint="From the VAT rate master (Tax masters)">{c => <Input {...c} required pattern="^[A-Z0-9_]{1,16}$" value={l.tax_code}
+                onChange={e => setLine(i, { tax_code: e.target.value.trim().toUpperCase() })} />}</Field>
+              : <Field label="HSN">{c => <Input {...c} required pattern="^\d{4}(\d{2}){0,2}$" value={l.hsn} onChange={e => setLine(i, { hsn: e.target.value.trim() })} />}</Field>}
             <Field label="Qty">{c => <Input {...c} required inputMode="decimal" pattern="^\d{1,10}(\.\d{1,4})?$" value={l.qty}
               onChange={e => setLine(i, { qty: e.target.value.trim() })} />}</Field>
             <ListPrice {...p} line={l} customerId={h.customer_id} docDate={h.doc_date} fromList={!!customer?.price_list_id && !exporting}

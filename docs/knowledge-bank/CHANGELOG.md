@@ -1917,3 +1917,27 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
 - Tests: `test_vat_invoice_in_gbp_profit_without_inr_round_trip` (REQ-112),
   `test_vat_receivable_receipt_in_gbp` (REQ-110); b2b + profit + golden + architecture +
   error codes 281 passed.
+
+## 2026-12-28 — CC-002 PR 3: web by regime (WP-31, WP-32, REQ-106, REQ-107, REQ-110, REQ-113)
+- Tax masters (SCR-128): every entity listed with a Tax regime select and VAT number; GST fields
+  only for GST entities; new "VAT rates" panel (table, propose, maker != checker approve via
+  `/tax/vat-rates`); HSN and LUT panels only when a GST entity exists.
+- Invoice entry (SCR-123): the customer's entity regime drives the form. VAT entity: no Place of
+  supply / Supply, read-only "Invoice currency" (store currency), "Lines (prices before VAT)",
+  line "Tax code" (default STD) sent as `tax_code` without `hsn`, `place_of_supply` and
+  `export_mode` null.
+- Invoices (SCR-124): money columns in the document currency; one Tax column (VAT / IGST /
+  CGST + SGST); detail "HSN / tax code", "Tax rate"; compliance-reference form hidden for VAT
+  documents; rate-missing notice by regime.
+- Customers (SCR-122): Currency select (default = entity base currency), VAT number for VAT
+  entities, GST fields hidden there; credit limit, billed and price lists in that currency.
+- Collections (SCR-125): aging, available credit and FX difference in each customer's
+  `base_currency`; one Total row and summary figure per currency (`by_currency`); the receipt
+  form defaults to the customer's currency and asks "Rate to <base>" only when they differ.
+  TDS figures stay INR (194Q, GST entities only).
+- Sales performance (SCR-127): rows in their base currency; currency shown per row when mixed.
+- API: `/b2b/lookups` entities add `b2b_currency`.
+- Tests: `npx vitest run src/pages/b2b` 7 files, 25 passed (new: TaxMasters CC-002,
+  InvoiceEntry REQ-107 VAT, Customers CC-002, Collections REQ-110 CC-002); `tsc -b`, `eslint`
+  clean; `pytest api/tests/b2b api/tests/architecture` 60 passed; ruff clean.
+

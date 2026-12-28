@@ -3,7 +3,7 @@ import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Performance } from '.';
 
-const PERF = { from: '2026-04-01', to: '2026-12-15', items: [{ key: 'sp1', label: 'Salesperson 01', invoices: 4, net_sales: '100000.0000',
+const PERF = { from: '2026-04-01', to: '2026-12-15', currency: 'INR', items: [{ key: 'sp1', label: 'Salesperson 01', currency: 'INR', invoices: 4, net_sales: '100000.0000',
   cogs: '52000.0000', free_goods: '1120.0000', freight_borne: '1800.0000', schemes: '0.0000', commission: '2000.0000',
   commission_basis: 'invoiced', collected: '20000.0000', bank_charges: '0.0000', contribution: '43080.0000', margin: '0.4308', realisation: '0.9500' }],
   rules: [{ id: 'r1', salesperson: 'Salesperson 01', basis: 'invoiced', rate: '0.020000', valid_from: '2026-04-01' }] };

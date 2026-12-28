@@ -10,8 +10,9 @@ import { useRunner } from '../../../hooks/useRunner';
 import { BUCKETS, type Aging, type CollectionsProps, type Cust, type Inv, type Policy, type Receipt, type TdsQuarter } from './CollectionsList.Types';
 
 /* Collections (SCR-125; REQ-110, REQ-111). Receipts are append-only (a bounced cheque is reversed
-   by a new row); TDS withheld is recoverable, never bad debt; amounts come from the API in INR at
-   the invoice rate. ECL and loss rates are management estimates; TDS, MSME and FEMA settings are
+   by a new row); TDS withheld is recoverable, never bad debt; amounts come from the API in the entity
+   base currency (INR at the invoice rate for GST entities; the store currency for a VAT entity, CC-002).
+   ECL and loss rates are management estimates; TDS, MSME and FEMA settings are
    UNVERIFIED until the CA confirms them. */
 const AMOUNT = '^\\d{1,14}(\\.\\d{1,4})?$';
 const FORM = 'grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4';
@@ -20,7 +21,7 @@ const inr = (amount: string | null) => money(amount, 'INR');
 
 type AgingRow = Cust & { total?: boolean };
 const strong = (r: AgingRow, v: string | null) => (r.total
-  ? <Text weight="medium" tabular><MoneyText value={inr(v)} /></Text> : <MoneyText value={inr(v)} />);
+  ? <Text weight="medium" tabular><MoneyText value={money(v, r.base_currency)} /></Text> : <MoneyText value={money(v, r.base_currency)} />);
 const TDS_BADGE = {
   EXPECTED: <Badge tone="warning" label="TDS expected" />,
   RECEIVED: <Badge tone="success" label="Received" />,
@@ -43,7 +44,7 @@ const AGING: DataColumn<AgingRow>[] = [
   { key: 'outstanding', header: 'Outstanding', align: 'right', cell: c => strong(c, c.outstanding) },
   { key: 'dso', header: 'DSO', align: 'right', cell: c => (c.total ? '' : c.dso ?? '—') },
   { key: 'ecl', header: 'Expected loss', align: 'right', cell: c => strong(c, c.ecl) },
-  { key: 'available', header: 'Available credit', align: 'right', cell: c => (c.total ? '' : <MoneyText value={inr(c.available_credit)} />) },
+  { key: 'available', header: 'Available credit', align: 'right', cell: c => (c.total ? '' : <MoneyText value={money(c.available_credit, c.base_currency)} />) },
 ];
 const INVOICES: DataColumn<Inv>[] = [
   { key: 'invoice', header: 'Invoice', rowHeader: true, cell: i => <>{i.doc_no}<Text block tone="muted" size="xs">{i.doc_date}</Text></> },
@@ -60,15 +61,16 @@ const INVOICES: DataColumn<Inv>[] = [
     {i.msme_flag === true && <Badge tone="warning" label="MSME 45-day" />}
     {i.realisation_overdue && <Badge tone="danger" label="Export not realised" />}
     {i.realisation_due_date && !i.realisation_overdue && <Text size="xs">Realise by {i.realisation_due_date}</Text>}
-    {i.fx_gain !== '0.0000' && <Text size="xs">FX difference <MoneyText value={inr(i.fx_gain)} /></Text>}</div> },
+    {i.fx_gain !== '0.0000' && <Text size="xs">FX difference <MoneyText value={money(i.fx_gain, i.base_currency)} /></Text>}</div> },
 ];
 
 export function Collections(p: CollectionsProps) {
   const [asOf, setAsOf] = useState('');
   const off = p.preview || !p.workspace;
   const data = useApiGet<Aging>(off ? null : `/b2b/receivables${asOf ? `?as_of=${asOf}` : ''}`, p.workspace, p.onSessionExpired);
-  const customers = useApiGet<{ items: { id: string; legal_name: string; customer_code: string; status: string }[] }>(
+  const customers = useApiGet<{ items: { id: string; legal_name: string; customer_code: string; status: string; legal_entity_id?: string; currency?: string }[] }>(
     off ? null : '/b2b/customers', p.workspace, p.onSessionExpired);
+  const lk = useApiGet<{ entities?: { id: string; tax_regime: string; b2b_currency: string | null }[] }>(off ? null : '/b2b/lookups', p.workspace, p.onSessionExpired);
   const { busy, error, run } = useRunner(p.onSessionExpired, data.retry);
   const blank = { customer_id: '', receipt_date: '', mode: 'bank_transfer', bank_ref: '', amount_received: '', currency: 'INR', fx_rate: '1',
     tds_withheld: '0', bank_charges: '0', invoice_id: '' };
@@ -76,6 +78,10 @@ export function Collections(p: CollectionsProps) {
   if (p.preview) return <Panel title="B2B"><EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to work with B2B documents" /></Panel>;
 
   const d = data.data;
+  const cust = customers.data?.items.find(x => x.id === r.customer_id);
+  const ent = lk.data?.entities?.find(e => e.id === cust?.legal_entity_id);
+  // Rate target: the entity base currency (store currency for a VAT entity, else INR).
+  const base = (ent?.tax_regime === 'VAT_SELLER' && ent.b2b_currency) || 'INR';
   const openFor = (d?.invoices ?? []).filter(i => i.customer_id === r.customer_id && i.outstanding !== '0.0000');
   const trimmed = (k: keyof typeof blank) => (e: { target: { value: string } }) => setR({ ...r, [k]: e.target.value.trim() });
   function submit(e: FormEvent) {
@@ -85,9 +91,11 @@ export function Collections(p: CollectionsProps) {
       allocations: invoice_id ? [{ invoice_id, amount: body.amount_received, tds: body.tds_withheld, bank_charges: body.bank_charges }] : [] }))
       .then(ok => { if (ok) setR(blank); });
   }
-  const agingRows: AgingRow[] = d?.customers.length ? [...d.customers, { customer_id: '__total', customer: 'Total', customer_code: '',
-    outstanding: d.outstanding, overdue: '', dso: null, ecl: d.ecl, credit_limit: null, available_credit: null, msme_overdue: 0,
-    buckets: d.buckets, total: true }] : [];
+  const totals = Object.entries(d?.by_currency ?? {});
+  const agingRows: AgingRow[] = d?.customers.length ? [...d.customers, ...totals.map(([cur, t]): AgingRow => ({ customer_id: `__total:${cur}`,
+    customer: totals.length > 1 ? `Total (${cur})` : 'Total', customer_code: '', base_currency: cur, outstanding: t.outstanding, overdue: '', dso: null,
+    ecl: t.ecl, credit_limit: null, available_credit: null, msme_overdue: 0, buckets: t.buckets, total: true }))] : [];
+  const perCurrency = (k: 'outstanding' | 'ecl') => <>{totals.map(([cur, t], i) => <span key={cur}>{i > 0 && ' · '}<MoneyText value={money(t[k], cur)} /></span>)}</>;
   const receipts: DataColumn<Receipt>[] = [
     { key: 'receipt', header: 'Receipt', rowHeader: true, cell: x => <>{x.receipt_date}
       <Text block tone="muted" size="xs">{x.mode.replace('_', ' ')}{x.bank_ref ? ` · ${x.bank_ref}` : ''}</Text></> },
@@ -111,8 +119,8 @@ export function Collections(p: CollectionsProps) {
   return <div className="flex flex-col gap-4">
     {(error || data.error) && <ErrorState message={error || data.error!} retry={error ? undefined : data.retry} />}
     {d && <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Receivables summary">
-      <StatCard label="Outstanding" value={<MoneyText value={inr(d.outstanding)} />} detail={`After receipts, TDS and credit notes · as of ${d.as_of}`} />
-      <StatCard label="Expected credit loss (estimate)" value={<MoneyText value={inr(d.ecl)} />} detail="Bucket × loss rate; TDS never counts as bad debt" />
+      <StatCard label="Outstanding" value={perCurrency('outstanding')} detail={`After receipts, TDS and credit notes · as of ${d.as_of}; one total per entity currency`} />
+      <StatCard label="Expected credit loss (estimate)" value={perCurrency('ecl')} detail="Bucket × loss rate; TDS never counts as bad debt" />
       <StatCard label="Overdue invoices" value={d.invoices.filter(i => i.days_overdue > 0 && i.outstanding !== '0.0000').length}
         detail={d.udyam_unknown ? 'MSME 45-day flag unknown until the seller’s Udyam status is set' : 'MSME 45-day flag uses the seller’s Udyam status'} />
       <StatCard label="Expected TDS outstanding" value={<MoneyText value={inr(d.tds.expected)} />}
@@ -128,10 +136,11 @@ export function Collections(p: CollectionsProps) {
         loading={data.loading && !d} empty={{ title: 'No posted invoices', detail: 'Receivables start when an invoice is posted.' }} />
     </Panel>
     {p.canWrite && <form onSubmit={submit} aria-label="Record receipt"><Panel title="Record receipt"
-      footer="Receipts are never edited; a bounced cheque is reversed by a checker. Foreign-currency receipts record the exchange difference against the invoice rate.">
+      footer="Receipts are never edited; a bounced cheque is reversed by a checker. A receipt in another currency than the entity's base currency records the exchange difference against the invoice rate.">
       <div className={FORM}>
         <Field label="Customer" className="sm:col-span-2">{c => <Select {...c} required value={r.customer_id}
-          onChange={e => setR({ ...r, customer_id: e.target.value, invoice_id: '' })}><option value="">Choose…</option>
+          onChange={e => { const c = customers.data?.items.find(x => x.id === e.target.value); const cur = c?.currency ?? 'INR';
+            setR({ ...r, customer_id: e.target.value, invoice_id: '', currency: cur, fx_rate: cur === 'INR' ? '1' : r.fx_rate }); }}><option value="">Choose…</option>
           {(customers.data?.items ?? []).map(x => <option key={x.id} value={x.id}>{x.legal_name} · {x.customer_code}</option>)}</Select>}</Field>
         <Field label="Date">{c => <Input {...c} type="date" required value={r.receipt_date} onChange={e => setR({ ...r, receipt_date: e.target.value })} />}</Field>
         <Field label="Mode">{c => <Select {...c} value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>
@@ -139,9 +148,9 @@ export function Collections(p: CollectionsProps) {
           <option value="card">Card</option><option value="cash">Cash</option><option value="other">Other</option></Select>}</Field>
         <Field label="Bank reference">{c => <Input {...c} maxLength={60} value={r.bank_ref} onChange={e => setR({ ...r, bank_ref: e.target.value })} />}</Field>
         <Field label="Amount received">{c => <Input {...c} required inputMode="decimal" pattern={AMOUNT} value={r.amount_received} onChange={trimmed('amount_received')} />}</Field>
-        <Field label="Currency">{c => <Select {...c} value={r.currency} onChange={e => setR({ ...r, currency: e.target.value, fx_rate: e.target.value === 'INR' ? '1' : '' })}>
-          {['INR', 'USD', 'GBP', 'EUR'].map(x => <option key={x}>{x}</option>)}</Select>}</Field>
-        {r.currency !== 'INR' && <Field label="Rate to INR">{c => <Input {...c} required inputMode="decimal" pattern="^\d{1,10}(\.\d{1,10})?$"
+        <Field label="Currency">{c => <Select {...c} value={r.currency} onChange={e => setR({ ...r, currency: e.target.value, fx_rate: e.target.value === base ? '1' : '' })}>
+          {[...new Set([base, 'INR', 'USD', 'GBP', 'EUR'])].map(x => <option key={x}>{x}</option>)}</Select>}</Field>
+        {r.currency !== base && <Field label={`Rate to ${base}`}>{c => <Input {...c} required inputMode="decimal" pattern="^\d{1,10}(\.\d{1,10})?$"
           value={r.fx_rate} onChange={trimmed('fx_rate')} />}</Field>}
         <Field label="TDS withheld">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.tds_withheld} onChange={trimmed('tds_withheld')} />}</Field>
         <Field label="Bank charges">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.bank_charges} onChange={trimmed('bank_charges')} />}</Field>

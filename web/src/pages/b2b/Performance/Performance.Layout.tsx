@@ -11,8 +11,9 @@ import { useRunner } from '../../../hooks/useRunner';
 import type { Lookups, PerfData, PerfRow, PerformanceProps, Rule } from './Performance.Types';
 
 /* Sales performance (SCR-127; REQ-115): B2B contribution by salesperson, territory or customer.
-   Every figure comes from the API (ex-GST, INR at the invoice rate); this screen does no arithmetic. */
-const inr = (amount: string | null) => (amount == null ? null : { amount, currency: 'INR' });
+   Every figure comes from the API in the entity's base currency (ex-tax; INR at the invoice rate for
+   GST entities, the store currency for a VAT entity, CC-002); this screen does no arithmetic. */
+const money = (amount: string | null, currency: string) => (amount == null ? null : { amount, currency });
 const GROUP: Record<string, string> = { salesperson: 'Salesperson', territory: 'Territory', customer: 'Customer' };
 const MONEY: [keyof PerfRow, string][] = [['net_sales', 'Net sales'], ['cogs', 'COGS'], ['free_goods', 'Free goods'], ['freight_borne', 'Freight'],
   ['schemes', 'Schemes'], ['commission', 'Commission'], ['bank_charges', 'Bank charges'], ['contribution', 'Contribution']];
@@ -35,10 +36,10 @@ export function Performance(p: PerformanceProps) {
 
   const entity = lk.data?.entities.find(e => e.b2b_store_id)?.id ?? '';
   const columns: DataColumn<PerfRow>[] = [
-    { key: 'label', header: GROUP[range.group], rowHeader: true, cell: r => r.label },
+    { key: 'label', header: GROUP[range.group], rowHeader: true, cell: r => <>{r.label}{data.data?.currency == null && <Text block tone="muted" size="xs">{r.currency}</Text>}</> },
     { key: 'invoices', header: 'Invoices', align: 'right', cell: r => r.invoices },
     ...MONEY.map(([k, header]): DataColumn<PerfRow> => ({ key: k, header, align: 'right', cell: r => <>
-      <MoneyText value={inr(r[k] as string | null)} />
+      <MoneyText value={money(r[k] as string | null, r.currency)} />
       {k === 'commission' && r.commission_basis && <Text block tone="muted" size="xs">{r.commission_basis}</Text>}</> })),
     { key: 'margin', header: 'Margin', align: 'right', cell: r => percent(r.margin) },
     { key: 'realisation', header: 'Price realisation', align: 'right', cell: r => percent(r.realisation) },
@@ -52,8 +53,8 @@ export function Performance(p: PerformanceProps) {
         <Field label="To">{c => <Input {...c} type="date" value={range.to || data.data?.to || ''} onChange={e => setRange({ ...range, to: e.target.value })} />}</Field>
         <Field label="Group by">{c => <Select {...c} value={range.group} onChange={e => setRange({ ...range, group: e.target.value })}>
           {Object.entries(GROUP).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}</Field></>}
-      footer="Ex-GST, INR at the invoice rate. Contribution = net sales − COGS − free goods − freight borne − schemes − commission − bank charges. Commission shows only where a rule applies (salesperson view).">
-      <DataTable caption="B2B contribution" columns={columns} rows={data.data?.items ?? []} rowKey={r => `${r.key}`}
+      footer="Ex-tax, in each entity's base currency (INR at the invoice rate for GST entities; the store currency for a VAT entity); rows in different currencies are never summed. Contribution = net sales − COGS − free goods − freight borne − schemes − commission − bank charges. Commission shows only where a rule applies (salesperson view).">
+      <DataTable caption="B2B contribution" columns={columns} rows={data.data?.items ?? []} rowKey={r => `${r.key}:${r.currency}`}
         loading={data.loading && !data.data} empty={{ title: 'No posted B2B sales', detail: 'Posted invoices in this period appear here.' }} />
     </Panel>
     <Panel title="Commission rules" flush>
