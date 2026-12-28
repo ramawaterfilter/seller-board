@@ -15,19 +15,21 @@ import type { Detail, InvoicesProps, Line, Note, Post, Row, Run, Series } from '
    documents are read-only and corrected only by a credit note. No IRN or e-way bill is generated. */
 const TONE: Record<string, BadgeTone> = { draft: 'neutral', approved: 'info', posted: 'success', cancelled: 'danger' };
 const LABEL: Record<string, string> = { draft: 'Draft', approved: 'Approved', posted: 'Posted', cancelled: 'Cancelled' };
-const SUPPLY: Record<string, string> = { intra_state: 'Intra-state', inter_state: 'Inter-state', sez_lut: 'SEZ (LUT)', sez_igst: 'SEZ (IGST)' };
+const SUPPLY: Record<string, string> = { intra_state: 'Intra-state', inter_state: 'Inter-state', sez_lut: 'SEZ (LUT)', sez_igst: 'SEZ (IGST)',
+  export_lut: 'Export (LUT)', export_igst: 'Export (IGST)', vat: 'VAT' };
 const DEDUP: Record<string, string> = { warning: 'Possible duplicate', blocked: 'Duplicate of channel order', overridden: 'Duplicate overridden', acknowledged: 'Checked as different' };
 const REASON: Record<string, string> = { sales_return: 'Sales return', price_adjustment: 'Price adjustment', scheme_rebate: 'Scheme / rebate',
   deficiency: 'Deficiency', other: 'Other', invoice_cancellation: 'Invoice cancellation' };
-const inr = (amount: string | null) => (amount == null ? null : { amount, currency: 'INR' });
+const money = (amount: string | null, currency: string) => (amount == null ? null : { amount, currency });
 const zero = (v: string) => /^0(\.0+)?$/.test(v);
 const status = (s: string) => <Badge tone={TONE[s] ?? 'neutral'} label={LABEL[s] ?? s} />;
-const amounts = <T,>(cols: [keyof T & string, string][]): DataColumn<T>[] =>
-  cols.map(([k, header]) => ({ key: k, header, align: 'right', cell: r => <MoneyText value={inr(r[k] as string)} /> }));
+/** Money columns in the document's own currency (INR, an export currency or a VAT entity's store currency). */
+const amounts = <T extends { currency: string },>(cols: [keyof T & string, string][]): DataColumn<T>[] =>
+  cols.map(([k, header]) => ({ key: k, header, align: 'right', cell: r => <MoneyText value={money(r[k] as string, r.currency)} /> }));
 
 function RecordOnly() {
   return <Text as="p" size="xs" tone="muted">Records only: the app never generates an e-invoice (IRN) or e-way bill and never files GST returns.
-    GST rates come from the approved rate master (Tax masters) and are not CA-confirmed.</Text>;
+    GST and VAT rates come from the approved rate masters (Tax masters) and are not CA-confirmed.</Text>;
 }
 
 export function Invoices(p: InvoicesProps) {
@@ -67,7 +69,11 @@ export function Invoices(p: InvoicesProps) {
     { key: 'date', header: 'Date', cell: r => r.doc_date, className: 'whitespace-nowrap' },
     { key: 'status', header: 'Status', cell: r => status(r.status) },
     { key: 'supply', header: 'Supply', cell: r => <Text size="xs">{SUPPLY[r.supply_type]}{r.place_of_supply ? ` · ${r.place_of_supply}` : ''}</Text> },
-    ...amounts<Row>([['taxable_total', 'Taxable'], ['cgst_total', 'CGST'], ['sgst_total', 'SGST'], ['igst_total', 'IGST'], ['grand_total', 'Total']]),
+    ...amounts<Row>([['taxable_total', 'Taxable']]),
+    { key: 'tax', header: 'Tax', align: 'right', cell: r => (r.supply_type === 'vat' ? <>VAT <MoneyText value={money(r.vat_total, r.currency)} /></>
+      : zero(r.cgst_total) ? <>IGST <MoneyText value={money(r.igst_total, r.currency)} /></>
+      : <>CGST <MoneyText value={money(r.cgst_total, r.currency)} /> + SGST <MoneyText value={money(r.sgst_total, r.currency)} /></>) },
+    ...amounts<Row>([['grand_total', 'Total']]),
     { key: 'people', header: 'Maker · checker', cell: r => <Text size="xs">{r.maker ?? '—'} · {r.checker ?? '—'}</Text> },
   ];
   const noteColumns: DataColumn<Note>[] = [
@@ -77,7 +83,7 @@ export function Invoices(p: InvoicesProps) {
     { key: 'reason', header: 'Reason', cell: n => <Text size="xs">{REASON[n.reason] ?? n.reason.replace(/_/g, ' ')}</Text> },
     { key: 'status', header: 'Status', cell: n => status(n.status) },
     ...amounts<Note>([['taxable_total', 'Taxable'], ['grand_total', 'Total']]),
-    { key: 'deadline', header: 'GST deadline', cell: n => <Text size="xs">{n.gst_deadline ?? '—'}</Text> },
+    { key: 'deadline', header: 'GST deadline', cell: n => <Text size="xs">{zero(n.vat_total) ? n.gst_deadline ?? '—' : '—'}</Text> },
     { key: 'actions', header: <span className="sr-only">Actions</span>, cell: n => p.canApprove && <>
       {n.status === 'draft' && n.maker_id !== me && <Button variant="secondary" disabled={busy} aria-label={`Approve credit note for ${n.invoice_no}`}
         onClick={() => void run(() => send('POST', `/b2b/credit-notes/${n.id}/approve`, p.workspace, p.csrf, { revision: n.revision }))}>Approve</Button>}
@@ -118,12 +124,13 @@ function InvoiceDetail(p: InvoicesProps & { id: string; me?: string; busy: boole
   const cancelNote = inv.credit_notes.find(n => n.reason === 'invoice_cancellation' && n.status === 'posted');
   const columns: DataColumn<Line>[] = [
     { key: 'line', header: 'Line', rowHeader: true, cell: l => <>{l.line_no}. {l.sku}{l.foc && <Text block size="xs">Free of cost</Text>}</> },
-    { key: 'hsn', header: 'HSN', cell: l => l.hsn },
+    { key: 'hsn', header: 'HSN / tax code', cell: l => l.hsn ?? l.tax_code ?? '—' },
     { key: 'qty', header: 'Qty', align: 'right', cell: l => l.qty },
     ...amounts<Line>([['list_price', 'List price'], ['taxable', 'Taxable']]),
-    { key: 'rate', header: 'GST rate', align: 'right', cell: l => (inv.rate_missing && zero(l.gst_rate) ? 'Missing' : percent(l.gst_rate, 2)) },
-    { key: 'gst', header: 'GST', align: 'right', cell: l => (zero(l.cgst) ? <MoneyText value={inr(l.igst)} />
-      : <>CGST <MoneyText value={inr(l.cgst)} /> + SGST <MoneyText value={inr(l.sgst)} /></>) },
+    { key: 'rate', header: 'Tax rate', align: 'right', cell: l => (inv.rate_missing && zero(l.gst_rate) ? 'Missing' : percent(l.gst_rate, 2)) },
+    { key: 'gst', header: 'Tax', align: 'right', cell: l => (inv.supply_type === 'vat' ? <>VAT <MoneyText value={money(l.vat, l.currency)} /></>
+      : zero(l.cgst) ? <MoneyText value={money(l.igst, l.currency)} />
+      : <>CGST <MoneyText value={money(l.cgst, l.currency)} /> + SGST <MoneyText value={money(l.sgst, l.currency)} /></>) },
     { key: 'warehouse', header: 'Warehouse', cell: l => l.warehouse },
     ...(posted ? [{ key: 'credit', header: 'Credit qty / value', cell: (l: Line) => <Input aria-label={`Credit quantity for line ${l.line_no}`}
       inputMode="decimal" size={6} placeholder={`≤ ${l.qty}`} value={cn[l.id] ?? ''}
@@ -132,11 +139,12 @@ function InvoiceDetail(p: InvoicesProps & { id: string; me?: string; busy: boole
 
   return <Panel title={`Invoice ${inv.doc_no ?? 'draft'} detail`} flush
     footer={<>{inv.status === 'approved' && 'Posting gives the invoice its number. Posted invoices can only be corrected by a credit note. '}
-      Freight charged <MoneyText value={inr(inv.freight_taxable)} /> is taxed at the main line's rate. Amounts are in whole paise from approval.</>}>
+      Freight charged <MoneyText value={money(inv.freight_taxable, inv.currency)} /> is taxed at the main line's rate. Amounts are in whole minor units from approval.</>}>
     <DataTable caption="Lines" columns={columns} rows={inv.lines} rowKey={l => l.id} />
     <div className="flex flex-col gap-4 p-4 sm:p-5">
       {inv.discount_reason && <Notice tone="warning">Discount above the price list's maximum. Maker's reason: {inv.discount_reason}</Notice>}
-      {inv.rate_missing && <Notice tone="warning">A line has no approved GST rate for its HSN on this date; add it in Tax masters before approval.</Notice>}
+      {inv.rate_missing && <Notice tone="warning">{inv.supply_type === 'vat' ? 'A line has no approved VAT rate for its tax code on this date'
+        : 'A line has no approved GST rate for its HSN on this date'}; add it in Tax masters before approval.</Notice>}
       {inv.dedup_checks.length > 0 && <Notice>Duplicate check: {inv.dedup_checks.map(c =>
         `${DEDUP[c.outcome] ?? c.outcome} (${c.candidate_source.replace(/_/g, ' ')}, ${c.rule.replace(/_/g, ' ')})`).join('; ')}</Notice>}
       <div className="flex flex-wrap items-end gap-2">
@@ -170,7 +178,7 @@ function InvoiceDetail(p: InvoicesProps & { id: string; me?: string; busy: boole
           <Button variant="secondary" disabled={p.busy || !cnDate} onClick={() => void p.run(() =>
             send('POST', '/b2b/credit-notes', p.workspace, p.csrf, { invoice_id: inv.id, doc_date: cnDate, reason: 'invoice_cancellation' }))}>
             Draft cancellation note</Button></div></div>}
-      {posted && p.canApprove && (!inv.irn || !inv.ewb_no) && <form aria-label="Record compliance references" className="flex flex-col gap-2"
+      {posted && p.canApprove && inv.supply_type !== 'vat' && (!inv.irn || !inv.ewb_no) && <form aria-label="Record compliance references" className="flex flex-col gap-2"
         onSubmit={e => { e.preventDefault(); act('compliance-refs', { revision: inv.revision, irn: refs.irn || null, ewb_no: refs.ewb_no || null })(); }}>
         <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {!inv.irn && <Field label="IRN (obtained from the IRP)" className="sm:col-span-2">{c => <Input {...c} pattern="^[0-9a-fA-F]{64}$"

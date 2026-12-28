@@ -6,12 +6,14 @@ export const BUCKETS = ['0-30', '31-45', '46-60', '61-90', '>90'] as const;
 export type Bucket = typeof BUCKETS[number];
 export interface Inv {
   id: string; doc_no: string; doc_date: string; due_date: string; currency: string; grand_total: string; paid: string; tds: string;
-  charges: string; credited: string; customer: string; customer_id: string; outstanding: string; outstanding_inr: string; age_days: number;
+  charges: string; credited: string; customer: string; customer_id: string; outstanding: string;
+  /** CC-002: the entity base currency (INR for GST entities, the store currency for a VAT entity). outstanding_inr is a legacy alias. */
+  base_currency: string; outstanding_base: string; outstanding_inr: string; age_days: number;
   bucket: Bucket; days_overdue: number; msme_flag: boolean | null; expected_tds: string; fx_gain: string; realisation_due_date: string | null;
   realisation_overdue: boolean;
 }
 export interface Cust {
-  customer_id: string; customer: string; customer_code: string; outstanding: string; overdue: string; dso: string | null;
+  customer_id: string; customer: string; customer_code: string; base_currency: string; outstanding: string; overdue: string; dso: string | null;
   ecl: string; credit_limit: string | null; available_credit: string | null; msme_overdue: number; buckets: Record<Bucket, string>;
 }
 export interface Receipt {
@@ -33,6 +35,8 @@ export interface TdsQuarter {
 }
 export interface Aging {
   as_of: string; invoices: Inv[]; customers: Cust[]; buckets: Record<Bucket, string>; outstanding: string; ecl: string;
+  /** Top-level buckets/outstanding/ecl are INR; by_currency holds the same totals per entity base currency. */
+  base_currency: string; by_currency: Record<string, { buckets: Record<Bucket, string>; outstanding: string; ecl: string }>;
   udyam_unknown: boolean; receipts: Receipt[]; tds_quarters: TdsQuarter[];
   /** TDS withheld on live receipts in INR, by certificate status. */
   tds: { expected: string; received: string };

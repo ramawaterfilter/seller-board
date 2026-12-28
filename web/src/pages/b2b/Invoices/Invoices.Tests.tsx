@@ -9,14 +9,14 @@ const LOOKUPS = { user_id: ME, entities: [], states: [], territories: [], salesp
     { id: 'ds2', legal_entity_id: 'e-in', entity: 'India', fy: '2026-27', doc_type: 'credit_note', prefix: '', pad_width: 4, next_no: 1, numbering_mode: 'external' }] };
 const row = (id: string, status: string, maker: string) => ({ id, doc_no: status === 'posted' ? 'B2B/26-27/0001' : null, doc_date: '2026-10-05', status,
   supply_type: 'intra_state', place_of_supply: '33', taxable_total: '18000.0000', cgst_total: '1620.0000', sgst_total: '1620.0000',
-  igst_total: '0.0000', grand_total: '21240.0000', dedup_status: 'clear', external_ref: null, revision: 2, source: 'manual',
+  igst_total: '0.0000', vat_total: '0.0000', grand_total: '21240.0000', currency: 'INR', dedup_status: 'clear', external_ref: null, revision: 2, source: 'manual',
   customer: 'Distributor 0001', customer_code: 'C-001', maker: 'SYNTH maker', checker: null, maker_id: maker, entity: 'India' });
 const INVOICES = { user_id: ME, items: [row('i1', 'draft', ME), row('i2', 'approved', 'u-other'), row('i3', 'posted', 'u-other'), row('i4', 'approved', ME),
   { ...row('i5', 'draft', 'u-other'), customer_code: 'C-005', discount_reason: 'SYNTH festival scheme' }], credit_notes: [] };
 const detail = (id: string) => ({ ...INVOICES.items.find(i => i.id === id), legal_entity_id: 'e-in', fy: '2026-27', irn: null, ewb_no: null,
   rate_missing: false, freight_taxable: '0.0000', credit_notes: [], dedup_checks: [], lines: [{ id: `${id}-l1`, line_no: 1, sku: 'SKU-GF-17L', hsn: '842121',
-    qty: '10.0000', list_price: '1000.0000', disc_pct: '0.100000', taxable: '8526.3200', gst_rate: '0.180000', cgst: '767.3700', sgst: '767.3700',
-    igst: '0.0000', warehouse: 'WH-IN-FACTORY', foc: false, credited_qty: '0', credited_taxable: '0' }] });
+    tax_code: null, qty: '10.0000', list_price: '1000.0000', disc_pct: '0.100000', taxable: '8526.3200', gst_rate: '0.180000', cgst: '767.3700', sgst: '767.3700',
+    igst: '0.0000', vat: '0.0000', currency: 'INR', warehouse: 'WH-IN-FACTORY', foc: false, credited_qty: '0', credited_taxable: '0' }] });
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const u = String(url);
   const method = init?.method ?? 'GET';
