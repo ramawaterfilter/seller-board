@@ -383,3 +383,16 @@ stay frozen (REQ-174); merging removes no line, so no order disappears.
   into <SKU>" badge with "Undo merge", merged duplicates hidden behind "Show merged products
   (n)", and the note "Sales of a merged product count under its target and use the target's
   cost; closed months are not changed."
+
+## 2026-12-28 — B2B for VAT_SELLER entities (CC-002, owner request)
+
+The owner keeps UK dealer invoices (GB entity, GBP) in a sheet and asked to bring them into
+RCI. The B2B module is Indian-GST only (INR, GST state, HSN rates, CGST/SGST/IGST). Decision:
+a tax regime per legal entity (`tax.entity_setting.tax_regime`, canonical CALC-113 enum), VAT as
+its own tax bucket (`vat` columns, `supply_type = 'vat'`), an effective-dated `tax.vat_rate`
+master, profit and receivables reading B2B facts in the document currency, and a dealer-sheet
+adapter for the import screen. Rejected: booking VAT into IGST (misreports a legal document);
+treating UK sales as Indian export invoices (wrong entity and tax). Tax treatment (ex-VAT prices,
+standard rate, April–March FY label, freight at the principal rate) is UNVERIFIED until the
+accountant confirms. Design: `docs/superpowers/specs/2026-12-28-b2b-vat-seller-design.md`;
+change control `docs/governance/CC-002_b2b_vat_seller.md`.
