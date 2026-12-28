@@ -1877,3 +1877,10 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
 - Follow-up 2: refund and fee rows of a marketplace report whose order is not imported (an
   earlier month's order) are skipped with a warning (preview status `skipped`) instead of failing
   the file; template files keep the `IMPORT_LINK` error. API test extended; runbook.
+
+## 2026-12-28 — CC-002: B2B for VAT_SELLER entities, design and plan (WP-31, WP-32)
+- Owner asked to bring the UK dealer invoice sheet (GB entity, GBP) into RCI. The B2B module is
+  Indian-GST only, so the path is a change-control item: design
+  `docs/superpowers/specs/2026-12-28-b2b-vat-seller-design.md`, plan
+  `docs/superpowers/plans/2026-12-28-b2b-vat-seller.md` (4 PRs), CC-002, DECISIONS entry.
+  No code yet; tax treatment UNVERIFIED until accountant sign-off.
