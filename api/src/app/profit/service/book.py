@@ -140,7 +140,7 @@ def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, 
     eliminate = any(s.get("group_view") for s in by_id.values())
     for row in b2b_read.b2b_aggregates(conn, workspace, b2b, start, end, eliminate, grain):
         store, c, day = by_id[row["store_id"]], Components(), row["day"]
-        cv = lambda v, c=c, day=day: convert(v, "INR", day, c)  # noqa: E731 - amounts are INR here
+        cv = lambda v, c=c, day=day, cur=row["currency"]: convert(v, cur, day, c)  # noqa: E731 - base currency of the document
         cost = None if row["cost_missing"] else row["cost"]
         if row["doc_kind"] == "invoice" and row["foc"]:
             c.variable_expenses = cv(cost) if cost is not None else None  # GV-018: unknown

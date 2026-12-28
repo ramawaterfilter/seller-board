@@ -61,6 +61,7 @@ def entity_settings(conn, workspace):
     """Per legal entity: MSME / TDS settings (tax.entity_setting) and the policy (b2b.policy)."""
     return conn.execute(
         text("""SELECT e.id, s.udyam_registered, COALESCE(s.msme_payment_days, 45) AS msme_days,
+                       COALESCE(s.tax_regime, 'GST_SELLER') AS tax_regime,
                        COALESCE(s.tds_194q_rate, 0.001) AS tds_rate, COALESCE(s.tds_threshold, 5000000) AS tds_threshold,
                        COALESCE(p.dso_window_days, 90) AS window, p.ecl_matrix
                 FROM ws.legal_entity e LEFT JOIN tax.entity_setting s ON s.legal_entity_id = e.id

@@ -19,7 +19,7 @@ def entity_of(conn, workspace, customer_id):
     return (
         conn.execute(
             text(
-                "SELECT id, legal_entity_id FROM b2b.customer WHERE id = :c AND workspace_id = :ws"
+                "SELECT id, legal_entity_id, currency FROM b2b.customer WHERE id = :c AND workspace_id = :ws"
             ),
             {"c": customer_id, "ws": workspace},
         )

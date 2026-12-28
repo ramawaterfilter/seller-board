@@ -10,6 +10,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.b2b.domain.documents import DOC_NO, internal_doc_no
 from app.b2b.repo import documents
+from app.b2b.repo import invoices as invoice_repo
 from app.errors import AppError
 from app.tax.domain.gst import VAT, resolve_rate, resolve_vat_rate
 from app.tax.service import masters as tax
@@ -123,6 +124,20 @@ def attach_number(conn, workspace, entity, fy: str, doc_type: str, doc_id, doc_n
             break
     documents.advance_series(conn, series["id"], n)
     return candidate, "internal"
+
+
+def base_currency(conn, workspace, entity) -> str:
+    """The currency an entity's receivables and reports are kept in: INR for a GST_SELLER entity
+    (export documents convert at the document rate, CALC-099); a VAT_SELLER entity's B2B store
+    currency (CC-002). Never a hard-coded currency elsewhere."""
+    if tax.entity_regime(conn, entity) == "GST_SELLER":
+        return "INR"
+    store = invoice_repo.b2b_store(conn, workspace, entity)
+    if store is None:
+        raise AppError(
+            422, "B2B_STORE_MISSING", "Add a B2B store for this entity in Account settings first."
+        )
+    return store["currency"]
 
 
 def dec(v) -> Decimal:

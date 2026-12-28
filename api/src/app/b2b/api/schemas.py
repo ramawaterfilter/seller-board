@@ -225,8 +225,8 @@ class ReceiptBody(Strict):
     mode: Literal["bank_transfer", "cheque", "upi", "card", "cash", "other"]
     bank_ref: str | None = Field(default=None, max_length=60)
     amount_received: str = Field(pattern=AMOUNT)
-    currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")
-    # required unless the currency is INR (CALC-099)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")  # None: the customer's
+    # rate to the entity's base currency; required unless they are the same (CALC-099)
     fx_rate: str | None = Field(default=None, pattern=r"^\d{1,10}(\.\d{1,10})?$")
     tds_withheld: str = Field(default="0", pattern=AMOUNT)
     tds_section: str | None = Field(default=None, max_length=20)

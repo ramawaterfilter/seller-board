@@ -5,6 +5,7 @@ effective-dated tax.vat_rate master; CGST/SGST/IGST stay 0; the Indian GST path 
 (test_b2b_api.py). Synthetic data only (SYNTH Water UK, SYNTH Dealer Ltd, @example.test users).
 Reuses the module fixture and helpers of test_b2b_api.py (pytest prepends this directory)."""
 
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -201,3 +202,48 @@ def test_vat_customer_without_gstin(env, uk):
     r = call(env, "maker", "PATCH", f"/b2b/customers/{uk['customer']}", 200, json={"revision": cust["revision"], "credit_limit": "5000", "vat_number": "GB SYNTH 789"}).json()
     cust = next(c for c in call(env, "maker", "GET", "/b2b/customers", 200).json()["items"] if str(c["id"]) == uk["customer"])
     assert (cust["credit_limit"], cust["credit_limit_currency"], cust["vat_number"], cust["revision"]) == ("5000.0000", "GBP", "GB SYNTH 789", r["revision"])
+
+
+WINDOW = {"period": "custom", "from": "2026-10-01", "to": "2026-10-31", "channel": "b2b"}
+
+
+@pytest.mark.req("REQ-112")
+def test_vat_invoice_in_gbp_profit_without_inr_round_trip(env, uk):
+    # posted so far: 100.00 + 20.00 VAT, 100.00 + 20.00 VAT, credit note -25.00 / -5.00 (GBP)
+    gbp = call(env, "maker", "GET", "/profit/summary", 200, params=WINDOW | {"entity": uk["entity"], "currency": "GBP"}).json()["metrics"]
+    # Sales is tax-inclusive net of the credit note: 240.00 - 30.00; net sales excludes VAT: 200.00 - 25.00
+    assert gbp["sales"] == {"amount": "210.0000", "currency": "GBP"}, gbp["sales"]
+    assert gbp["net_sales"]["amount"] == "175.0000" and gbp["orders"] == 2
+    assert "FX_MISSING" not in gbp["flags"]
+    # the INR view converts through a manual GBP -> INR rate (lineage ids), or is unknown without
+    # one (null money + FX_MISSING); the GBP figure is never shown as INR by name
+    body = call(env, "maker", "GET", "/profit/summary", 200, params=WINDOW | {"entity": uk["entity"], "currency": "INR"}).json()
+    inr = body["metrics"]
+    if "FX_MISSING" in inr["flags"]:
+        assert inr["sales"]["amount"] is None
+    else:
+        assert body["fx_rate_ids"] and inr["sales"]["currency"] == "INR"
+        assert Decimal(inr["sales"]["amount"]) != Decimal("210")
+    # sales performance keeps the GBP rows apart from INR rows
+    perf = call(env, "maker", "GET", "/b2b/performance", 200, params={"from": "2026-10-01", "to": "2026-10-31", "group": "customer"}).json()
+    mine = next(r for r in perf["items"] if str(r["key"]) == uk["customer"])
+    assert mine["currency"] == "GBP" and mine["net_sales"] == "175.0000"
+
+
+@pytest.mark.req("REQ-110")
+def test_vat_receivable_receipt_in_gbp(env, uk):
+    # the receipt takes the customer's currency; GBP is the entity's base, so no rate is needed
+    r = call(env, "maker", "POST", "/b2b/receipts", 201, json={"customer_id": uk["customer"], "receipt_date": "2026-10-20", "mode": "bank_transfer", "amount_received": "120"}).json()
+    assert r["unallocated"] == "0.0000" and len(r["allocations"]) == 1
+    # an INR receipt against a GBP entity needs the rate to GBP
+    r = call(env, "maker", "POST", "/b2b/receipts", json={"customer_id": uk["customer"], "receipt_date": "2026-10-20", "mode": "bank_transfer", "amount_received": "100", "currency": "INR"})
+    assert r.status_code == 422 and code(r) == "FX_RATE_REQUIRED"
+    out = call(env, "maker", "GET", "/b2b/receivables", 200, params={"as_of": "2026-10-25"}).json()
+    rows = [i for i in out["invoices"] if str(i["customer_id"]) == uk["customer"]]
+    assert rows and all(i["base_currency"] == "GBP" and i["expected_tds"] == "0.0000" for i in rows)
+    open_ = next(i for i in rows if i["doc_no"] == "SYN/26-27/02")
+    assert (open_["outstanding"], open_["outstanding_base"], open_["currency"]) == ("90.0000", "90.0000", "GBP")
+    cust = next(c for c in out["customers"] if str(c["customer_id"]) == uk["customer"])
+    assert cust["base_currency"] == "GBP" and cust["outstanding"] == "90.0000"
+    assert out["by_currency"]["GBP"]["outstanding"] == "90.0000" and out["base_currency"] == "INR"
+    assert "GBP" not in (out["outstanding"], out["ecl"])  # INR totals never absorb GBP

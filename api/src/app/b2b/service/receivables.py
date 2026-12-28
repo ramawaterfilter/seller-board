@@ -2,8 +2,10 @@
 """Receivables and collections (WP-31 slice 31b; F-M05, SCR-125, CALC-098, CALC-099, CALC-103).
 Receipts are append-only (a reversal is a new row); allocations go to posted invoices only and
 never below zero outstanding (DB trigger). TDS withheld is a recoverable asset, never bad debt.
-Export receivables stay in the invoice currency; INR is at the invoice rate, and the gain or loss
-at the receipt rate is recorded on the allocation (CALC-099). ⚠ settings need CA confirmation.
+Export receivables stay in the invoice currency; the entity's base currency (INR for GST entities,
+the store currency of a VAT_SELLER entity, CC-002) is at the invoice rate, and the gain or loss at
+the receipt rate is recorded on the allocation (CALC-099). Totals are per base currency, never
+summed across currencies. ⚠ settings need CA confirmation.
 SQL in repo/receivables.py."""
 
 import json
@@ -20,7 +22,7 @@ from app.b2b.domain.receivables import (
 )
 from app.b2b.repo import customers as customer_repo
 from app.b2b.repo import receivables as repo
-from app.b2b.service.common import dec, guarded
+from app.b2b.service.common import base_currency, dec, guarded
 from app.errors import AppError
 from app.profit.service.report import today_in
 
@@ -34,8 +36,18 @@ def open_invoices(conn, workspace, customer_id=None) -> list[dict]:
 
 
 def _settings(conn, workspace) -> dict:
-    rows = repo.entity_settings(conn, workspace)
-    return {r["id"]: dict(r) | {"ecl_matrix": r["ecl_matrix"] or DEFAULT_ECL} for r in rows}
+    out = {}
+    for r in repo.entity_settings(conn, workspace):
+        base = "INR" if r["tax_regime"] == "GST_SELLER" else None
+        out[r["id"]] = dict(r) | {"ecl_matrix": r["ecl_matrix"] or DEFAULT_ECL, "base": base}
+    return out
+
+
+def _base(conn, workspace, settings: dict, entity) -> str:
+    s = settings[entity]
+    if s["base"] is None:
+        s["base"] = base_currency(conn, workspace, entity)
+    return s["base"]
 
 
 def aging(conn, workspace, as_of: date | None = None) -> dict:
@@ -55,7 +67,7 @@ def aging(conn, workspace, as_of: date | None = None) -> dict:
             tds_incremental(
                 s["tds_rate"], inv["taxable_total"] * inv["fx_rate"], before, s["tds_threshold"]
             )
-            if inv["tds_194q_deductor"]
+            if inv["tds_194q_deductor"] and s["tax_regime"] == "GST_SELLER"  # 194Q is Indian law
             else ZERO
         )
         r = receivable(
@@ -75,7 +87,9 @@ def aging(conn, workspace, as_of: date | None = None) -> dict:
             inv
             | r
             | {
-                "outstanding_inr": r["outstanding"] * inv["fx_rate"],
+                "base_currency": _base(conn, workspace, settings, inv["legal_entity_id"]),
+                "outstanding_base": r["outstanding"] * inv["fx_rate"],
+                "outstanding_inr": r["outstanding"] * inv["fx_rate"],  # alias; removed with PR 3's web
                 "expected_tds": expected_tds,
                 "realisation_overdue": inv["realisation_due_date"] is not None
                 and r["outstanding"] > 0
@@ -91,6 +105,7 @@ def aging(conn, workspace, as_of: date | None = None) -> dict:
                 "customer": r["customer"],
                 "customer_code": r["customer_code"],
                 "legal_entity_id": r["legal_entity_id"],
+                "base_currency": r["base_currency"],
                 "credit_limit": r["credit_limit"],
                 "outstanding": ZERO,
                 "overdue": ZERO,
@@ -100,17 +115,16 @@ def aging(conn, workspace, as_of: date | None = None) -> dict:
                 "tds_recorded": ZERO,
             },
         )
-        c["outstanding"] += r["outstanding_inr"]
-        c["buckets"][r["bucket"]] += r["outstanding_inr"]
+        c["outstanding"] += r["outstanding_base"]
+        c["buckets"][r["bucket"]] += r["outstanding_base"]
         c["tds_recorded"] += r["tds"] * r["fx_rate"]
         if r["days_overdue"] > 0:
-            c["overdue"] += r["outstanding_inr"]
+            c["overdue"] += r["outstanding_base"]
         if r["msme_flag"]:
             c["msme_overdue"] += 1
         if r["doc_date"] > as_of - timedelta(days=settings[r["legal_entity_id"]]["window"]):
             c["credit_sales"] += r["grand_total"] * r["fx_rate"]
-    totals = dict.fromkeys(BUCKETS, ZERO)
-    total_ecl = ZERO
+    by_currency: dict = {}  # one total per base currency; INR stays at the top level (alias)
     for c in customers.values():
         s = settings[c["legal_entity_id"]]
         c["dso"] = dso(c["outstanding"], c["credit_sales"], s["window"])
@@ -118,26 +132,38 @@ def aging(conn, workspace, as_of: date | None = None) -> dict:
         c["available_credit"] = (
             None if c["credit_limit"] is None else c["credit_limit"] - c["outstanding"]
         )
+        t = by_currency.setdefault(
+            c["base_currency"], {"buckets": dict.fromkeys(BUCKETS, ZERO), "ecl": ZERO}
+        )
         for b in BUCKETS:
-            totals[b] += c["buckets"][b]
-        total_ecl += c["ecl"]
+            t["buckets"][b] += c["buckets"][b]
+        t["ecl"] += c["ecl"]
+    for t in by_currency.values():
+        t["outstanding"] = sum(t["buckets"].values(), ZERO)
+    inr = by_currency.get("INR", {"buckets": dict.fromkeys(BUCKETS, ZERO), "ecl": ZERO, "outstanding": ZERO})
     return {
         "as_of": as_of,
         "invoices": rows,
         "customers": list(customers.values()),
-        "buckets": totals,
-        "outstanding": sum(totals.values(), ZERO),
-        "ecl": total_ecl,
+        "base_currency": "INR",
+        "buckets": inr["buckets"],
+        "outstanding": inr["outstanding"],
+        "ecl": inr["ecl"],
+        "by_currency": by_currency,
         "tds": repo.tds_totals(conn, workspace),
         "udyam_unknown": any(s["udyam_registered"] is None for s in settings.values()),
     }
 
 
 def record_receipt(conn, workspace, user_id, body: dict) -> dict:
-    """A receipt with explicit allocations, or FIFO to the oldest open invoices in its currency."""
+    """A receipt with explicit allocations, or FIFO to the oldest open invoices in its currency.
+    The receipt currency defaults to the customer's; fx_rate is the rate to the entity's base
+    currency (1 when they are the same; required otherwise, CALC-099)."""
     customer = customer_repo.entity_of(conn, workspace, body["customer_id"])
     if customer is None:
         raise AppError(404, "NOT_FOUND", "Customer was not found.")
+    base = base_currency(conn, workspace, customer["legal_entity_id"])
+    body = dict(body) | {"currency": body.get("currency") or customer["currency"]}
     amount, tds, charges = (
         dec(body["amount_received"]),
         dec(body.get("tds_withheld") or 0),
@@ -145,12 +171,12 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
     )
     if amount + tds + charges <= 0:
         raise AppError(400, "VALIDATION_ERROR", "Enter the amount received, TDS or bank charges.")
-    if body["currency"] != "INR" and not body.get("fx_rate"):
+    if body["currency"] != base and not body.get("fx_rate"):
         # CALC-099: the receipt-date rate drives the realised FX gain / loss; 1 is never assumed
-        raise AppError(422, "FX_RATE_REQUIRED", "Enter the rate to INR on the receipt date.")
+        raise AppError(422, "FX_RATE_REQUIRED", f"Enter the rate to {base} on the receipt date.")
     fx = dec(body.get("fx_rate") or 1)
-    if body["currency"] == "INR" and fx != 1:
-        raise AppError(400, "VALIDATION_ERROR", "INR receipts have a rate of 1.")
+    if body["currency"] == base and fx != 1:
+        raise AppError(400, "VALIDATION_ERROR", f"{base} receipts have a rate of 1.")
     invoices = {str(i["id"]): i for i in open_invoices(conn, workspace, customer["id"])}
     receipt_id = repo.insert_receipt(
         conn,
