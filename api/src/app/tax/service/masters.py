@@ -13,8 +13,8 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.exc import IntegrityError
 
 from app.errors import AppError
-from app.tax.domain.gst import Rate, compliance_flags, gstin_valid, india_fy
-from app.tax.repo import compliance, hsn_rates, luts
+from app.tax.domain.gst import REGIMES, Rate, VatRate, compliance_flags, gstin_valid, india_fy
+from app.tax.repo import compliance, hsn_rates, luts, vat_rates
 from app.tax.repo import entity_settings as settings_repo
 
 SEED = Path(__file__).resolve().parents[1] / "seed" / "hsn_rate_seed.csv"
@@ -31,6 +31,8 @@ SETTING_KEYS = (
     "tds_threshold",
     "msme_payment_days",
     "export_realisation_months",
+    "tax_regime",
+    "vat_number",
 )
 
 
@@ -70,6 +72,54 @@ def approve_rate(conn, workspace, user_id, rate_id, revision: int) -> dict:
         raise AppError(409, "ALREADY_APPROVED", "This rate is already approved.")
     hsn_rates.approve(conn, workspace, rate_id, user_id)
     return {"id": rate_id, "revision": revision + 1}
+
+
+# ---- VAT rates (CC-002): per entity and tax code, same maker != checker rule -----------------
+def vat_rates_of(conn, workspace, entity_id) -> list[VatRate]:
+    rows = vat_rates.all_rates(conn, workspace, entity_id)
+    return [VatRate(str(r[0]), r[1], r[2], r[3], r[4], r[5] is not None) for r in rows]
+
+
+def list_vat_rates(conn, workspace) -> list[dict]:
+    return vat_rates.list_rates(conn, workspace)
+
+
+def propose_vat_rate(conn, workspace, user_id, body: dict) -> dict:
+    if not settings_repo.entity_exists(conn, workspace, body["legal_entity_id"]):
+        raise AppError(404, "NOT_FOUND", "Legal entity was not found.")
+    try:
+        with conn.begin_nested():
+            row = vat_rates.insert(conn, workspace, user_id, body, Decimal(body["rate"]))
+    except IntegrityError as exc:
+        raise AppError(
+            409,
+            "VAT_RATE_OVERLAP",
+            "Another rate for this tax code of the entity covers part of these dates.",
+        ) from exc
+    return {"id": row}
+
+
+def approve_vat_rate(conn, workspace, user_id, rate_id, revision: int) -> dict:
+    row = vat_rates.lock(conn, workspace, rate_id)
+    if row is None:
+        raise AppError(404, "NOT_FOUND", "Rate was not found.")
+    if row.revision != revision:
+        raise AppError(409, "REVISION_CONFLICT", "The rate changed; reload and try again.")
+    if row.maker_id == user_id:
+        raise AppError(
+            403,
+            "MAKER_CHECKER_VIOLATION",
+            "A rate must be approved by someone other than its maker.",
+        )
+    if row.checker_id is not None:
+        raise AppError(409, "ALREADY_APPROVED", "This rate is already approved.")
+    vat_rates.approve(conn, workspace, rate_id, user_id)
+    return {"id": rate_id, "revision": revision + 1}
+
+
+def entity_regime(conn, entity_id) -> str:
+    """CC-002: an entity without settings is GST_SELLER (the v0.3 default)."""
+    return vat_rates.entity_regime(conn, entity_id) or "GST_SELLER"
 
 
 def load_seed(conn, workspace, user_id) -> int:
@@ -120,6 +170,9 @@ def put_entity_setting(conn, workspace, user_id, entity_id, body: dict) -> dict:
         raw = values[key] if values[key] is not None else default
         values[key] = None if raw is None else Decimal(str(raw))
     values["irn_report_days"] = values["irn_report_days"] or 30
+    values["tax_regime"] = values["tax_regime"] or "GST_SELLER"
+    if values["tax_regime"] not in REGIMES:
+        raise AppError(400, "VALIDATION_ERROR", "Unknown tax regime.")
     values["msme_payment_days"] = values["msme_payment_days"] or 45
     values["export_realisation_months"] = values["export_realisation_months"] or 9
     settings_repo.upsert(conn, workspace, entity_id, user_id, values)
@@ -160,6 +213,8 @@ def flags(conn, workspace, as_of: date | None = None) -> list[dict]:
     rows = compliance.posted_invoices(conn, workspace)
     out = []
     for r in rows:
+        if r["tax_regime"] != "GST_SELLER":  # CC-002: IRN / e-way bill are Indian GST reminders
+            continue
         f = compliance_flags(
             r["aato_cr"],
             r["irn"],

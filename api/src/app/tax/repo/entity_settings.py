@@ -17,7 +17,8 @@ def list_with_defaults(conn, workspace) -> list[dict]:
                    COALESCE(s.ewb_threshold, 50000) AS ewb_threshold,
                    COALESCE(s.tds_194q_rate, 0.001) AS tds_194q_rate, COALESCE(s.tds_threshold, 5000000) AS tds_threshold,
                    COALESCE(s.msme_payment_days, 45) AS msme_payment_days,
-                   COALESCE(s.export_realisation_months, 9) AS export_realisation_months, s.revision
+                   COALESCE(s.export_realisation_months, 9) AS export_realisation_months,
+                   COALESCE(s.tax_regime, 'GST_SELLER') AS tax_regime, s.vat_number, s.revision
             FROM ws.legal_entity e
             LEFT JOIN tax.entity_setting s ON s.legal_entity_id = e.id
             WHERE e.workspace_id = :ws AND e.active ORDER BY e.name"""),

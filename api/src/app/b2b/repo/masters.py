@@ -11,7 +11,7 @@ def lookups(conn, workspace) -> dict:
         return [dict(r) for r in conn.execute(text(sql), {"ws": workspace}).mappings()]
 
     return {
-        "entities": rows("""SELECT e.id, e.name, e.country, s.state_code,
+        "entities": rows("""SELECT e.id, e.name, e.country, s.state_code, COALESCE(s.tax_regime, 'GST_SELLER') AS tax_regime,
                  (SELECT st.id FROM ws.store st WHERE st.legal_entity_id = e.id AND st.channel = 'b2b'
                     AND st.active ORDER BY st.created_at LIMIT 1) AS b2b_store_id
                FROM ws.legal_entity e LEFT JOIN tax.entity_setting s ON s.legal_entity_id = e.id

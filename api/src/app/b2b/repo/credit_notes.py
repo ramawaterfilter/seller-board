@@ -11,7 +11,7 @@ def invoice_lines(conn, invoice_id) -> dict:
         str(r["id"]): dict(r)
         for r in conn.execute(
             text("""
-            SELECT l.id, l.variant_id, l.hsn, l.qty, l.taxable, l.gst_rate, l.warehouse_id,
+            SELECT l.id, l.variant_id, l.hsn, l.tax_code, l.qty, l.taxable, l.gst_rate, l.warehouse_id,
               COALESCE((SELECT sum(cl.qty) FROM b2b.credit_note_line cl JOIN b2b.credit_note n
                 ON n.id = cl.credit_note_id WHERE cl.linked_invoice_line_id = l.id
                 AND n.status IN ('approved','posted')), 0) AS credited_qty,
@@ -25,26 +25,26 @@ def invoice_lines(conn, invoice_id) -> dict:
 
 
 def insert(conn, params: dict):
-    """params: ws, e, st, c, inv, d, r, rn, g, cur, tx, cg, sg, ig, gt, dl, u."""
+    """params: ws, e, st, c, inv, d, r, rn, g, cur, tx, cg, sg, ig, vt, gt, dl, u."""
     return conn.execute(
         text("""
         INSERT INTO b2b.credit_note (workspace_id, legal_entity_id, store_id, customer_id,
           linked_invoice_id, doc_date, fy, reason, reason_note, gst_adjusted, currency, taxable_total,
-          cgst_total, sgst_total, igst_total, grand_total, gst_deadline, maker_id)
+          cgst_total, sgst_total, igst_total, vat_total, grand_total, gst_deadline, maker_id)
         VALUES (:ws, :e, :st, :c, :inv, :d, tax.india_fy(:d), :r, :rn, :g, :cur, :tx, :cg, :sg, :ig,
-          :gt, :dl, :u) RETURNING id"""),
+          :vt, :gt, :dl, :u) RETURNING id"""),
         params,
     ).scalar_one()
 
 
 def insert_line(conn, params: dict) -> None:
-    """params: ws, cn, n, li, v, hsn, q, tx, rate, c, s, i, cur, wh, rc."""
+    """params: ws, cn, n, li, v, hsn, tc, q, tx, rate, c, s, i, vat, cur, wh, rc."""
     conn.execute(
         text("""
         INSERT INTO b2b.credit_note_line (workspace_id, credit_note_id, line_no,
-          linked_invoice_line_id, variant_id, hsn, qty, taxable, gst_rate, cgst, sgst, igst,
-          currency, warehouse_id, return_condition)
-        VALUES (:ws, :cn, :n, :li, :v, :hsn, :q, :tx, :rate, :c, :s, :i, :cur, :wh, :rc)"""),
+          linked_invoice_line_id, variant_id, hsn, tax_code, qty, taxable, gst_rate, cgst, sgst, igst,
+          vat, currency, warehouse_id, return_condition)
+        VALUES (:ws, :cn, :n, :li, :v, :hsn, :tc, :q, :tx, :rate, :c, :s, :i, :vat, :cur, :wh, :rc)"""),
         params,
     )
 
@@ -72,7 +72,7 @@ def list_notes(conn, workspace) -> list[dict]:
         for r in conn.execute(
             text("""
             SELECT n.id, n.doc_no, n.doc_date, n.status, n.reason, n.gst_adjusted, n.taxable_total,
-                   n.cgst_total, n.sgst_total, n.igst_total, n.grand_total, n.currency, n.revision,
+                   n.cgst_total, n.sgst_total, n.igst_total, n.vat_total, n.grand_total, n.currency, n.revision,
                    n.maker_id, n.checker_id, n.linked_invoice_id, i.doc_no AS invoice_no,
                    c.legal_name AS customer, n.gst_deadline
             FROM b2b.credit_note n JOIN b2b.invoice i ON i.id = n.linked_invoice_id

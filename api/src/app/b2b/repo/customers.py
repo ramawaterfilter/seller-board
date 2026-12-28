@@ -19,7 +19,7 @@ def entity_of(conn, workspace, customer_id):
     return (
         conn.execute(
             text(
-                "SELECT id, legal_entity_id FROM b2b.customer WHERE id = :c AND workspace_id = :ws"
+                "SELECT id, legal_entity_id, currency FROM b2b.customer WHERE id = :c AND workspace_id = :ws"
             ),
             {"c": customer_id, "ws": workspace},
         )
@@ -83,7 +83,7 @@ def update(conn, workspace, customer_id, merged: dict) -> None:
             "id": customer_id,
             "ws": workspace,
             **merged,
-            "limit_ccy": None if merged["credit_limit"] is None else "INR",
+            "limit_ccy": None if merged["credit_limit"] is None else merged["currency"],
         },
     )
 

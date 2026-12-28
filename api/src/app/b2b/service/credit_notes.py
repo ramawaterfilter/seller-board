@@ -8,7 +8,7 @@ from app.b2b.repo import credit_notes as repo
 from app.b2b.service.common import attach_number, dec, guarded, load, require_open_period
 from app.b2b.service.stock import restock
 from app.errors import AppError
-from app.tax.domain.gst import ZERO, cn_deadline, gst_split, quantise
+from app.tax.domain.gst import ZERO, cn_deadline, quantise, tax_split
 
 
 def create(conn, workspace, user_id, body: dict) -> dict:
@@ -27,7 +27,7 @@ def create(conn, workspace, user_id, body: dict) -> dict:
     if not wanted:
         raise AppError(422, "LINES_REQUIRED", "Add at least one line.")
     gst = body.get("gst_adjusted", True) or full
-    out, totals = [], {"tx": ZERO, "c": ZERO, "s": ZERO, "i": ZERO}
+    out, totals = [], {"tx": ZERO, "c": ZERO, "s": ZERO, "i": ZERO, "v": ZERO}
     for raw in wanted:
         line = known.get(str(raw["invoice_line_id"]))
         if line is None:
@@ -43,17 +43,19 @@ def create(conn, workspace, user_id, body: dict) -> dict:
             or taxable + line["credited_taxable"] > line["taxable"]
         ):
             raise AppError(422, "CN_EXCEEDS_INVOICE", "Credit notes would exceed the invoice line.")
-        c, s, i = (
-            (quantise(x) for x in gst_split(taxable, line["gst_rate"], inv["supply_type"]))
+        # gst_rate holds the line's rate for both regimes (CC-002: the VAT rate on a 'vat' document)
+        c, s, i, v = (
+            (quantise(x) for x in tax_split(taxable, line["gst_rate"], inv["supply_type"]))
             if gst
-            else (ZERO,) * 3
+            else (ZERO,) * 4
         )
-        out.append((line, qty, taxable, c, s, i))
+        out.append((line, qty, taxable, c, s, i, v))
         totals = {
             "tx": totals["tx"] + taxable,
             "c": totals["c"] + c,
             "s": totals["s"] + s,
             "i": totals["i"] + i,
+            "v": totals["v"] + v,
         }
     if full:  # freight sits on the invoice header, so its reversal does too
         totals = {
@@ -61,8 +63,9 @@ def create(conn, workspace, user_id, body: dict) -> dict:
             "c": totals["c"] + inv["freight_cgst"],
             "s": totals["s"] + inv["freight_sgst"],
             "i": totals["i"] + inv["freight_igst"],
+            "v": totals["v"] + inv["freight_vat"],
         }
-    grand = totals["tx"] + totals["c"] + totals["s"] + totals["i"]
+    grand = totals["tx"] + totals["c"] + totals["s"] + totals["i"] + totals["v"]
     note_id = repo.insert(
         conn,
         {
@@ -80,12 +83,13 @@ def create(conn, workspace, user_id, body: dict) -> dict:
             "cg": totals["c"],
             "sg": totals["s"],
             "ig": totals["i"],
+            "vt": totals["v"],
             "gt": grand,
             "dl": cn_deadline(inv["doc_date"]),
             "u": user_id,
         },
     )
-    for n, (line, qty, taxable, c, s, i) in enumerate(out, start=1):
+    for n, (line, qty, taxable, c, s, i, v) in enumerate(out, start=1):
         repo.insert_line(
             conn,
             {
@@ -95,12 +99,14 @@ def create(conn, workspace, user_id, body: dict) -> dict:
                 "li": line["id"],
                 "v": line["variant_id"],
                 "hsn": line["hsn"],
+                "tc": line["tax_code"],
                 "q": qty,
                 "tx": taxable,
                 "rate": line["gst_rate"],
                 "c": c,
                 "s": s,
                 "i": i,
+                "vat": v,
                 "cur": inv["currency"],
                 "wh": line["warehouse_id"],
                 "rc": "NA" if qty == 0 else "SELLABLE" if body.get("restock") else "UNSELLABLE",

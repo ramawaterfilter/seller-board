@@ -7,7 +7,14 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
 
 - 2026-12-28: CC-002 B2B VAT_SELLER (UK dealer invoices) designed and planned (4 PRs: regime +
   VAT master + documents; profit/receivables in document currency; web by regime; dealer sheet
-  adapter). Not built yet; owner steps listed at the end of the plan.
+  adapter). PR 1 built on `wp-31/vat-regime-core` (migration 0040, `tax.vat_rate` master with
+  maker != checker, `tax_regime` / `vat_number` on entity settings, VAT invoices and credit notes
+  by regime, customer `currency` / `vat_number`; 4 REQ tests + Hypothesis invariant; b2b 44 passed).
+  PR 2 built on `wp-31/vat-profit-currency` (stacked on PR 1): migration 0041
+  `v_posted_sales_fact.base_currency`; profit, sales performance and receivables read B2B
+  documents in the entity's base currency (INR for GST entities, store currency for VAT_SELLER),
+  receipts default to the customer's currency with the rate to the base; REQ-112 / REQ-110 tests.
+  PRs 3-4 not built; tax treatment UNVERIFIED until accountant sign-off.
 - 2026-12-26: SCR-138 accepts the Amazon monthly transaction report for orders, refunds, fees
   (incl. store-level advertising / FBA fees) and settlements; same file uploaded once per type.
   Order lines posted on different days take the order's earliest posted day (fix 2026-12-26).

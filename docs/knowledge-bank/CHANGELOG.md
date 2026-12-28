@@ -1884,3 +1884,36 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   `docs/superpowers/specs/2026-12-28-b2b-vat-seller-design.md`, plan
   `docs/superpowers/plans/2026-12-28-b2b-vat-seller.md` (4 PRs), CC-002, DECISIONS entry.
   No code yet; tax treatment UNVERIFIED until accountant sign-off.
+
+## 2026-12-28 — CC-002 PR 1: tax regime per entity, VAT rate master, VAT documents (WP-31, REQ-106..108, REQ-113, REQ-180)
+- Migration `0040_b2b_vat_seller`: `tax.entity_setting.tax_regime` (canonical enum, default
+  GST_SELLER) and `vat_number`; `tax.vat_rate` (entity x code, effective dates, maker != checker,
+  no overlap); `vat` / `vat_total` / `freight_vat` / `tax_code` / `vat_rate_id` on B2B documents
+  (CHECKs keep GST heads 0 on a `vat` document and VAT 0 on GST documents); `hsn` and
+  `supplier_state_code` nullable for VAT; `b2b.v_posted_sales_fact` gains `vat` and a country
+  `region_key` for VAT documents. Downgrade re-tightens the CHECKs when no VAT document exists.
+- `tax.domain.gst.tax_split` (4 buckets), `VatRate` / `resolve_vat_rate` (exact code, never a
+  default); `DocTotals.vat_total`; routes `POST /tax/vat-rates`, `/approve`, `GET /tax/masters`
+  lists `vat_rates`; entity settings accept `tax_regime` and `vat_number`.
+- `b2b.service.invoices._context` branches on the entity regime (store currency, `supply_type`
+  `vat`, no state / place of supply / export mode); lines take `tax_code` (422 `TAX_CODE_REQUIRED`)
+  or `hsn`; approval and posting resolve the VAT rate (422 `VAT_RATE_MISSING`, 409
+  `TAX_RATE_CHANGED` on `vat_rate_id`); credit notes reverse VAT; customers carry `currency`
+  (credit limit in that currency) and `vat_number`. Compliance flags skip non-GST entities.
+- Tests: `api/tests/b2b/test_b2b_vat.py` (REQ-113, REQ-107/180, REQ-108, REQ-106),
+  `test_invariant_vat_document_foots`; downgrade / upgrade run on the test database.
+
+## 2026-12-28 — CC-002 PR 2: profit and receivables in the document's base currency (WP-31, WP-32, REQ-110, REQ-112)
+- Migration `0041_b2b_base_currency`: `b2b.v_posted_sales_fact.base_currency` (INR for GST
+  entities, the document currency for `supply_type = 'vat'`); view-only, downgrade keeps it.
+- `profit.repo.b2b.b2b_aggregates` groups by `base_currency`, tax includes `vat`, COGS batches
+  match that currency; `book.add_b2b` converts from it (CALC-026 lineage), never "INR" by name.
+- Sales performance: one row per group x base currency (`currency` on each row; the top-level
+  `currency` is null when they differ). Receivables: `base_currency` / `outstanding_base` per
+  invoice and customer (`outstanding_inr` kept as an alias until PR 3), totals `by_currency`
+  with the INR totals still at the top level, 194Q TDS expected only for GST entities; a receipt
+  defaults to the customer's currency and `fx_rate` is the rate to the entity's base currency
+  (`b2b.service.common.base_currency`).
+- Tests: `test_vat_invoice_in_gbp_profit_without_inr_round_trip` (REQ-112),
+  `test_vat_receivable_receipt_in_gbp` (REQ-110); b2b + profit + golden + architecture +
+  error codes 281 passed.

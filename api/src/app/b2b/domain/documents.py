@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from app.tax.domain.gst import ZERO, gst_split, quantise
+from app.tax.domain.gst import ZERO, quantise, tax_split
 
 DOC_NO = re.compile(r"^[A-Za-z0-9/-]{1,16}$")
 _EXT_REF_STRIP = re.compile(r"\s+")
@@ -30,6 +30,7 @@ class LineOut:
     cgst: Decimal
     sgst: Decimal
     igst: Decimal
+    vat: Decimal = ZERO  # CC-002: VAT_SELLER documents; 0 on GST documents
 
 
 @dataclass(frozen=True)
@@ -37,12 +38,13 @@ class DocTotals:
     lines: list[LineOut]
     freight_taxable: Decimal
     freight_rate: Decimal
-    freight_tax: tuple[Decimal, Decimal, Decimal]
+    freight_tax: tuple[Decimal, Decimal, Decimal, Decimal]  # cgst, sgst, igst, vat
     taxable_total: Decimal  # lines + taxable freight (CALC-095 basis)
     cgst_total: Decimal
     sgst_total: Decimal
     igst_total: Decimal
     grand_total: Decimal
+    vat_total: Decimal = ZERO
 
 
 def allocate(amount: Decimal, weights: list[Decimal]) -> list[Decimal]:
@@ -94,15 +96,16 @@ def compute(
     outs = []
     for ln, value, a, t in zip(lines, values, alloc, taxables, strict=True):
         tq = q(t)
-        c, s, i = (q(x) for x in gst_split(tq, ln.rate, supply))
-        outs.append(LineOut(value, a, tq, c, s, i))
+        c, s, i, v = (q(x) for x in tax_split(tq, ln.rate, supply))
+        outs.append(LineOut(value, a, tq, c, s, i, v))
     f_rate = principal_rate(lines, taxables) if freight_charged else ZERO
     f_taxable = q(freight_charged)
-    f_tax = tuple(q(x) for x in gst_split(f_taxable, f_rate, supply))
+    f_tax = tuple(q(x) for x in tax_split(f_taxable, f_rate, supply))
     taxable_total = sum((o.taxable for o in outs), ZERO) + f_taxable
     cgst = sum((o.cgst for o in outs), ZERO) + f_tax[0]
     sgst = sum((o.sgst for o in outs), ZERO) + f_tax[1]
     igst = sum((o.igst for o in outs), ZERO) + f_tax[2]
+    vat = sum((o.vat for o in outs), ZERO) + f_tax[3]
     return DocTotals(
         outs,
         f_taxable,
@@ -112,7 +115,8 @@ def compute(
         cgst,
         sgst,
         igst,
-        taxable_total + cgst + sgst + igst,
+        taxable_total + cgst + sgst + igst + vat,
+        vat,
     )
 
 

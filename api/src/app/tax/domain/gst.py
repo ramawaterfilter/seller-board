@@ -10,6 +10,7 @@ ZERO = Decimal(0)
 _GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 EXPORT_LUT = {"export_lut", "sez_lut"}
 IGST_SUPPLIES = {"inter_state", "export_igst", "sez_igst"}
+VAT = "vat"  # CC-002: supply type of a VAT_SELLER entity's documents (one VAT bucket)
 
 
 def india_fy(day: date) -> str:
@@ -58,6 +59,33 @@ def resolve_rate(hsn: str, day: date, rates: list[Rate]) -> Rate | None:
     return max(usable, key=lambda r: len(r.hsn_code), default=None)
 
 
+@dataclass(frozen=True)
+class VatRate:
+    id: str
+    code: str
+    rate: Decimal
+    effective_from: date
+    effective_to: date | None
+    approved: bool
+
+
+def resolve_vat_rate(code: str, day: date, rates: list[VatRate]) -> VatRate | None:
+    """CC-002: the approved rate of exactly this tax code valid on `day`; None -> VAT_RATE_MISSING
+    (never a default rate)."""
+    for r in rates:
+        if (
+            r.approved
+            and r.code == code
+            and r.effective_from <= day
+            and (r.effective_to is None or day <= r.effective_to)
+        ):
+            return r
+    return None
+
+
+REGIMES = ("VAT_SELLER", "GST_SELLER", "CONSUMPTION_TAX", "SALES_TAX_MF", "MF_VAT")
+
+
 def supply_type(supplier_state: str, place_of_supply: str | None, export_mode: str | None) -> str:
     """CALC-094 classification. export_mode: None or one of export_lut / export_igst /
     sez_lut / sez_igst."""
@@ -71,12 +99,24 @@ def supply_type(supplier_state: str, place_of_supply: str | None, export_mode: s
 def gst_split(taxable: Decimal, rate: Decimal, supply: str) -> tuple[Decimal, Decimal, Decimal]:
     """CALC-094 (GV-106, GV-107): (cgst, sgst, igst), exact (quantised at posting only).
     CGST and SGST are the same expression, so they are always equal."""
+    if supply == VAT:
+        raise ValueError("VAT is not split into GST heads; use tax_split")
     if supply in EXPORT_LUT:
         return ZERO, ZERO, ZERO
     if supply in IGST_SUPPLIES:
         return ZERO, ZERO, taxable * rate
     half = taxable * rate / 2
     return half, half, ZERO
+
+
+def tax_split(
+    taxable: Decimal, rate: Decimal, supply: str
+) -> tuple[Decimal, Decimal, Decimal, Decimal]:
+    """(cgst, sgst, igst, vat): GST supplies split as gst_split; a VAT_SELLER document (CC-002)
+    carries the whole tax as VAT, exact (quantised at posting only)."""
+    if supply == VAT:
+        return ZERO, ZERO, ZERO, taxable * rate
+    return (*gst_split(taxable, rate, supply), ZERO)
 
 
 def quantise(value: Decimal) -> Decimal:

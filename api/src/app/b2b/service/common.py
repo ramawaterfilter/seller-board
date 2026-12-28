@@ -10,8 +10,9 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.b2b.domain.documents import DOC_NO, internal_doc_no
 from app.b2b.repo import documents
+from app.b2b.repo import invoices as invoice_repo
 from app.errors import AppError
-from app.tax.domain.gst import resolve_rate
+from app.tax.domain.gst import VAT, resolve_rate, resolve_vat_rate
 from app.tax.service import masters as tax
 from app.workspace.service.periods import require_open
 
@@ -61,20 +62,35 @@ def load(conn, workspace, table: str, doc_id, revision: int | None = None) -> di
     return dict(row)
 
 
-def line_rates(conn, workspace, hsns: list[str], day: date, required: bool):
-    """Approved HSN rate valid on `day` per line; missing -> None, or 422 when required."""
+def line_rates(conn, workspace, lines: list[dict], day: date, required: bool, supply: str, entity=None):
+    """Approved rate valid on `day` per line: the HSN GST rate, or for a VAT document (CC-002) the
+    entity's rate of the line's tax code. Missing -> None, or 422 when required. Returns
+    (rate objects, their percentages); rate objects have `.id`."""
+    if supply == VAT:
+        rates = tax.vat_rates_of(conn, workspace, entity)
+        out = []
+        for ln in lines:
+            rate = resolve_vat_rate(ln["tax_code"], day, rates)
+            if rate is None and required:
+                raise AppError(
+                    422,
+                    "VAT_RATE_MISSING",
+                    f"No approved VAT rate for tax code {ln['tax_code']} on {day.isoformat()}; add it in Tax masters.",
+                )
+            out.append(rate)
+        return out, [r.rate if r else None for r in out]
     rates = tax.rates(conn, workspace)
     out = []
-    for hsn in hsns:
-        rate = resolve_rate(hsn, day, rates)
+    for ln in lines:
+        rate = resolve_rate(ln["hsn"], day, rates)
         if rate is None and required:
             raise AppError(
                 422,
                 "HSN_RATE_MISSING",
-                f"No approved GST rate for HSN {hsn} on {day.isoformat()}; add it in Tax masters.",
+                f"No approved GST rate for HSN {ln['hsn']} on {day.isoformat()}; add it in Tax masters.",
             )
         out.append(rate)
-    return out
+    return out, [r.gst_rate if r else None for r in out]
 
 
 def attach_number(conn, workspace, entity, fy: str, doc_type: str, doc_id, doc_no: str | None):
@@ -108,6 +124,20 @@ def attach_number(conn, workspace, entity, fy: str, doc_type: str, doc_id, doc_n
             break
     documents.advance_series(conn, series["id"], n)
     return candidate, "internal"
+
+
+def base_currency(conn, workspace, entity) -> str:
+    """The currency an entity's receivables and reports are kept in: INR for a GST_SELLER entity
+    (export documents convert at the document rate, CALC-099); a VAT_SELLER entity's B2B store
+    currency (CC-002). Never a hard-coded currency elsewhere."""
+    if tax.entity_regime(conn, entity) == "GST_SELLER":
+        return "INR"
+    store = invoice_repo.b2b_store(conn, workspace, entity)
+    if store is None:
+        raise AppError(
+            422, "B2B_STORE_MISSING", "Add a B2B store for this entity in Account settings first."
+        )
+    return store["currency"]
 
 
 def dec(v) -> Decimal:

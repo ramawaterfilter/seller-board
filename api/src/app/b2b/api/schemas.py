@@ -35,6 +35,8 @@ class CustomerBody(Strict):
     )
     gstin: str | None = Field(default=None, pattern=r"^[0-9]{2}[A-Z0-9]{13}$")
     pan: str | None = Field(default=None, pattern=r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+    vat_number: str | None = Field(default=None, min_length=1, max_length=20)  # CC-002
+    currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")  # the customer's trading currency
     state_code: str | None = Field(default=None, pattern=STATE)
     country: str = Field(default="IN", pattern=r"^[A-Z]{2}$")
     place_of_supply_default: str | None = Field(default=None, pattern=STATE)
@@ -116,7 +118,8 @@ class PriceListImportBody(Strict):
 
 class LineBody(Strict):
     variant_id: UUID
-    hsn: str = Field(pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")
+    hsn: str | None = Field(default=None, pattern=r"^[0-9]{4}([0-9]{2}){0,2}$")  # GST entities
+    tax_code: str | None = Field(default=None, pattern=r"^[A-Z0-9_]{1,16}$")  # VAT (CC-002)
     qty: str = Field(pattern=QTY)
     list_price: str | None = Field(default=None, pattern=AMOUNT)  # None: customer's price list
     disc_pct: str = Field(default="0", pattern=PCT)
@@ -222,8 +225,8 @@ class ReceiptBody(Strict):
     mode: Literal["bank_transfer", "cheque", "upi", "card", "cash", "other"]
     bank_ref: str | None = Field(default=None, max_length=60)
     amount_received: str = Field(pattern=AMOUNT)
-    currency: str = Field(default="INR", pattern=r"^[A-Z]{3}$")
-    # required unless the currency is INR (CALC-099)
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")  # None: the customer's
+    # rate to the entity's base currency; required unless they are the same (CALC-099)
     fx_rate: str | None = Field(default=None, pattern=r"^\d{1,10}(\.\d{1,10})?$")
     tds_withheld: str = Field(default="0", pattern=AMOUNT)
     tds_section: str | None = Field(default=None, max_length=20)

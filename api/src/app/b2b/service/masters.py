@@ -23,6 +23,8 @@ CUSTOMER_FIELDS = (
     "gst_registration_type",
     "gstin",
     "pan",
+    "vat_number",
+    "currency",
     "state_code",
     "country",
     "place_of_supply_default",
@@ -93,7 +95,10 @@ def create_customer(conn, workspace, user_id, entity_id, body: dict) -> dict:
     values = {k: body.get(k) for k in CUSTOMER_FIELDS}
     if values["credit_limit"] is not None:
         values["credit_limit"] = Decimal(values["credit_limit"])
-    values["credit_limit_currency"] = "INR" if values["credit_limit"] is not None else None
+    values["currency"] = values["currency"] or "INR"
+    values["credit_limit_currency"] = (
+        values["currency"] if values["credit_limit"] is not None else None
+    )
     values["status"] = values["status"] or "active"
     try:
         with conn.begin_nested():

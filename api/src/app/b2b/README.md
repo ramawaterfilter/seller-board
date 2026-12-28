@@ -110,5 +110,12 @@ None. `service/demo.py` seeds synthetic masters and documents for demo / test wo
 ## Tests
 - Unit and API: `api/tests/b2b/`, `api/tests/profit/test_mix.py`
 - Golden vectors: `api/tests/golden/` (CALC-093..CALC-100, CALC-102, CALC-103)
-- Invariants: `test_invariant_cgst_equals_sgst`, `test_invariant_allocation_conservation`
+- Invariants: `test_invariant_cgst_equals_sgst`, `test_invariant_allocation_conservation`,
+  `test_invariant_vat_document_foots` (CC-002)
+- VAT_SELLER entities (CC-002, migration 0040): `api/tests/b2b/test_b2b_vat.py`. The entity's
+  `tax.entity_setting.tax_regime` picks the path in `service/invoices._context`: a VAT entity
+  invoices in its B2B store's currency, lines carry `tax_code` (rate from `tax.vat_rate`, maker !=
+  checker, 422 `VAT_RATE_MISSING` at approval, 422 `TAX_CODE_REQUIRED` on a line without one),
+  `supply_type = 'vat'`, no supplier state / place of supply / export mode; credit notes reverse
+  VAT through `tax_split`; `b2b.v_posted_sales_fact.vat` and `region_key = entity country`.
 - Layer rules: `api/tests/architecture/test_layers.py`

@@ -21,10 +21,12 @@ from app.tax.domain.gst import (
     Rate,
     cn_deadline,
     compliance_flags,
+    gst_split,
     gstin_valid,
     india_fy,
     resolve_rate,
     supply_type,
+    tax_split,
 )
 from hypothesis import given
 from hypothesis import strategies as st
@@ -65,10 +67,42 @@ def test_invariant_cgst_equals_sgst(lines, discount_pct, freight, supply):
         assert all(o.cgst == o.sgst for o in t.lines)
         assert all(o.igst == 0 or (o.cgst == 0 and o.sgst == 0) for o in t.lines)
         assert t.grand_total == t.taxable_total + t.cgst_total + t.sgst_total + t.igst_total
+        assert t.vat_total == 0 and all(o.vat == 0 for o in t.lines)  # GST documents carry no VAT
         if supply == "sez_lut":
             assert t.cgst_total == t.igst_total == 0
         if posting:  # the legal document foots: every stored amount is in whole paise
             assert all(o.taxable == o.taxable.quantize(CENT) for o in t.lines)
+
+
+@pytest.mark.req("REQ-107")
+@given(lines_st, st.integers(0, 30), money(min_value=0, max_value=2000))
+def test_invariant_vat_document_foots(lines, discount_pct, freight):
+    """CC-002: a VAT_SELLER document carries its whole tax as VAT; the GST heads stay 0 and the
+    grand total is taxable + VAT (quantised per line at posting)."""
+    values = sum(
+        (ln.qty * ln.list_price * (1 - ln.disc_pct) for ln in lines if not ln.foc), Decimal(0)
+    )
+    discount = (values * discount_pct / 100).quantize(CENT)
+    for posting in (False, True):
+        t = compute(lines, discount, freight, "vat", posting)
+        assert t.cgst_total == t.sgst_total == t.igst_total == 0
+        assert all(o.cgst == o.sgst == o.igst == 0 for o in t.lines)
+        assert t.grand_total == t.taxable_total + t.vat_total
+        assert t.vat_total == sum((o.vat for o in t.lines), Decimal(0)) + t.freight_tax[3]
+        if posting:
+            assert all(o.vat == o.vat.quantize(CENT) for o in t.lines)
+
+
+def test_tax_split_vat_single_bucket_and_gst_split_refuses_vat():
+    assert tax_split(Decimal("100"), Decimal("0.2"), "vat") == (0, 0, 0, Decimal("20.0"))
+    assert tax_split(Decimal("100"), Decimal("0.18"), "intra_state") == (
+        Decimal("9.00"),
+        Decimal("9.00"),
+        0,
+        0,
+    )
+    with pytest.raises(ValueError):
+        gst_split(Decimal("100"), Decimal("0.2"), "vat")
 
 
 @given(

@@ -1,6 +1,7 @@
 # ruff: noqa: E501
 """B2B sales performance (WP-31 slice 31b; F-M10, SCR-127): per salesperson, territory or customer,
-net sales (CALC-095, INR at the document rate), COGS on billed units and free goods (CALC-096,
+net sales (CALC-095, in the entity's base currency: INR at the document rate, or the document
+currency of a VAT_SELLER entity, CC-002; one row per group x currency, never summed across), COGS on billed units and free goods (CALC-096,
 period-method cost on the document date), freight borne, commercial schemes, commission per rule
 (CALC-103, invoiced or collected basis), bank charges, contribution (CALC-097) and price
 realisation. GST-adjusted credit notes reduce net sales; commercial (non-GST) scheme notes are
@@ -22,10 +23,10 @@ GROUPS = {"salesperson": "salesperson", "territory": "territory", "customer": "c
 
 def _key(row, group):
     if group == "customer":
-        return row["customer_id"], row["customer"]
+        return row["customer_id"], row["customer"], row["currency"]
     if group == "territory":
-        return row["territory_id"], row["territory"] or "Unassigned"
-    return row["salesperson_id"], row["salesperson"] or "Unassigned"
+        return row["territory_id"], row["territory"] or "Unassigned", row["currency"]
+    return row["salesperson_id"], row["salesperson"] or "Unassigned", row["currency"]
 
 
 def performance(conn, workspace, start: date, end: date, group: str = "salesperson") -> dict:
@@ -78,7 +79,7 @@ def performance(conn, workspace, start: date, end: date, group: str = "salespers
         g["collected"] += c["paid"] or ZERO
         g["bank_charges"] += c["charges"] or ZERO
     rows = []
-    for (key, label), g in agg.items():
+    for (key, label, currency), g in agg.items():
         rule = (
             next((r for r in rules if r["salesperson_id"] in (g["salesperson_id"], None)), None)
             if group == "salesperson"
@@ -106,6 +107,7 @@ def performance(conn, workspace, start: date, end: date, group: str = "salespers
             {
                 "key": key,
                 "label": label,
+                "currency": currency,
                 "invoices": len(g["invoices"]),
                 "net_sales": g["net_sales"],
                 "cogs": None if g["cogs_missing"] else g["cogs"],
@@ -124,7 +126,14 @@ def performance(conn, workspace, start: date, end: date, group: str = "salespers
             }
         )
     rows.sort(key=lambda r: r["net_sales"], reverse=True)
-    return {"group": group, "from": start, "to": end, "currency": "INR", "items": rows}
+    currencies = {r["currency"] for r in rows}
+    return {
+        "group": group,
+        "from": start,
+        "to": end,
+        "currency": currencies.pop() if len(currencies) == 1 else None,  # else per row
+        "items": rows,
+    }
 
 
 def list_rules(conn, workspace) -> list[dict]:
