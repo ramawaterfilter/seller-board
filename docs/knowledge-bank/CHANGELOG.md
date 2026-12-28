@@ -1941,3 +1941,22 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   InvoiceEntry REQ-107 VAT, Customers CC-002, Collections REQ-110 CC-002); `tsc -b`, `eslint`
   clean; `pytest api/tests/b2b api/tests/architecture` 60 passed; ruff clean.
 
+## 2026-12-28 — CC-002 PR 4: UK dealer sheet import (WP-31, REQ-109, REQ-182)
+- `b2b/domain/dealer_sheet.py` (pure): detects the owner's sheet by header and converts it to
+  template rows: invoice number and date carried down, `d/m/yyyy` and `dd-mm-yyyy` dates,
+  `Shipping Charges` / `Freight Charges` rows -> `freight_charged` (error before the first
+  product row or with a price), `Total` vs price x quantity (`TOTAL_MISMATCH` beyond 0.01),
+  currency = entity store currency (`IMPORT_CURRENCY`), dealer name -> customer of the chosen
+  entity (`UNKNOWN_CUSTOMER` naming the dealer), `external_ref_type = legacy_invoice`.
+- `service/imports.py`: `_read` (template or sheet) + `parse(..., defaults)`; template gains an
+  optional `tax_code` column (blank `hsn` allowed with it); `warehouse_code` / `tax_code`
+  defaults fill blanks; customers narrowed to `legal_entity_id` when given. `ImportBody` adds
+  `legal_entity_id`, `warehouse_code`, `tax_code`. Error codes `TOTAL_MISMATCH`,
+  `IMPORT_DEFAULTS_REQUIRED`. `/b2b/lookups` entities add `b2b_timezone`.
+- Import page: Selling entity for invoice files too; Warehouse and Tax code controls for a VAT
+  entity; history times in the entity's B2B store timezone; sheet note in the footer.
+- Runbook `docs/runbooks/b2b-dealer-sheet.md` (owner setup, mapping table, UNVERIFIED assumptions).
+- Tests: `api/tests/b2b/test_dealer_sheet.py` (10), `test_dealer_sheet_imports_drafts_for_gb_entity`,
+  `test_import_template_vat_lines` (REQ-109); b2b + architecture + error codes 76 passed; web
+  `src/pages/b2b` 26 passed; ruff, tsc, eslint, register, 155/155 vectors, cassette scan clean.
+

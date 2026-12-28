@@ -210,6 +210,11 @@ class ImportBody(Strict):
     mode: Literal["validate_only", "commit"]
     file_name: str = Field(min_length=1, max_length=200)
     content: str = Field(min_length=1, max_length=1_000_000)
+    # CC-002: the dealer sheet needs the selling entity; defaults fill columns the sheet lacks.
+    # legal_entity_id also narrows template customers to that entity.
+    legal_entity_id: UUID | None = None
+    warehouse_code: str | None = Field(default=None, max_length=20)
+    tax_code: str | None = Field(default=None, pattern=r"^[A-Z0-9_]{1,16}$")
 
 
 class AllocationBody(Strict):

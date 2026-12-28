@@ -15,7 +15,9 @@ def lookups(conn, workspace) -> dict:
                  (SELECT st.id FROM ws.store st WHERE st.legal_entity_id = e.id AND st.channel = 'b2b'
                     AND st.active ORDER BY st.created_at LIMIT 1) AS b2b_store_id,
                  (SELECT st.currency FROM ws.store st WHERE st.legal_entity_id = e.id AND st.channel = 'b2b'
-                    AND st.active ORDER BY st.created_at LIMIT 1) AS b2b_currency
+                    AND st.active ORDER BY st.created_at LIMIT 1) AS b2b_currency,
+                 (SELECT st.timezone FROM ws.store st WHERE st.legal_entity_id = e.id AND st.channel = 'b2b'
+                    AND st.active ORDER BY st.created_at LIMIT 1) AS b2b_timezone
                FROM ws.legal_entity e LEFT JOIN tax.entity_setting s ON s.legal_entity_id = e.id
                WHERE e.workspace_id = :ws AND e.active ORDER BY e.name"""),
         "states": rows("SELECT code, name FROM tax.gst_state ORDER BY name"),
