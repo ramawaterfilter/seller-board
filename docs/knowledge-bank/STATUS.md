@@ -18,9 +18,15 @@ passed its complete acceptance gate. Scope remains v0.3 rev 2 DRAFT / UNACCEPTED
   VAT number and a VAT rate master (propose / approve); invoice entry switches to tax-code lines in
   the store currency for a VAT entity; invoices, performance, customers and collections render each
   figure in its own / base currency (totals per currency); `/b2b/lookups` entities carry
-  `b2b_currency`. Web b2b 25 tests passed, tsc + eslint clean. PR 4 (dealer sheet import) not
-  built; tax treatment UNVERIFIED until accountant sign-off. None of the three PRs is merged on
-  GitHub yet (no PR opened; open them in order, or set each base to the previous branch).
+  `b2b_currency`. PR 4 built on `wp-31/dealer-sheet-import` (stacked on PR 3): the owner's dealer
+  sheet is accepted on `/b2b/import` for a VAT entity (`domain/dealer_sheet.py`: invoice number
+  carried down, day-first dates, freight rows, `TOTAL_MISMATCH`, currency check, dealer name ->
+  customer), `ImportBody` gains `legal_entity_id` / `warehouse_code` / `tax_code`, template
+  `tax_code` column with blank `hsn`; import page controls; runbook
+  `docs/runbooks/b2b-dealer-sheet.md`. b2b + architecture + error codes 76 passed; web b2b 26
+  passed. Tax treatment UNVERIFIED until accountant sign-off. On GitHub only PR 36
+  (`wp-31/vat-profit-currency`, carrying PR 1 + PR 2) is open; PR 3 and PR 4 branches are pushed
+  but have no PR yet (open in order, or set each base to the previous branch).
 - 2026-12-26: SCR-138 accepts the Amazon monthly transaction report for orders, refunds, fees
   (incl. store-level advertising / FBA fees) and settlements; same file uploaded once per type.
   Order lines posted on different days take the order's earliest posted day (fix 2026-12-26).

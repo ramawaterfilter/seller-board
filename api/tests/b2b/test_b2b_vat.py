@@ -247,3 +247,62 @@ def test_vat_receivable_receipt_in_gbp(env, uk):
     assert cust["base_currency"] == "GBP" and cust["outstanding"] == "90.0000"
     assert out["by_currency"]["GBP"]["outstanding"] == "90.0000" and out["base_currency"] == "INR"
     assert "GBP" not in (out["outstanding"], out["ecl"])  # INR totals never absorb GBP
+
+
+SHEET_HEADER = "Dealer Name,Invioce Number,Date,Month,SKU,Category,Selling Price,Quantity,Total,Currency,Month\n"
+
+
+def sheet_import(env, uk, mode, content, expect=200, **extra):
+    body = {"mode": mode, "file_name": "dealers.csv", "content": content, "legal_entity_id": uk["entity"],
+            "warehouse_code": "WH-IN-FACTORY", "tax_code": "STD"} | extra
+    return call(env, "maker", "POST", "/b2b/import", expect, json=body)
+
+
+@pytest.mark.req("REQ-109")
+@pytest.mark.req("REQ-182")
+def test_dealer_sheet_imports_drafts_for_gb_entity(env, uk):
+    sheet = SHEET_HEADER + (
+        "SYNTH Dealer Ltd,SYN/2026-27/11,7/10/2026,26-Oct,SKU-GF-17L,Filter,50,2,100,GBP,Oct'26\n"
+        "SYNTH Dealer Ltd,,,26-Oct,SKU-GF-17L,Filter,50,1,50,GBP,Oct'26\n"
+        "SYNTH Dealer Ltd,,,26-Oct,Shipping Charges,,,,12.5,GBP,Oct'26\n"
+        "SYNTH Dealer Ltd,SYN/2026-27/12,22-10-2026,26-Oct,SKU-GF-17L,Filter,50,4,200,GBP,Oct'26\n"
+    )
+    r = sheet_import(env, uk, "validate_only", sheet, 422, legal_entity_id=None)
+    assert code(r) == "IMPORT_DEFAULTS_REQUIRED"
+    out = sheet_import(env, uk, "validate_only", sheet).json()
+    assert out["errors"] == [] and out["duplicates"] == [] and out["documents"] == 2 and out["rows"] == 4
+    bad = sheet_import(env, uk, "validate_only", SHEET_HEADER + "Nobody Ltd,SYN/2026-27/13,7/10/2026,26-Oct,SKU-GF-17L,Filter,50,2,90,EUR,Oct'26\n").json()
+    assert {e["code"] for e in bad["errors"]} == {"UNKNOWN_CUSTOMER", "IMPORT_CURRENCY", "TOTAL_MISMATCH"}
+    done = sheet_import(env, uk, "commit", sheet).json()
+    assert done["documents"] == 2 and done["already_committed"] is False
+    assert sheet_import(env, uk, "commit", sheet).json()["already_committed"] is True
+    items = call(env, "maker", "GET", "/b2b/invoices", 200, params={"status": "draft"}).json()["items"]
+    mine = [i for i in items if i["external_ref"] in ("SYN/2026-27/11", "SYN/2026-27/12")]
+    assert len(mine) == 2 and {i["supply_type"] for i in mine} == {"vat"} and {i["currency"] for i in mine} == {"GBP"}
+    first = next(i for i in mine if i["external_ref"] == "SYN/2026-27/11")
+    detail = call(env, "maker", "GET", f"/b2b/invoices/{first['id']}", 200).json()
+    assert len(detail["lines"]) == 2 and all(ln["tax_code"] == "STD" and ln["hsn"] is None for ln in detail["lines"])
+    assert Decimal(detail["freight_taxable"]) == Decimal("12.5") and detail["doc_date"] == "2026-10-07"
+    # STD 0.20 approved in the master test: taxable 150 + freight 12.5 = 162.5; VAT 32.5; grand 195
+    # (sheet prices ex-VAT: UNVERIFIED, CA)
+    assert detail["rate_missing"] is False
+    assert Decimal(detail["taxable_total"]) == Decimal("162.5") and Decimal(detail["vat_total"]) == Decimal("32.5")
+    assert Decimal(detail["grand_total"]) == Decimal("195")
+    # the same number again is a duplicate (CALC-100), never a second sale
+    dup = sheet_import(env, uk, "validate_only", SHEET_HEADER + "SYNTH Dealer Ltd,SYN/2026-27/11,7/10/2026,26-Oct,SKU-GF-17L,Filter,50,2,100,GBP,Oct'26\n").json()
+    assert dup["duplicates"] and dup["duplicates"][0]["external_ref"] == "SYN/2026-27/11"
+
+
+@pytest.mark.req("REQ-109")
+def test_import_template_vat_lines(env, uk):
+    header = "invoice_key,customer_code,doc_date,place_of_supply,external_ref_type,external_ref,sku,hsn,qty,list_price,disc_pct,warehouse_code,foc,invoice_discount,freight_charged,tax_code\n"
+    content = header + "T1,UK-D-001,2026-10-09,,,,SKU-GF-17L,,3,50,0,WH-IN-FACTORY,false,0,0,STD\n"
+    out = call(env, "maker", "POST", "/b2b/import", 200, json={"mode": "validate_only", "file_name": "t.csv", "content": content, "legal_entity_id": uk["entity"]}).json()
+    assert out["errors"] == [] and out["documents"] == 1
+    # without the entity the customer code is still found (all entities), hsn blank is fine with a tax code
+    out = call(env, "maker", "POST", "/b2b/import", 200, json={"mode": "validate_only", "file_name": "t.csv", "content": content}).json()
+    assert out["errors"] == []
+    # a GST customer with a tax code is refused at draft creation, not silently accepted
+    gst = header + "T2,C-001,2026-10-09,33,,,SKU-GF-17L,,3,50,0,WH-IN-FACTORY,false,0,0,STD\n"
+    assert call(env, "maker", "POST", "/b2b/import", 200, json={"mode": "validate_only", "file_name": "g.csv", "content": gst}).json()["errors"] == []
+    assert code(call(env, "maker", "POST", "/b2b/import", 400, json={"mode": "commit", "file_name": "g.csv", "content": gst})) == "VALIDATION_ERROR"
