@@ -562,3 +562,11 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   compose change in the support-desk repo (`.tmp/support-desk-edge.patch`; local edits there are
   wiped by its own deploy on the next support-desk commit).
 
+
+## 2027-01-02 — B2B edge-case fixes (branch `wp-31/b2b-edge-case-fixes`)
+- 15 verified bugs fixed (8 API, 7 web), see CHANGELOG. Not fixed (risks / nits from the same sweep):
+  import idempotency key ignores the defaults; ambiguous dealer names; unparsable sheet `Total`
+  skips `TOTAL_MISMATCH`; receivables base read from current config; Indian FY / timezone
+  conventions on VAT documents; `CustomerBody.currency` default INR; draft list shows VAT 0.00 when
+  the rate is missing; HSN rate master has the same no-supersede shape as VAT rates had.
+- Server still needs (owner): second user, approve STD 0.20, approve + post the 6 drafts.

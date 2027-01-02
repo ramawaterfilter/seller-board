@@ -48,7 +48,8 @@ export function Customers(p: CustomersProps) {
   const entity = d.legal_entity_id || entities.find(e => e.b2b_store_id)?.id || entities[0]?.id || '';
   const ent = entities.find(e => e.id === entity);
   const vat = ent?.tax_regime === 'VAT_SELLER';
-  const base = (vat && ent?.b2b_currency) || 'INR';
+  const base = vat ? ent?.b2b_currency ?? '' : 'INR';
+  const noStore = vat && !base;  // customers and price lists would be created in the wrong currency
   const currency = d.currency || base;
   const set = (k: keyof typeof blank) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value });
   function submit(e: FormEvent) {
@@ -73,6 +74,7 @@ export function Customers(p: CustomersProps) {
   return <div className="flex flex-col gap-4">
     {!p.canWrite && <Notice tone="warning">Read only: changes on this screen need the B2B maker role and are not available in demo workspaces</Notice>}
     {(error || list.error) && <ErrorState message={error || list.error!} retry={error ? undefined : list.retry} />}
+    {noStore && <Notice tone="warning">Add a B2B store for {ent?.name} in Account settings first: its customers and price lists take the store currency.</Notice>}
     <Panel title="Customers" flush
       description={list.data?.unmasked ? 'GSTIN shown in full' : 'GSTIN and PAN masked (needs tax identifier access)'}
       footer="Outstanding balances and available credit are on the Collections screen.">
@@ -94,7 +96,7 @@ export function Customers(p: CustomersProps) {
           {entities.filter(e => e.id !== entity).map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</Select>}</Field>}
         {vat && <Field label="VAT number">{c => <Input {...c} maxLength={20} value={d.vat_number} onChange={set('vat_number')} />}</Field>}
         <Field label="Currency" hint={vat ? "The entity's B2B store currency" : undefined}>{c => <Select {...c} value={currency} onChange={set('currency')}>
-          {[...new Set([base, 'INR', 'USD', 'GBP', 'EUR'])].map(x => <option key={x}>{x}</option>)}</Select>}</Field>
+          {[...new Set([base, 'INR', 'USD', 'GBP', 'EUR'])].filter(Boolean).map(x => <option key={x}>{x}</option>)}</Select>}</Field>
         {!vat && <><Field label="GST registration">{c => <Select {...c} value={d.gst_registration_type} onChange={set('gst_registration_type')}>
           <option value="regular">Regular</option><option value="composition">Composition</option><option value="unregistered">Unregistered</option>
           <option value="sez">SEZ unit</option><option value="overseas">Overseas</option></Select>}</Field>
@@ -110,10 +112,10 @@ export function Customers(p: CustomersProps) {
           {(lk.data?.salespeople ?? []).filter(s => s.legal_entity_id === entity).map(s => <option key={s.id} value={s.id}>{s.display_name}</option>)}</Select>}</Field>
         <Field label="Price list">{c => <Select {...c} value={d.price_list_id} onChange={set('price_list_id')}><option value="">None</option>
           {(lists.data?.items ?? []).filter(l => l.legal_entity_id === entity).map(l => <option key={l.id} value={l.id}>{l.code} · {l.name}</option>)}</Select>}</Field>
-        <div><Button type="submit" disabled={busy || !entity} icon={<Plus size={16} aria-hidden="true" />}>Add customer</Button></div>
+        <div><Button type="submit" disabled={busy || !entity || noStore} icon={<Plus size={16} aria-hidden="true" />}>Add customer</Button></div>
       </div>
     </Panel></form>}
-    <PriceLists {...p} entity={entity} base={base} tax={vat ? 'VAT' : 'GST'} lists={lists.data?.items ?? []} loading={lists.loading && !lists.data}
+    <PriceLists {...p} entity={noStore ? '' : entity} base={base} tax={vat ? 'VAT' : 'GST'} lists={lists.data?.items ?? []} loading={lists.loading && !lists.data}
       variants={lk.data?.variants ?? []} busy={busy} run={run} />
     {p.canWrite && <form onSubmit={addTerritory} aria-label="Add territory"><Panel title="Add territory">
       <div className={FORM}>

@@ -16,6 +16,7 @@ from app.b2b.domain.documents import normalise_ref
 from app.b2b.repo import customers as customer_repo
 from app.b2b.repo import imports as repo
 from app.b2b.repo import invoices as invoice_repo
+from app.b2b.service.common import b2b_regime
 from app.b2b.service.invoices import create_draft
 from app.errors import AppError
 
@@ -113,6 +114,21 @@ def parse(conn, workspace, content: str, defaults: dict | None = None) -> dict:
     customers = customer_repo.active_codes(conn, workspace, defaults.get("legal_entity_id"))
     variants, warehouses, states = repo.code_ids(conn, workspace)
     docs: OrderedDict[str, dict] = OrderedDict()
+    entities: dict = {}
+
+    def vat_entity(entity) -> bool:
+        """Entity-level checks create_draft makes, made once per entity here so that a clean
+        validation is never followed by a failing commit (same codes: REGIME_MISMATCH,
+        B2B_STORE_MISSING, SUPPLIER_STATE_MISSING)."""
+        if entity not in entities:
+            vat = b2b_regime(conn, entity) == "VAT_SELLER"
+            if invoice_repo.b2b_store(conn, workspace, entity) is None:
+                raise AppError(422, "B2B_STORE_MISSING", "Add a B2B store for this entity in Account settings first.")
+            if not vat and invoice_repo.supplier_state(conn, entity) is None:
+                raise AppError(422, "SUPPLIER_STATE_MISSING", "Set the entity's GST state in Tax masters first.")
+            entities[entity] = vat
+        return entities[entity]
+
     for n, row in table:
         if any(v and v[0] in "=+@" for v in row.values()):
             errors.append(
@@ -128,16 +144,26 @@ def parse(conn, workspace, content: str, defaults: dict | None = None) -> dict:
         def bad(field, code, message, n=n):
             errors.append({"row": n, "field": field, "code": code, "message": message})
 
-        if row["customer_code"] not in customers:
+        cust = customers.get(row["customer_code"])
+        vat = None if cust is None else vat_entity(cust["legal_entity_id"])
+        if cust is None:
             bad("customer_code", "UNKNOWN_CUSTOMER", "No active customer with this code.")
+        elif vat and not row["tax_code"]:
+            bad("tax_code", "TAX_CODE_REQUIRED", "Every line of a VAT invoice needs a tax code.")
+        elif not vat and row["tax_code"]:
+            bad("tax_code", "TAX_CODE_NOT_ALLOWED", "Tax codes apply only to VAT entities; use HSN.")
+        if cust is not None and not vat and not (
+            row["place_of_supply"] or cust["place_of_supply_default"] or cust["state_code"]
+        ):
+            bad("place_of_supply", "REQUIRED", "Choose the place of supply.")
         if row["sku"] not in variants:
             bad("sku", "UNKNOWN_SKU", "No product with this SKU.")
         if row["warehouse_code"] not in warehouses:
             bad("warehouse_code", "UNKNOWN_WAREHOUSE", "No warehouse with this code.")
         if row["place_of_supply"] and row["place_of_supply"] not in states:
             bad("place_of_supply", "UNKNOWN_STATE", "Use the 2-digit GST state code.")
-        if row["tax_code"] and not row["hsn"]:
-            pass  # a VAT line: the tax code keys the rate (checked at draft creation)
+        if vat or (vat is None and row["tax_code"] and not row["hsn"]):
+            pass  # a VAT line: the tax code keys the rate; HSN is not recorded
         elif not (row["hsn"].isdigit() and len(row["hsn"]) in (4, 6, 8)):
             bad("hsn", "INVALID_HSN", "HSN must be 4, 6 or 8 digits.")
         try:
@@ -149,7 +175,12 @@ def parse(conn, workspace, content: str, defaults: dict | None = None) -> dict:
         if ref and row["external_ref_type"] not in REF_TYPES:
             bad("external_ref_type", "INVALID_REF_TYPE", "Unknown reference type.")
         qty = _num(row["qty"], "qty", errors, n, Decimal("0.0001"))
-        price = _num(row["list_price"], "list_price", errors, n)
+        foc = row["foc"].lower() in ("true", "1", "yes")
+        if row["list_price"] or foc:
+            price = _num(row["list_price"], "list_price", errors, n)
+        else:  # ponytail: imports take no price-list fill; a blank price was a silent zero line
+            price = None
+            bad("list_price", "REQUIRED", "Enter the list price; imports do not fill it from price lists.")
         disc = _num(row["disc_pct"], "disc_pct", errors, n, hi=Decimal(1))
         if not row["invoice_key"]:
             bad("invoice_key", "REQUIRED", "Rows of one invoice share an invoice_key.")
@@ -170,6 +201,10 @@ def parse(conn, workspace, content: str, defaults: dict | None = None) -> dict:
         doc["rows"].append(n)
         if row["customer_code"] != doc["customer_code"]:
             bad("customer_code", "MIXED_INVOICE", "All rows of one invoice need the same customer.")
+        if day != doc["doc_date"]:
+            bad("doc_date", "MIXED_INVOICE", "All rows of one invoice need the same date.")
+        if ref != doc["external_ref"]:
+            bad("external_ref", "MIXED_INVOICE", "All rows of one invoice need the same reference.")
         doc.setdefault("lines", []).append(
             {
                 "variant_id": variants.get(row["sku"]),
@@ -179,9 +214,13 @@ def parse(conn, workspace, content: str, defaults: dict | None = None) -> dict:
                 "list_price": price,
                 "disc_pct": disc,
                 "warehouse_id": warehouses.get(row["warehouse_code"]),
-                "foc": row["foc"].lower() in ("true", "1", "yes"),
+                "foc": foc,
             }
         )
+    for key, doc in docs.items():
+        if len(doc.get("lines", ())) > 200:  # the same cap create_draft applies
+            errors.append({"row": doc["rows"][200], "field": "invoice_key", "code": "TOO_MANY_LINES",
+                           "message": f"At most 200 lines per document; {key} has {len(doc['lines'])}."})
     duplicates = _duplicates(conn, workspace, docs)
     return {
         "rows": rows,
@@ -231,7 +270,7 @@ def run(conn, workspace, user_id, file_name: str, content: str, mode: str, defau
             conn,
             workspace,
             user_id,
-            {"customer_id": result["customers"][doc["customer_code"]], **doc},
+            {"customer_id": result["customers"][doc["customer_code"]]["id"], **doc},
             source="import",
             batch=batch,
         )

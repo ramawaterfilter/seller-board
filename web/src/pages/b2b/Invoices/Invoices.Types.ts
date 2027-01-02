@@ -16,6 +16,7 @@ export interface Row {
 export interface Note {
   id: string; doc_no: string | null; doc_date: string; status: string; reason: string; grand_total: string; taxable_total: string;
   vat_total: string; currency: string; revision: number; maker_id: string; linked_invoice_id: string; invoice_no: string | null; customer: string; gst_deadline: string | null;
+  legal_entity_id: string;
 }
 export interface Line {
   id: string; line_no: number; sku: string; hsn: string | null; tax_code: string | null; qty: string; list_price: string; disc_pct: string;

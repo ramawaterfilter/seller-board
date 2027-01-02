@@ -100,10 +100,18 @@ def test_vat_rate_master_maker_checker_and_regime(env, uk):
     call(env, "checker", "POST", f"/tax/vat-rates/{rate_id}/approve", 200, json={"revision": 1})
     r = call(env, "checker", "POST", f"/tax/vat-rates/{rate_id}/approve", json={"revision": 2})
     assert r.status_code == 409 and code(r) == "ALREADY_APPROVED"
-    # overlapping dates for the same entity x code are refused; another code is fine
-    r = vat_rate(env, uk, rate="0.05", effective_from="2026-06-01")
+    # the same start date for the same entity x code is refused; another code is fine
+    r = vat_rate(env, uk, rate="0.05")
     assert r.status_code == 409 and code(r) == "VAT_RATE_OVERLAP"
-    assert vat_rate(env, uk, code_="ZERO", rate="0").status_code == 201
+    zero = vat_rate(env, uk, code_="ZERO", rate="0").json()["id"]
+    # a LATER rate supersedes the open-ended one: it ends the day before (no dead end behind the
+    # exclusion constraint); the new rate still needs its own checker
+    r = vat_rate(env, uk, code_="ZERO", rate="0.01", effective_from="2030-01-01")
+    assert r.status_code == 201 and r.json()["supersedes"] == zero, r.text
+    rates = {v["id"]: v for v in call(env, "maker", "GET", "/tax/masters", 200).json()["vat_rates"]}
+    assert rates[zero]["effective_to"] == "2029-12-31" and rates[r.json()["id"]]["effective_to"] is None
+    r = vat_rate(env, uk, code_="ZERO", rate="0", effective_from="2031-01-01", effective_to="2030-01-01")
+    assert r.status_code == 400 and code(r) == "VALIDATION_ERROR"
     # the regime is on the settings row and in the B2B lookups
     settings = call(env, "maker", "GET", "/tax/masters", 200).json()["settings"]
     mine = next(s for s in settings if str(s["legal_entity_id"]) == uk["entity"])
@@ -238,6 +246,14 @@ def test_vat_receivable_receipt_in_gbp(env, uk):
     # an INR receipt against a GBP entity needs the rate to GBP
     r = call(env, "maker", "POST", "/b2b/receipts", json={"customer_id": uk["customer"], "receipt_date": "2026-10-20", "mode": "bank_transfer", "amount_received": "100", "currency": "INR"})
     assert r.status_code == 422 and code(r) == "FX_RATE_REQUIRED"
+    # a zero rate is refused up front (never a 500 from the fx_rate > 0 CHECK)
+    r = call(env, "maker", "POST", "/b2b/receipts", json={"customer_id": uk["customer"], "receipt_date": "2026-10-20", "mode": "bank_transfer", "amount_received": "100", "currency": "INR", "fx_rate": "0"})
+    assert r.status_code == 400 and code(r) == "VALIDATION_ERROR", r.text
+    # s.194Q TDS is Indian law: a VAT entity's receipt or certificate never enters the INR TDS pool
+    r = call(env, "maker", "POST", "/b2b/receipts", json={"customer_id": uk["customer"], "receipt_date": "2026-10-20", "mode": "bank_transfer", "amount_received": "10", "tds_withheld": "1"})
+    assert r.status_code == 400 and code(r) == "VALIDATION_ERROR", r.text
+    r = call(env, "maker", "POST", "/b2b/tds-certificates", json={"customer_id": uk["customer"], "fy": "2026-27", "quarter": 3, "certificate_no": "SYNTHUK1", "certificate_date": "2027-01-15", "amount": "1"})
+    assert r.status_code == 400 and code(r) == "VALIDATION_ERROR", r.text
     out = call(env, "maker", "GET", "/b2b/receivables", 200, params={"as_of": "2026-10-25"}).json()
     rows = [i for i in out["invoices"] if str(i["customer_id"]) == uk["customer"]]
     assert rows and all(i["base_currency"] == "GBP" and i["expected_tds"] == "0.0000" for i in rows)
@@ -302,7 +318,85 @@ def test_import_template_vat_lines(env, uk):
     # without the entity the customer code is still found (all entities), hsn blank is fine with a tax code
     out = call(env, "maker", "POST", "/b2b/import", 200, json={"mode": "validate_only", "file_name": "t.csv", "content": content}).json()
     assert out["errors"] == []
-    # a GST customer with a tax code is refused at draft creation, not silently accepted
+    # a GST customer with a tax code (and no HSN) is a row error at validation, so commit never fails on it
     gst = header + "T2,C-001,2026-10-09,33,,,SKU-GF-17L,,3,50,0,WH-IN-FACTORY,false,0,0,STD\n"
-    assert call(env, "maker", "POST", "/b2b/import", 200, json={"mode": "validate_only", "file_name": "g.csv", "content": gst}).json()["errors"] == []
-    assert code(call(env, "maker", "POST", "/b2b/import", 400, json={"mode": "commit", "file_name": "g.csv", "content": gst})) == "VALIDATION_ERROR"
+    out = call(env, "maker", "POST", "/b2b/import", 200, json={"mode": "validate_only", "file_name": "g.csv", "content": gst}).json()
+    assert {e["code"] for e in out["errors"]} == {"TAX_CODE_NOT_ALLOWED", "INVALID_HSN"}
+    assert code(call(env, "maker", "POST", "/b2b/import", 422, json={"mode": "commit", "file_name": "g.csv", "content": gst})) == "IMPORT_HAS_ERRORS"
+
+
+@pytest.mark.req("REQ-107")
+def test_other_regimes_are_refused_by_b2b(env, uk):
+    """The b2b context knows GST_SELLER and VAT_SELLER; the other canonical regimes are refused with one
+    code instead of half-following two predicates (INR invoices, store-currency receivables)."""
+    entity, store = uuid4(), uuid4()
+    with env["engine"].begin() as conn:
+        conn.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(env["workspace"])})
+        conn.execute(
+            text("INSERT INTO ws.legal_entity (id, workspace_id, name, country) VALUES (:id, :ws, 'SYNTH Water JP', 'JP')"),
+            {"id": entity, "ws": env["workspace"]},
+        )
+        conn.execute(
+            text("""INSERT INTO ws.store (id, workspace_id, name, channel, market, currency, timezone, legal_entity_id, tax_basis)
+                    VALUES (:id, :ws, 'B2B JP (SYNTH)', 'b2b', 'JP', 'JPY', 'Asia/Tokyo', :e, 'exclusive')"""),
+            {"id": store, "ws": env["workspace"], "e": entity},
+        )
+    settings = call(env, "maker", "GET", "/tax/masters", 200).json()["settings"]
+    mine = next(s for s in settings if str(s["legal_entity_id"]) == str(entity))
+    call(env, "maker", "PUT", f"/tax/entity-settings/{entity}", 200, json={"revision": mine["revision"], "tax_regime": "CONSUMPTION_TAX"})
+    cust = call(env, "maker", "POST", "/b2b/customers", 201, json={"legal_entity_id": str(entity), "customer_code": "JP-D-001", "legal_name": "SYNTH Dealer KK",
+        "customer_type": "dealer", "gst_registration_type": "unregistered", "country": "JP", "currency": "JPY"}).json()["id"]
+    r = call(env, "maker", "POST", "/b2b/invoices", json={"customer_id": str(cust), "doc_date": DAY,
+        "lines": [{"variant_id": env["variant"], "warehouse_id": env["warehouse"], "tax_code": "STD", "qty": "1", "list_price": "10"}]})
+    assert r.status_code == 422 and code(r) == "REGIME_MISMATCH", r.text
+    r = call(env, "maker", "POST", "/b2b/receipts", json={"customer_id": str(cust), "receipt_date": "2026-10-20", "mode": "cash", "amount_received": "10"})
+    assert r.status_code == 422 and code(r) == "REGIME_MISMATCH", r.text
+    assert call(env, "maker", "GET", "/b2b/receivables", 200, params={"as_of": "2026-10-25"}).json()["invoices"]
+
+
+@pytest.mark.req("REQ-108")
+def test_partial_credit_notes_never_credit_more_tax_than_the_invoice_line(env, uk):
+    # 0.57 @ 20 % -> VAT 0.114 -> 0.11 at posting. Two notes of 0.28 and 0.29 would round to 0.06 + 0.06:
+    # the first takes 0.06, the one that completes the line takes exactly the 0.05 left.
+    inv = vat_draft(env, uk, lines=[vat_invoice_body(env, uk)["lines"][0] | {"qty": "1", "list_price": "0.57"}]).json()
+    a = approve(env, inv).json()
+    call(env, "checker", "POST", f"/b2b/invoices/{inv['id']}/post", 200, json={"revision": a["revision"], "doc_no": "SYN/26-27/03"})
+    d = call(env, "maker", "GET", f"/b2b/invoices/{inv['id']}", 200).json()
+    assert (d["vat_total"], d["grand_total"]) == ("0.1100", "0.6800")
+    line = d["lines"][0]
+    notes = []
+    for taxable in ("0.28", "0.29"):
+        cn = call(env, "maker", "POST", "/b2b/credit-notes", 201, json={"invoice_id": inv["id"], "doc_date": DAY, "reason": "price_adjustment",
+            "lines": [{"invoice_line_id": line["id"], "taxable": taxable}]}).json()
+        ap = call(env, "checker", "POST", f"/b2b/credit-notes/{cn['id']}/approve", 200, json={"revision": cn["revision"]}).json()
+        call(env, "checker", "POST", f"/b2b/credit-notes/{cn['id']}/post", 200, json={"revision": ap["revision"]})
+        notes.append(cn["grand_total"])
+    assert notes == ["0.3400", "0.3400"]  # 0.28 + 0.06 and 0.29 + 0.05: together exactly the invoice
+    listed = {n["id"]: n for n in call(env, "maker", "GET", "/b2b/invoices", 200).json()["credit_notes"]}
+    assert sum(Decimal(n["vat_total"]) for n in listed.values() if n["linked_invoice_id"] == inv["id"]) == Decimal("0.11")
+    out = call(env, "maker", "GET", "/b2b/receivables", 200, params={"as_of": "2026-10-25"}).json()
+    row = next((i for i in out["invoices"] if i["id"] == inv["id"]), None)
+    assert row is None or row["outstanding"] == "0.0000"  # never -0.01
+
+
+@pytest.mark.req("REQ-109")
+def test_import_validation_matches_commit(env, uk):
+    """Every rule create_draft applies is a row error at validate_only: an explicit price, one date and
+    reference per invoice, tax codes only on VAT entities (and required there), at most 200 lines."""
+    header = "invoice_key,customer_code,doc_date,place_of_supply,external_ref_type,external_ref,sku,hsn,qty,list_price,disc_pct,warehouse_code,foc,invoice_discount,freight_charged,tax_code\n"
+    rows = [
+        "T1,UK-D-001,2026-10-09,,,,SKU-GF-17L,,3,,0,WH-IN-FACTORY,false,0,0,STD",  # 2: blank price
+        "T2,UK-D-001,2026-10-09,,,,SKU-GF-17L,,1,50,0,WH-IN-FACTORY,false,0,0,STD",
+        "T2,UK-D-001,2026-10-10,,,,SKU-GF-17L,,1,50,0,WH-IN-FACTORY,false,0,0,STD",  # 4: second date
+        "T3,C-001,2026-10-09,,,,SKU-GF-17L,842121,1,50,0,WH-IN-FACTORY,false,0,0,STD",  # 5: GST + tax code
+        "T4,UK-D-001,2026-10-09,,,,SKU-GF-17L,,1,50,0,WH-IN-FACTORY,false,0,0,",  # 6: VAT without tax code
+    ] + ["T5,UK-D-001,2026-10-09,,,,SKU-GF-17L,,1,50,0,WH-IN-FACTORY,false,0,0,STD"] * 201  # 7..207
+    out = call(env, "maker", "POST", "/b2b/import", 200, json={"mode": "validate_only", "file_name": "t.csv", "content": header + "\n".join(rows) + "\n"}).json()
+    assert {(e["row"], e["field"], e["code"]) for e in out["errors"]} == {
+        (2, "list_price", "REQUIRED"),
+        (4, "doc_date", "MIXED_INVOICE"),
+        (5, "tax_code", "TAX_CODE_NOT_ALLOWED"),
+        (6, "tax_code", "TAX_CODE_REQUIRED"),
+        (207, "invoice_key", "TOO_MANY_LINES"),
+    }, out["errors"]
+    assert out["documents"] == 5

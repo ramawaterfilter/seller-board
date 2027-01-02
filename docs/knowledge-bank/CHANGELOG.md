@@ -1966,3 +1966,25 @@ web `tsc -b` and vitest (settings + guards). Full suite not run here (run after 
   `GET /connectors/shopify` answered 500 (`KeyError: 'shop_domain'`) on the office server once the
   Amazon UK store had an upload. Test `test_hidden_upload_connector_is_not_a_shopify_connection`.
 
+
+## 2027-01-02 — B2B edge-case fixes after the 3-reviewer / 3-verifier sweep (WP-31, REQ-107..113, REQ-180)
+Server (8): a later VAT rate supersedes the open-ended one (`tax/repo/vat_rates.close_open`,
+`supersedes` in the response; `effective_to < effective_from` -> 400); receipt `fx_rate` 0 -> 400
+(was a 500 from the CHECK); one regime predicate `common.b2b_regime` (GST_SELLER | VAT_SELLER, else
+422 `REGIME_MISMATCH`) used by invoices, base currency and receivables; s.194Q TDS and quarter
+certificates refused on non-GST entities (400); a credit note's tax heads never exceed what the
+invoice line still carries and the completing note takes exactly the rest (`repo/credit_notes.
+invoice_lines` now returns per-head credited sums); import: blank `list_price` is a row error
+(no silent zero line), a second date or reference under one `invoice_key` is `MIXED_INVOICE`, and
+validation applies every create_draft rule (tax code only on VAT entities and required there,
+place of supply, 200-line cap, `B2B_STORE_MISSING` / `SUPPLIER_STATE_MISSING` per entity) so a clean
+validate is never followed by a failing commit. `active_codes` now returns customer rows.
+Web (7): Collections never prefills a rate of 1 for another currency, omits `fx_rate` when the
+currency is the base, sends cleared TDS / bank charges as `0`, hides TDS for a VAT entity; credit
+note Post uses the note's own entity series (`legal_entity_id` on `list_notes`); INR export sends
+`fx_rate: null`; a VAT entity without a B2B store gets a notice and no customer / price-list form
+(no INR fallback); the import always sends the chosen entity with the file.
+Runbook `b2b-dealer-sheet.md`: how to change the rate later.
+Tests: `test_b2b_vat.py` (+3: other regimes refused, CN rounding, import == commit; master and
+receipt tests extended) — b2b + architecture 75 passed, error codes 4 passed; web `src/pages/b2b`
+30 passed (+4); ruff, tsc, eslint, register, 155/155 vectors, cassette scan clean. mypy NOT RUN.

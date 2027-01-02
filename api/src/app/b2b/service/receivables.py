@@ -22,7 +22,7 @@ from app.b2b.domain.receivables import (
 )
 from app.b2b.repo import customers as customer_repo
 from app.b2b.repo import receivables as repo
-from app.b2b.service.common import base_currency, dec, guarded
+from app.b2b.service.common import b2b_regime, base_currency, dec, guarded
 from app.errors import AppError
 from app.profit.service.report import today_in
 
@@ -171,10 +171,15 @@ def record_receipt(conn, workspace, user_id, body: dict) -> dict:
     )
     if amount + tds + charges <= 0:
         raise AppError(400, "VALIDATION_ERROR", "Enter the amount received, TDS or bank charges.")
+    if (tds > 0 or body.get("tds_section")) and b2b_regime(conn, customer["legal_entity_id"]) != "GST_SELLER":
+        # s.194Q is Indian law; the TDS pool is INR only and never absorbs a VAT entity's receipt
+        raise AppError(400, "VALIDATION_ERROR", "TDS under section 194Q applies to GST_SELLER entities only.")
     if body["currency"] != base and not body.get("fx_rate"):
         # CALC-099: the receipt-date rate drives the realised FX gain / loss; 1 is never assumed
         raise AppError(422, "FX_RATE_REQUIRED", f"Enter the rate to {base} on the receipt date.")
     fx = dec(body.get("fx_rate") or 1)
+    if fx <= 0:  # "0" passes the wire pattern; the DB CHECK would answer 500
+        raise AppError(400, "VALIDATION_ERROR", "The exchange rate must be above zero.")
     if body["currency"] == base and fx != 1:
         raise AppError(400, "VALIDATION_ERROR", f"{base} receipts have a rate of 1.")
     invoices = {str(i["id"]): i for i in open_invoices(conn, workspace, customer["id"])}
@@ -285,8 +290,11 @@ def record_quarter_certificate(conn, workspace, user_id, body: dict) -> dict:
     """F-M05 (owner decision 2026-12-17): one TDS certificate (number, date, amount in INR) per
     customer x Indian FY quarter; it clears the EXPECTED TDS on that customer's receipts dated in
     the quarter. Recorded once. Rates and thresholds stay settings (⚠ UNVERIFIED)."""
-    if customer_repo.entity_of(conn, workspace, body["customer_id"]) is None:
+    customer = customer_repo.entity_of(conn, workspace, body["customer_id"])
+    if customer is None:
         raise AppError(404, "NOT_FOUND", "Customer was not found.")
+    if b2b_regime(conn, customer["legal_entity_id"]) != "GST_SELLER":
+        raise AppError(400, "VALIDATION_ERROR", "TDS certificates apply to GST_SELLER entities only.")
     start, end = body["fy"].split("-")
     if (int(start) + 1) % 100 != int(end):
         raise AppError(

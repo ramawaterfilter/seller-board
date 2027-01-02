@@ -88,7 +88,7 @@ export function Invoices(p: InvoicesProps) {
       {n.status === 'draft' && n.maker_id !== me && <Button variant="secondary" disabled={busy} aria-label={`Approve credit note for ${n.invoice_no}`}
         onClick={() => void run(() => send('POST', `/b2b/credit-notes/${n.id}/approve`, p.workspace, p.csrf, { revision: n.revision }))}>Approve</Button>}
       {n.status === 'approved' && <Button disabled={busy} aria-label={`Post credit note for ${n.invoice_no}`}
-        onClick={() => void run(() => post(`/b2b/credit-notes/${n.id}/post`, n.revision, '', 'credit_note'))}>Post</Button>}</> },
+        onClick={() => void run(() => post(`/b2b/credit-notes/${n.id}/post`, n.revision, n.legal_entity_id, 'credit_note'))}>Post</Button>}</> },
   ];
 
   return <div className="flex flex-col gap-4">

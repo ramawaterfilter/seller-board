@@ -87,8 +87,16 @@ def list_vat_rates(conn, workspace) -> list[dict]:
 def propose_vat_rate(conn, workspace, user_id, body: dict) -> dict:
     if not settings_repo.entity_exists(conn, workspace, body["legal_entity_id"]):
         raise AppError(404, "NOT_FOUND", "Legal entity was not found.")
+    if body.get("effective_to") is not None and body["effective_to"] < body["effective_from"]:
+        raise AppError(400, "VALIDATION_ERROR", "Effective to must be on or after effective from.")
     try:
         with conn.begin_nested():
+            # A later rate ends the open-ended one the day before it starts. Until a checker
+            # approves the new rate, documents dated from then on have no rate (VAT null +
+            # VAT_RATE_MISSING), never the old or a default rate.
+            closed = vat_rates.close_open(
+                conn, workspace, body["legal_entity_id"], body["code"], body["effective_from"]
+            )
             row = vat_rates.insert(conn, workspace, user_id, body, Decimal(body["rate"]))
     except IntegrityError as exc:
         raise AppError(
@@ -96,7 +104,7 @@ def propose_vat_rate(conn, workspace, user_id, body: dict) -> dict:
             "VAT_RATE_OVERLAP",
             "Another rate for this tax code of the entity covers part of these dates.",
         ) from exc
-    return {"id": row}
+    return {"id": row, "supersedes": closed}
 
 
 def approve_vat_rate(conn, workspace, user_id, rate_id, revision: int) -> dict:

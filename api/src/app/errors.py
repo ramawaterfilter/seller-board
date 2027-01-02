@@ -130,6 +130,7 @@ ERROR_CODES = frozenset(
         "PRICE_LIST_EXISTS",
         "PRICE_LIST_INVALID",
         "PRICE_LIST_ITEM_DUPLICATE",
+        "REGIME_MISMATCH",
         "REVISION_CONFLICT",
         "RULE_EXISTS",
         "SALESPERSON_EXISTS",

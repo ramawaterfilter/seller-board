@@ -62,6 +62,19 @@ describe('REQ-106 B2B customers (SCR-122)', () => {
     await noViolations(container);
   });
 
+  it('CC-002: a VAT entity without a B2B store gets no customer or price list yet (no INR fallback)', async () => {
+    const lookups = { ...LOOKUPS, entities: [LOOKUPS.entities[0], { ...LOOKUPS.entities[1], b2b_store_id: null, b2b_currency: null }] };
+    fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(String(url).includes('/b2b/lookups') ? lookups
+      : String(url).includes('/b2b/customers') ? CUSTOMERS : PRICE_LISTS), { status: 200 }));
+    render(<Customers {...props} />);
+    await screen.findByRole('rowheader', { name: /Distributor 0001/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Selling entity' }), { target: { value: 'e-gb' } });
+    expect(await screen.findByText(/Add a B2B store for SYNTH Water UK/)).toBeDefined();
+    expect((screen.getByRole('button', { name: 'Add customer' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Add price' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('option', { name: '' })).toBeNull();
+  });
+
   it('shows a read-only notice and no forms without the maker role', async () => {
     render(<Customers {...props} canWrite={false} />);
     await screen.findByRole('rowheader', { name: /Distributor 0001/ });
