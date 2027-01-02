@@ -652,3 +652,13 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   undo + re-upload the Amazon UK Nov 2026 transaction-report batches (refunds, fees, settlements,
   then orders); payment-fee rule: gateway for the existing Shopify Payments rule, an end date
   after 2026-12-31, and a PayPal UK rule with the owner's rate.
+
+## 2027-01-02 — Courier PR CI fix; live payment-fee rule added (owner approved)
+- `wp-35/courier-late-actuals` CI: the one failure (data-quality test hand-built row without
+  `closed_at`) is fixed in the test; re-run the workflow.
+- Live Shopify UK store: new payment-fee rule from 2027-01-01, open-ended, same rates as the old
+  rule (1.5 % + 0.25 GBP, prepaid, any gateway). January 2027 estimates apply again.
+- Still waiting on the owner: Shopify admin -> Settings -> Payments: is PayPal enabled? (Shopify
+  labels 136 Nov orders `paypal`; if it is, a PayPal rule with the owner's rate); second user to
+  approve the UK STD VAT rate (maker != checker), then undo + re-upload the Amazon UK Nov 2026
+  transaction-report batches (refunds, fees, settlements, then orders).

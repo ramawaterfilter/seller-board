@@ -420,7 +420,7 @@ def test_payment_fee_rule_alone_does_not_flag_orders_without_courier_charges():
     lookups = NS(get=lambda name: {"payment_fee_rules": [rule]}.get(name, []))
     line = {"order_id": "o1", "store_id": "s1", "day": date(2026, 12, 2), "qty": 1}
     line |= {"variant_id": None, "has_actual_payment_fee": False, "payment_method": "card"}
-    line |= {"ship_country": "GB", "ship_region": None}
+    line |= {"ship_country": "GB", "ship_region": None, "closed_at": None}
 
     def run(present_shipping, store_with_actuals="s1"):
         book = Book("GBP", [])
