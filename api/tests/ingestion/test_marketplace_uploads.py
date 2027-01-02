@@ -523,6 +523,12 @@ def test_amazon_transaction_report_feeds_orders_fees_and_settlements(env):
     assert any("Amazon transaction report detected" in w for w in orders.json()["warnings"])
     mid = metrics(env)
     assert amount(mid["sales"]) == amount(before["sales"]) + Decimal("11800")
+    assert sql(
+        env,
+        "SELECT count(*) FROM ledger.order_header WHERE store_id = CAST(:store AS uuid)"
+        " AND fulfillment_channel IS NOT NULL",
+        store=env["store"],
+    )[0][0] == 0  # the report does not say FBA or FBM: null, never a Shopify default
 
     fees = upload(env, "fees", TXN_REPORT, file_name="2026NovMonthlyTransaction.csv")
     assert fees.status_code == 200, fees.text

@@ -72,7 +72,7 @@ export function InvoiceEntry(p: InvoiceEntryProps) {
       const made = await send<{ id: string }>('POST', '/b2b/invoices', p.workspace, p.csrf, {
         discount_reason: h.discount_reason.trim() || null,
         customer_id: h.customer_id, doc_date: h.doc_date, place_of_supply: vat ? null : h.place_of_supply || null,
-        export_mode: vat ? null : h.export_mode || null, ...(exporting ? { currency: h.currency, fx_rate: h.fx_rate } : {}),
+        export_mode: vat ? null : h.export_mode || null, ...(exporting ? { currency: h.currency, fx_rate: h.fx_rate || null } : {}),
         invoice_discount: h.invoice_discount || '0', freight_charged: h.freight_charged || '0',
         freight_borne: h.freight_borne || '0', external_ref_type: h.external_ref ? h.external_ref_type || 'customer_po' : null,
         external_ref: h.external_ref || null, notes: h.notes || null,

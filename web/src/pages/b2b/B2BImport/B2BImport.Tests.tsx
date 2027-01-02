@@ -39,6 +39,7 @@ describe('REQ-109 import (SCR-126)', () => {
     await waitFor(() => expect(writes().map(([, b]) => b.mode)).toEqual(['validate_only', 'validate_only', 'commit']));
     expect(writes()[2][1]).not.toHaveProperty('warehouse_code');  // a GST entity: template only, no sheet defaults
     expect(writes()[2][1]).not.toHaveProperty('tax_code');
+    expect(writes()[2][1].legal_entity_id).toBe('e-in');  // codes are unique per entity, so the entity always goes along
     await noViolations(container);
   });
 

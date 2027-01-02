@@ -562,3 +562,23 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   compose change in the support-desk repo (`.tmp/support-desk-edge.patch`; local edits there are
   wiped by its own deploy on the next support-desk commit).
 
+
+## 2027-01-02 — B2B edge-case fixes (branch `wp-31/b2b-edge-case-fixes`)
+- 15 verified bugs fixed (8 API, 7 web), see CHANGELOG. Not fixed (risks / nits from the same sweep):
+  import idempotency key ignores the defaults; ambiguous dealer names; unparsable sheet `Total`
+  skips `TOTAL_MISMATCH`; receivables base read from current config; Indian FY / timezone
+  conventions on VAT documents; `CustomerBody.currency` default INR; draft list shows VAT 0.00 when
+  the rate is missing; HSN rate master has the same no-supersede shape as VAT rates had.
+- Server still needs (owner): second user, approve STD 0.20, approve + post the 6 drafts.
+
+## 2027-01-02 — November 2026 audit (live app) and app-side gaps (branch `wp-08/nov-audit-app-gaps`)
+- Nov 2026 on the server: sales 136,527.10 GBP, ads 24,693.67, expenses 14,598.04, net profit
+  null (COGS_MISSING). Missing data list for the owner's team: `.tmp/NOV_2026_missing_data.csv`
+  and `.tmp/NOV_2026_amazon_sku_map.csv` (local, not committed): Amazon SKU map (36 SKUs, 0 in
+  `cost.sku_map`), PGPE COGS, Amazon fee classification (11 codes unclassified), PayPal fee rule,
+  Amazon VAT split, RPW store data, expense scope, B2B approvals, Nov stock count.
+- Fixed in code (see CHANGELOG): removed free placeholder units out of units/COGS; fulfilment
+  channel NULL for uploads; Amazon refund quantity + `return_condition` PENDING. After merge the
+  Nov Amazon refunds batch (5 rows) must be undone and re-uploaded to pick up the quantities.
+- Still open: the `wp-31/b2b-edge-case-fixes` PR (this branch stacks on it); owner confirms in
+  Shopify admin that an `appstle_subscription_first_order` order ships only the paid items.

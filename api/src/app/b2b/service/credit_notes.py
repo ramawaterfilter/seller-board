@@ -49,6 +49,14 @@ def create(conn, workspace, user_id, body: dict) -> dict:
             if gst
             else (ZERO,) * 4
         )
+        if gst:
+            # Per-note rounding never credits more tax than the invoice line still carries, and the
+            # note that credits the last of the taxable takes exactly the rest (no 0.01 left over).
+            left = {k: line[k] - line[f"credited_{k}"] for k in ("cgst", "sgst", "igst", "vat")}
+            if taxable + line["credited_taxable"] == line["taxable"]:
+                c, s, i, v = left["cgst"], left["sgst"], left["igst"], left["vat"]
+            else:
+                c, s, i, v = (min(x, left[k]) for x, k in zip((c, s, i, v), ("cgst", "sgst", "igst", "vat"), strict=True))
         out.append((line, qty, taxable, c, s, i, v))
         totals = {
             "tx": totals["tx"] + taxable,

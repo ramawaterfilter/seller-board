@@ -18,6 +18,9 @@ const AMOUNT = '^\\d{1,14}(\\.\\d{1,4})?$';
 const FORM = 'grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4';
 const money = (amount: string | null, currency: string) => (amount == null ? null : { amount, currency });
 const inr = (amount: string | null) => money(amount, 'INR');
+type Ent = { id: string; tax_regime: string; b2b_currency: string | null };
+// Rate target: the entity base currency (store currency for a VAT entity, else INR).
+const baseOf = (e?: Ent) => (e?.tax_regime === 'VAT_SELLER' && e.b2b_currency) || 'INR';
 
 type AgingRow = Cust & { total?: boolean };
 const strong = (r: AgingRow, v: string | null) => (r.total
@@ -70,25 +73,30 @@ export function Collections(p: CollectionsProps) {
   const data = useApiGet<Aging>(off ? null : `/b2b/receivables${asOf ? `?as_of=${asOf}` : ''}`, p.workspace, p.onSessionExpired);
   const customers = useApiGet<{ items: { id: string; legal_name: string; customer_code: string; status: string; legal_entity_id?: string; currency?: string }[] }>(
     off ? null : '/b2b/customers', p.workspace, p.onSessionExpired);
-  const lk = useApiGet<{ entities?: { id: string; tax_regime: string; b2b_currency: string | null }[] }>(off ? null : '/b2b/lookups', p.workspace, p.onSessionExpired);
+  const lk = useApiGet<{ entities?: Ent[] }>(off ? null : '/b2b/lookups', p.workspace, p.onSessionExpired);
   const { busy, error, run } = useRunner(p.onSessionExpired, data.retry);
-  const blank = { customer_id: '', receipt_date: '', mode: 'bank_transfer', bank_ref: '', amount_received: '', currency: 'INR', fx_rate: '1',
+  const blank = { customer_id: '', receipt_date: '', mode: 'bank_transfer', bank_ref: '', amount_received: '', currency: 'INR', fx_rate: '',
     tds_withheld: '0', bank_charges: '0', invoice_id: '' };
   const [r, setR] = useState(blank);
   if (p.preview) return <Panel title="B2B"><EmptyState title="Preview shows the layout only" detail="Sign in to a workspace to work with B2B documents" /></Panel>;
 
   const d = data.data;
   const cust = customers.data?.items.find(x => x.id === r.customer_id);
-  const ent = lk.data?.entities?.find(e => e.id === cust?.legal_entity_id);
-  // Rate target: the entity base currency (store currency for a VAT entity, else INR).
-  const base = (ent?.tax_regime === 'VAT_SELLER' && ent.b2b_currency) || 'INR';
+  const entityOf = (c?: { legal_entity_id?: string }) => lk.data?.entities?.find(e => e.id === c?.legal_entity_id);
+  const ent = entityOf(cust);
+  const base = baseOf(ent);
+  const gst = ent?.tax_regime !== 'VAT_SELLER';  // s.194Q TDS is Indian law: no TDS field on a VAT entity's receipt
   const openFor = (d?.invoices ?? []).filter(i => i.customer_id === r.customer_id && i.outstanding !== '0.0000');
   const trimmed = (k: keyof typeof blank) => (e: { target: { value: string } }) => setR({ ...r, [k]: e.target.value.trim() });
   function submit(e: FormEvent) {
     e.preventDefault();
     const { invoice_id, ...body } = r;
+    // Same currency as the base: no rate is sent (the server takes 1); a cleared amount is '0', never ''.
+    const tds = gst ? body.tds_withheld || '0' : '0';
+    const bank_charges = body.bank_charges || '0';
     void run(() => send('POST', '/b2b/receipts', p.workspace, p.csrf, { ...body, bank_ref: body.bank_ref || null,
-      allocations: invoice_id ? [{ invoice_id, amount: body.amount_received, tds: body.tds_withheld, bank_charges: body.bank_charges }] : [] }))
+      fx_rate: body.currency === base ? undefined : body.fx_rate, tds_withheld: tds, bank_charges,
+      allocations: invoice_id ? [{ invoice_id, amount: body.amount_received, tds, bank_charges }] : [] }))
       .then(ok => { if (ok) setR(blank); });
   }
   const totals = Object.entries(d?.by_currency ?? {});
@@ -140,7 +148,8 @@ export function Collections(p: CollectionsProps) {
       <div className={FORM}>
         <Field label="Customer" className="sm:col-span-2">{c => <Select {...c} required value={r.customer_id}
           onChange={e => { const c = customers.data?.items.find(x => x.id === e.target.value); const cur = c?.currency ?? 'INR';
-            setR({ ...r, customer_id: e.target.value, invoice_id: '', currency: cur, fx_rate: cur === 'INR' ? '1' : r.fx_rate }); }}><option value="">Choose…</option>
+            // The rate is typed for every receipt in another currency than the entity base; 1 is never assumed.
+            setR({ ...r, customer_id: e.target.value, invoice_id: '', currency: cur, fx_rate: cur === baseOf(entityOf(c)) ? '1' : '' }); }}><option value="">Choose…</option>
           {(customers.data?.items ?? []).map(x => <option key={x.id} value={x.id}>{x.legal_name} · {x.customer_code}</option>)}</Select>}</Field>
         <Field label="Date">{c => <Input {...c} type="date" required value={r.receipt_date} onChange={e => setR({ ...r, receipt_date: e.target.value })} />}</Field>
         <Field label="Mode">{c => <Select {...c} value={r.mode} onChange={e => setR({ ...r, mode: e.target.value })}>
@@ -152,7 +161,7 @@ export function Collections(p: CollectionsProps) {
           {[...new Set([base, 'INR', 'USD', 'GBP', 'EUR'])].map(x => <option key={x}>{x}</option>)}</Select>}</Field>
         {r.currency !== base && <Field label={`Rate to ${base}`}>{c => <Input {...c} required inputMode="decimal" pattern="^\d{1,10}(\.\d{1,10})?$"
           value={r.fx_rate} onChange={trimmed('fx_rate')} />}</Field>}
-        <Field label="TDS withheld">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.tds_withheld} onChange={trimmed('tds_withheld')} />}</Field>
+        {gst && <Field label="TDS withheld">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.tds_withheld} onChange={trimmed('tds_withheld')} />}</Field>}
         <Field label="Bank charges">{c => <Input {...c} inputMode="decimal" pattern={AMOUNT} value={r.bank_charges} onChange={trimmed('bank_charges')} />}</Field>
         <Field label="Apply to" className="sm:col-span-2">{c => <Select {...c} value={r.invoice_id} onChange={e => setR({ ...r, invoice_id: e.target.value })}>
           <option value="">Oldest open invoices first</option>

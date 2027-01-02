@@ -8,7 +8,10 @@ Nothing is sent anywhere; no VAT return, e-invoice or filing is produced.
 ## One-time setup (owner, in the app; agents never write this data)
 1. **Tax masters**: set the GB entity's Tax regime to `VAT (seller registered)` and its VAT number.
    Propose VAT rate `STD` 0.20 (and `ZERO` 0 if dealers are ever invoiced without VAT) effective
-   from 2026-04-01; a second user approves. Add an invoice series for FY `2026-27`, prefix
+   from 2026-04-01; a second user approves. When the rate changes later, propose the new `STD` rate
+   from its start date: the open-ended rate ends the day before, and the new one again needs a
+   second user (documents dated from then on show VAT as missing until it is approved).
+   Add an invoice series for FY `2026-27`, prefix
    `PH/2026-27/`, numbering `external` (the sheet carries the numbers).
 2. **Account settings**: a B2B store for the GB entity (channel b2b, market GB, GBP,
    Europe/London). The import refuses the file until it exists (`B2B_STORE_MISSING`).

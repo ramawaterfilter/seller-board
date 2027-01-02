@@ -50,6 +50,17 @@ def insert(conn, workspace, user_id, body: dict, rate):
     ).scalar_one()
 
 
+def close_open(conn, workspace, entity_id, code, before):
+    """End the open-ended rate of this entity x code the day before `before` (the exclusion
+    constraint leaves no other way to propose a later rate). Returns the closed row's id."""
+    return conn.execute(
+        text("""UPDATE tax.vat_rate SET effective_to = CAST(:f AS date) - 1, revision = revision + 1
+                WHERE workspace_id = :ws AND legal_entity_id = :e AND code = :code
+                AND effective_to IS NULL AND effective_from < :f RETURNING id"""),
+        {"ws": workspace, "e": entity_id, "code": code, "f": before},
+    ).scalar_one_or_none()
+
+
 def lock(conn, workspace, rate_id):
     return conn.execute(
         text("""SELECT maker_id, checker_id, revision FROM tax.vat_rate

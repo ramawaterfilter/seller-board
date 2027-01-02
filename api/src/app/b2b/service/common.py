@@ -126,11 +126,28 @@ def attach_number(conn, workspace, entity, fy: str, doc_type: str, doc_id, doc_n
     return candidate, "internal"
 
 
+B2B_REGIMES = ("GST_SELLER", "VAT_SELLER")
+
+
+def b2b_regime(conn, entity) -> str:
+    """The regime a B2B document follows. The b2b context knows the Indian GST path and the
+    VAT_SELLER path only; the other canonical regimes (CONSUMPTION_TAX, SALES_TAX_MF, MF_VAT) are
+    refused here (422 REGIME_MISMATCH) instead of each caller testing a different predicate."""
+    regime = tax.entity_regime(conn, entity)
+    if regime not in B2B_REGIMES:
+        raise AppError(
+            422,
+            "REGIME_MISMATCH",
+            f"B2B documents support GST_SELLER and VAT_SELLER entities; this entity is {regime}.",
+        )
+    return regime
+
+
 def base_currency(conn, workspace, entity) -> str:
     """The currency an entity's receivables and reports are kept in: INR for a GST_SELLER entity
     (export documents convert at the document rate, CALC-099); a VAT_SELLER entity's B2B store
     currency (CC-002). Never a hard-coded currency elsewhere."""
-    if tax.entity_regime(conn, entity) == "GST_SELLER":
+    if b2b_regime(conn, entity) == "GST_SELLER":
         return "INR"
     store = invoice_repo.b2b_store(conn, workspace, entity)
     if store is None:

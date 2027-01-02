@@ -16,7 +16,7 @@ or TSV, header row exactly as the template (no extra, missing or duplicate colum
 | Report | Key | Rules |
 |---|---|---|
 | orders | `order_id` + `line_id` | one row per order line; `gross_ex_tax`, `discount_ex_tax`, `tax` exclude / add tax separately; all lines of an order share one date; `quantity` 1..1,000,000; `cogs`, `shipping`, `ads`, `overhead` are line totals, blank = unknown (0 only when confirmed); `fees_complete` yes/no; order `settlement_amount` >= 0 |
-| refunds | `refund_id` | import the orders first; positive `refund_ex_tax` / `tax_reversal`, at least one non-zero; `returned_quantity` = resalable units back (0 = no return, then `cogs_reversal` must be 0 or blank); cumulative refunds never exceed the line's net sale or sold quantity; refund `settlement_amount` <= 0 |
+| refunds | `refund_id` | import the orders first; positive `refund_ex_tax` / `tax_reversal`, at least one non-zero; `returned_quantity` = units back; optional `return_condition` SELLABLE (default when units > 0) / UNSELLABLE / PENDING, only SELLABLE allows a `cogs_reversal` (0 = no return, then `cogs_reversal` must be 0 or blank); cumulative refunds never exceed the line's net sale or sold quantity; refund `settlement_amount` <= 0 |
 | fees | `fee_id` | import the orders first; `fee_amount` positive = charge, negative = reversal, never 0; optional `category` Marketplace (default) or Advertising; net Advertising per day never below zero |
 | settlements | `settlement_id` | one row per deposit; `deposit` signed |
 
@@ -51,7 +51,7 @@ same file once per type; each pass picks its lines (`ingestion/domain/amazon_tra
 | Type | Lines used | Mapping |
 |---|---|---|
 | orders | `Order` | one row per order x SKU (split lines summed); `date` = the order's earliest posted day (lines shipped on later days keep that date, since the template has one date per order); `gross_ex_tax` = product sales + postage + gift-wrap credits; `discount_ex_tax` = −promotional rebates; `tax` = the tax columns + promotional rebates tax + marketplace withheld tax (facilitator tax nets to zero, CALC-113); `settlement_amount` = line total (after fees); `fees_complete` = no |
-| refunds | `Refund` | `refund_id` = `AMZ-REFUND\|order\|sku\|day`; `refund_ex_tax`, `tax_reversal` = the negated revenue / tax columns; `returned_quantity` = 0 (resalable units unknown) |
+| refunds | `Refund` | `refund_id` = `AMZ-REFUND\|order\|sku\|day`; `refund_ex_tax`, `tax_reversal` = the negated revenue / tax columns; `returned_quantity` = the report's quantity, `return_condition` PENDING (returned, resalable unknown; no COGS restoration) |
 | fees | `Order` + `Refund` fee columns; every other non-`Transfer` line | selling / FBA / other fees per order line (positive on a refund line = reversal); advertising, FBA inventory, voucher, adjustment lines are **store-level fees without an order** (`order_id` and `line_id` blank); `Cost of Advertising` → category Advertising (ad spend, CALC-079) |
 | settlements | `Transfer` | `deposit` = −total (money moved to the bank) |
 
@@ -83,7 +83,7 @@ Closed months of the store are refused (`PERIOD_CLOSED`). Every commit is audite
   events (codes `shipping_charge`, `overhead`); `ads` is ad spend of the store's hidden upload ad
   account (one `spend_source`, CALC-079). `cogs` is kept with the record only - COGS comes from
   Products & COGS batches; unmapped SKUs are reported as a warning.
-- Refunds become refund events on the order line (`returned_quantity` > 0 = SELLABLE).
+- Refunds become refund events on the order line (`returned_quantity` > 0 = SELLABLE unless `return_condition` says otherwise).
 - Marketplace fees become fee events whose code is the slug of the description; unknown codes
   stay Unclassified and in totals until classified on the fee taxonomy screen (GV-011).
   Advertising fees are ad spend of the upload account.

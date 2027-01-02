@@ -61,9 +61,10 @@ export function B2BImport(p: B2BImportProps) {
   const vat = ent?.tax_regime === 'VAT_SELLER';
   const tz = ent?.b2b_timezone || 'Asia/Kolkata';
   const warehouse = defaults.warehouse_code || lk.data?.warehouses[0]?.code || '';
-  // Only sent for invoice files of a VAT entity (the dealer sheet has neither column); the template path ignores blanks.
-  const extra = kind === 'prices' ? { legal_entity_id: entity }
-    : vat ? { legal_entity_id: entity, warehouse_code: warehouse, tax_code: defaults.tax_code } : {};
+  // The entity always goes with the file: customer codes are unique per entity, so it decides which customer a
+  // code means. Warehouse and tax code are sent for a VAT entity only (the dealer sheet has neither column).
+  const extra = vat && kind === 'invoices' ? { legal_entity_id: entity, warehouse_code: warehouse, tax_code: defaults.tax_code }
+    : { legal_entity_id: entity };
   const stamp = `${kind}:${entity}:${JSON.stringify(extra)}:${file.content}`;
   const go = (mode: 'validate_only' | 'commit') => void run(async () => {
     const r = await send<ImportResult>('POST', k.path, p.workspace, p.csrf, { mode, file_name: file.name, content: file.content, ...extra });
@@ -86,7 +87,7 @@ export function B2BImport(p: B2BImportProps) {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="What to import">{c => <Select {...c} value={kind} onChange={e => { setKind(e.target.value as Kind); reset(); }}>
             <option value="invoices">Invoice drafts</option><option value="prices">Price lists</option></Select>}</Field>
-          <Field label="Selling entity" hint={kind === 'invoices' && !vat ? 'Template files name the customer; the entity only narrows the customer codes' : undefined}>
+          <Field label="Selling entity" hint={kind === 'invoices' && !vat ? 'Template files name the customer by its code within this entity' : undefined}>
             {c => <Select {...c} value={entity} onChange={e => { setChosen(e.target.value); reset(); }}>
             {entities.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</Select>}</Field>
           {kind === 'invoices' && vat && <>

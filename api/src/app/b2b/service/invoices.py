@@ -13,10 +13,9 @@ from app.b2b.repo import customers
 from app.b2b.repo import invoices as repo
 from app.b2b.repo.invoices import totals_params, write_lines
 from app.b2b.service import masters
-from app.b2b.service.common import dec, guarded, line_rates, load, unique_violation
+from app.b2b.service.common import b2b_regime, dec, guarded, line_rates, load, unique_violation
 from app.errors import AppError
 from app.tax.domain.gst import VAT, supply_type
-from app.tax.service import masters as tax
 
 ZERO = Decimal(0)
 SEZ = {"sez_lut", "sez_igst"}
@@ -44,7 +43,7 @@ def _context(conn, workspace, customer: dict, body: dict) -> dict:
     export_mode = body.get("export_mode")
     if export_mode not in (None, *SEZ, *EXPORT):
         raise AppError(400, "VALIDATION_ERROR", "Unknown supply type.")
-    if tax.entity_regime(conn, entity) == "VAT_SELLER":
+    if b2b_regime(conn, entity) == "VAT_SELLER":
         if export_mode is not None:
             raise AppError(400, "VALIDATION_ERROR", "A VAT entity has no GST export or SEZ mode.")
         return {

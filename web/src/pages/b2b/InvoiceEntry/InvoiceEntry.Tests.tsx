@@ -135,6 +135,23 @@ describe('REQ-111 export invoice entry (SCR-123)', () => {
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][1]).toMatchObject({ export_mode: 'export_lut', currency: 'USD', fx_rate: '83.5', place_of_supply: null });
   });
+
+  it('sends no rate for an INR export instead of an empty string', async () => {
+    render(<InvoiceEntry {...props} onSaved={() => undefined} />);
+    await screen.findByRole('option', { name: /Institution 0003/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Supply' }), { target: { value: 'export_igst' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Customer' }), { target: { value: 'c1' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Invoice currency' }), { target: { value: 'INR' } });
+    expect((screen.getByRole('textbox', { name: 'Rate to INR on invoice date' }) as HTMLInputElement).required).toBe(false);
+    fireEvent.change(screen.getByLabelText('Invoice date'), { target: { value: '2026-07-10' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Product' }), { target: { value: 'v1' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'HSN' }), { target: { value: '8421' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'List price' }), { target: { value: '1000' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Warehouse' }), { target: { value: 'w1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][1]).toMatchObject({ export_mode: 'export_igst', currency: 'INR', fx_rate: null });
+  });
 });
 
 describe('REQ-107 VAT entity invoice entry (SCR-123, CC-002)', () => {

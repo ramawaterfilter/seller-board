@@ -38,7 +38,8 @@ const AGING = { as_of: '2026-11-25', outstanding: '2740.0000', ecl: '137.0000', 
 const POLICY = { items: [{ legal_entity_id: 'e-in', name: 'India', dso_window_days: 90, stock_deduction: false, revision: null,
   ecl_matrix: { '0-30': '0.005', '31-45': '0.01', '46-60': '0.05', '61-90': '0.10', '>90': '0.25' } }] };
 const CUSTOMERS = { unmasked: true, items: [{ id: 'c1', legal_name: 'Institution 0003', customer_code: 'C-003', status: 'active', state_code: '27', place_of_supply_default: '27', legal_entity_id: 'e-in', currency: 'INR' },
-  { id: 'c3', legal_name: 'SYNTH Dealer Ltd', customer_code: 'UK-D-001', status: 'active', state_code: null, place_of_supply_default: null, legal_entity_id: 'e-gb', currency: 'GBP' }] };
+  { id: 'c3', legal_name: 'SYNTH Dealer Ltd', customer_code: 'UK-D-001', status: 'active', state_code: null, place_of_supply_default: null, legal_entity_id: 'e-gb', currency: 'GBP' },
+  { id: 'c2', legal_name: 'Overseas 0031', customer_code: 'C-031', status: 'active', state_code: null, place_of_supply_default: null, legal_entity_id: 'e-in', currency: 'USD' }] };
 const LOOKUPS = { entities: [{ id: 'e-in', tax_regime: 'GST_SELLER', b2b_currency: 'INR' }, { id: 'e-gb', tax_regime: 'VAT_SELLER', b2b_currency: 'GBP' }] };
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const u = String(url);
@@ -65,9 +66,26 @@ describe('REQ-110 / REQ-111 collections (SCR-125)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Apply to' }), { target: { value: 'i1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record receipt' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0][1]).toMatchObject({ customer_id: 'c1', amount_received: '2740', currency: 'INR', fx_rate: '1',
+    expect(writes()[0][1]).toMatchObject({ customer_id: 'c1', amount_received: '2740', currency: 'INR', tds_withheld: '0', bank_charges: '0',
       allocations: [{ invoice_id: 'i1', amount: '2740', tds: '0', bank_charges: '0' }] });
+    expect(writes()[0][1]).not.toHaveProperty('fx_rate');  // same currency as the base: the server takes 1
     await noViolations(container);
+  });
+
+  it('never assumes a rate of 1 for a receipt in another currency than the entity base', async () => {
+    render(<Collections {...props} />);
+    await screen.findByRole('rowheader', { name: /B2B\/26-27\/0007/ });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Customer' }), { target: { value: 'c2' } });  // USD customer of the INR entity
+    const rate = screen.getByRole('textbox', { name: 'Rate to INR' }) as HTMLInputElement;
+    expect(rate.value).toBe('');
+    expect(rate.required).toBe(true);
+    fireEvent.change(rate, { target: { value: '83.5' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-11-26' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Amount received' }), { target: { value: '100' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'TDS withheld' }), { target: { value: '' } });  // cleared fields go as '0'
+    fireEvent.click(screen.getByRole('button', { name: 'Record receipt' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][1]).toMatchObject({ customer_id: 'c2', currency: 'USD', fx_rate: '83.5', tds_withheld: '0', bank_charges: '0' });
   });
 
   it('REQ-110 CC-002: aging and totals per entity base currency; a VAT customer receipt defaults to its currency with no rate', async () => {
@@ -81,6 +99,7 @@ describe('REQ-110 / REQ-111 collections (SCR-125)', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Customer' }), { target: { value: 'c3' } });
     expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveProperty('value', 'GBP');
     expect(screen.queryByRole('textbox', { name: /^Rate to/ })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'TDS withheld' })).toBeNull();  // s.194Q is Indian law
     fireEvent.change(screen.getByRole('combobox', { name: 'Currency' }), { target: { value: 'INR' } });
     expect(screen.getByRole('textbox', { name: 'Rate to GBP' })).toBeDefined();
     fireEvent.change(screen.getByRole('combobox', { name: 'Currency' }), { target: { value: 'GBP' } });
@@ -88,7 +107,8 @@ describe('REQ-110 / REQ-111 collections (SCR-125)', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount received' }), { target: { value: '90' } });
     fireEvent.click(screen.getByRole('button', { name: 'Record receipt' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0][1]).toMatchObject({ customer_id: 'c3', amount_received: '90', currency: 'GBP', fx_rate: '1', allocations: [] });
+    expect(writes()[0][1]).toMatchObject({ customer_id: 'c3', amount_received: '90', currency: 'GBP', tds_withheld: '0', allocations: [] });
+    expect(writes()[0][1]).not.toHaveProperty('fx_rate');  // toggled INR and back: no '' is ever sent
     await noViolations(container);
   });
 

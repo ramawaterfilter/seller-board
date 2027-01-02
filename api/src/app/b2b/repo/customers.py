@@ -89,8 +89,9 @@ def update(conn, workspace, customer_id, merged: dict) -> None:
 
 
 def active_codes(conn, workspace, entity_id=None) -> dict:
-    """customer_code -> id of the active customers (import), optionally of one entity."""
-    return {r["customer_code"]: r["id"] for r in _active(conn, workspace, entity_id)}
+    """customer_code -> {id, legal_entity_id, state_code, place_of_supply_default} of the active
+    customers (import), optionally of one entity."""
+    return {r["customer_code"]: dict(r) for r in _active(conn, workspace, entity_id)}
 
 
 def active_names(conn, workspace, entity_id) -> dict:
@@ -105,7 +106,8 @@ def active_names(conn, workspace, entity_id) -> dict:
 
 def _active(conn, workspace, entity_id):
     return conn.execute(
-        text("""SELECT customer_code, id, legal_name, trade_name FROM b2b.customer
+        text("""SELECT customer_code, id, legal_name, trade_name, legal_entity_id, state_code,
+                       place_of_supply_default FROM b2b.customer
                 WHERE workspace_id = :ws AND status = 'active'
                 AND (CAST(:e AS uuid) IS NULL OR legal_entity_id = :e)"""),
         {"ws": workspace, "e": entity_id},

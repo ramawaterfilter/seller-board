@@ -99,6 +99,17 @@ def test_refund_and_fee_rules():
         parse("refunds", refunds + "\nR1,O1,L1,2026-12-03,0,0,1,,INR,,")
     with pytest.raises(dom.RowError, match="non-positive"):
         parse("refunds", refunds + "\nR1,O1,L1,2026-12-03,10,0,0,0,INR,S1,5.00")
+    assert r["return_condition"] == "SELLABLE"  # blank + units back: resalable (unchanged)
+    (none,) = parse("refunds", refunds + "\nR2,O1,L1,2026-12-03,10,0,0,,INR,,")
+    assert none["return_condition"] == "UNKNOWN"
+    (pending,) = parse(
+        "refunds", refunds + ",return_condition\nR3,O1,L1,2026-12-03,10,0,1,,INR,,,pending"
+    )
+    assert pending["return_condition"] == "PENDING"
+    with pytest.raises(dom.RowError, match="SELLABLE"):  # only a resalable return restores cost
+        parse("refunds", refunds + ",return_condition\nR3,O1,L1,2026-12-03,10,0,1,5,INR,,,PENDING")
+    with pytest.raises(dom.RowError, match="choose"):
+        parse("refunds", refunds + ",return_condition\nR3,O1,L1,2026-12-03,10,0,1,,INR,,,LOST")
     fees = ",".join(dom.COLUMNS["fees"])
     (f,) = parse("fees", fees + "\nF1,O1,L1,2026-12-02,450.00,Referral fee,INR,,")
     assert f["category"] == "Marketplace" and dom.fee_code(f["description"]) == "referral_fee"
@@ -314,7 +325,8 @@ def test_transaction_report_refunds_fees_and_settlements():
     (r,), _ = txn_rows("refunds")
     assert r["refund_id"] == "AMZ-REFUND|SYNTH-AMZ-T1|SKU-A|2026-11-12"
     assert r["refund_ex_tax"] == "38.2500" and r["tax_reversal"] == "7.6500"
-    assert r["returned_quantity"] == "0" and r["cogs_reversal"] is None
+    assert r["returned_quantity"] == "1" and r["cogs_reversal"] is None
+    assert r["return_condition"] == "PENDING"  # units came back, resalable unknown
     assert (r["settlement_id"], r["settlement_amount"]) == ("SYNTH-STL-T1", "-39.1200")
 
     fees, _ = txn_rows("fees")

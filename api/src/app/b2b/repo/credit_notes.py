@@ -12,13 +12,17 @@ def invoice_lines(conn, invoice_id) -> dict:
         for r in conn.execute(
             text("""
             SELECT l.id, l.variant_id, l.hsn, l.tax_code, l.qty, l.taxable, l.gst_rate, l.warehouse_id,
-              COALESCE((SELECT sum(cl.qty) FROM b2b.credit_note_line cl JOIN b2b.credit_note n
-                ON n.id = cl.credit_note_id WHERE cl.linked_invoice_line_id = l.id
-                AND n.status IN ('approved','posted')), 0) AS credited_qty,
-              COALESCE((SELECT sum(cl.taxable) FROM b2b.credit_note_line cl JOIN b2b.credit_note n
-                ON n.id = cl.credit_note_id WHERE cl.linked_invoice_line_id = l.id
-                AND n.status IN ('approved','posted')), 0) AS credited_taxable
-            FROM b2b.invoice_line l WHERE l.invoice_id = :id"""),
+              l.cgst, l.sgst, l.igst, l.vat,
+              COALESCE(c.qty, 0) AS credited_qty, COALESCE(c.taxable, 0) AS credited_taxable,
+              COALESCE(c.cgst, 0) AS credited_cgst, COALESCE(c.sgst, 0) AS credited_sgst,
+              COALESCE(c.igst, 0) AS credited_igst, COALESCE(c.vat, 0) AS credited_vat
+            FROM b2b.invoice_line l
+            LEFT JOIN LATERAL (
+              SELECT sum(cl.qty) AS qty, sum(cl.taxable) AS taxable, sum(cl.cgst) AS cgst, sum(cl.sgst) AS sgst,
+                     sum(cl.igst) AS igst, sum(cl.vat) AS vat
+              FROM b2b.credit_note_line cl JOIN b2b.credit_note n ON n.id = cl.credit_note_id
+              WHERE cl.linked_invoice_line_id = l.id AND n.status IN ('approved','posted')) c ON true
+            WHERE l.invoice_id = :id"""),
             {"id": invoice_id},
         ).mappings()
     }
@@ -74,7 +78,7 @@ def list_notes(conn, workspace) -> list[dict]:
             SELECT n.id, n.doc_no, n.doc_date, n.status, n.reason, n.gst_adjusted, n.taxable_total,
                    n.cgst_total, n.sgst_total, n.igst_total, n.vat_total, n.grand_total, n.currency, n.revision,
                    n.maker_id, n.checker_id, n.linked_invoice_id, i.doc_no AS invoice_no,
-                   c.legal_name AS customer, n.gst_deadline
+                   c.legal_name AS customer, n.gst_deadline, n.legal_entity_id
             FROM b2b.credit_note n JOIN b2b.invoice i ON i.id = n.linked_invoice_id
             JOIN b2b.customer c ON c.id = n.customer_id
             WHERE n.workspace_id = :ws AND n.deleted_at IS NULL ORDER BY n.created_at DESC LIMIT 500"""),
