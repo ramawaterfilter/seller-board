@@ -124,8 +124,8 @@ BASIS_CALCS = {
     "cm": {"gross_profit": "CALC-010", "net_profit": "CALC-013"},
 }
 LINE_FLAGS = {
-    "advertising": {"AD_SPEND_ESTIMATE"},
-    "ad_cost": {"AD_SPEND_ESTIMATE"},
+    "advertising": {"AD_SPEND_ESTIMATE", "AD_SPEND_MEMO"},
+    "ad_cost": {"AD_SPEND_ESTIMATE", "AD_SPEND_MEMO"},
     "shipping_costs": {
         "SHIPPING_COST_MISSING",
         "FULFILMENT_ESTIMATE",

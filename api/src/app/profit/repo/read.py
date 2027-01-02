@@ -304,13 +304,25 @@ def fee_aggregates(conn, workspace, stores, start, end, grain="variant") -> list
 
 
 def spend_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+    """Ad spend per store x day (CALC-079): a day with settlement-fed spend counts that alone;
+    other accounts' rows that day are a memo (flag AD_SPEND_MEMO). ponytail: per store x day,
+    not per platform."""
     return _rows(
         conn,
         """
-        SELECT store_id, day, currency, sum(spend) AS spend,
-          bool_or(source = 'csv_upload' AND spend > 0) AS estimate  -- cleared day: no estimate
-        FROM ads.ad_spend_day
-        WHERE workspace_id = :ws AND store_id = ANY(:stores) AND day BETWEEN :from AND :to
+        SELECT store_id, day, currency, coalesce(sum(spend) FILTER (WHERE NOT memo), 0) AS spend,
+          bool_or(source = 'csv_upload' AND spend > 0 AND NOT memo) AS estimate,
+          bool_or(memo) AS memo
+        FROM (
+          SELECT d.store_id, d.day, d.currency, d.spend, d.source,
+                 (a.spend_source <> 'settlement' AND d.spend > 0 AND EXISTS (
+                    SELECT 1 FROM ads.ad_spend_day o
+                    JOIN ads.ad_account oa ON oa.id = o.ad_account_id
+                    WHERE o.workspace_id = d.workspace_id AND o.store_id = d.store_id
+                      AND o.day = d.day AND oa.spend_source = 'settlement' AND o.spend > 0)) AS memo
+          FROM ads.ad_spend_day d JOIN ads.ad_account a ON a.id = d.ad_account_id
+          WHERE d.workspace_id = :ws AND d.store_id = ANY(:stores) AND d.day BETWEEN :from AND :to
+        ) x
         GROUP BY store_id, day, currency""",
         workspace,
         stores,

@@ -2083,3 +2083,21 @@ decision); refunds of a `SKU|2` line reference line `SKU` in the cumulative-retu
 Tests: `test_uploads_domain.py` (+2), `test_marketplace_uploads.py` (+1, undo and transaction
 tests extended) — ingestion + profit + ledger + b2b + architecture 381 passed (exit 0); ruff, register,
 155/155 vectors, cassette scan clean; no migration. mypy NOT RUN.
+
+## 2027-01-02 — Costing and alerts fixes from the issue hunt (branch `wp-09/costing-alerts-fixes`)
+Costing (REQ-174, CALC-005): a bundle recompute retires and rewrites derived batches only after
+the last closed month, so a component import no longer tries to delete a derived batch the
+closed-month guard protects (C1); a COGS import or feed row that lands in a closed month and
+equals the batch already there is "unchanged", not PERIOD_CLOSED - only a changed value is
+refused (C3). Alerts (REQ-069, REQ-117): a run filtered by store, entity or channel resolves
+"Condition cleared" only for the filtered stores; store-less alerts wait for an unfiltered run
+(C2); AD_SPEND_MISSING and AD_SPEND_SPIKE use the rule's own `days` window, a cleared zero day
+is "none", and COGS_MISSING / UNCLASSIFIED_FEE read their own windows instead of a shared 7 days
+(C8). Profit (CALC-079): on a store x day where a settlement-fed account (marketplace uploads)
+has spend, connector or manual rows of the same store and day are a memo, flag `AD_SPEND_MEMO`
+("Ad spend from a second source excluded", info), never added on top (C4 / U8).
+Tests: `api/tests/alerts/test_checks_domain.py` (new), `test_cost_import_gaps.py` (+1),
+`test_exceptions_api.py` (scoped run), `test_marketplace_uploads.py` (+1 manual ad account) -
+costing + moneyback + alerts + advertising + profit + architecture + marketplace uploads
+214 passed + 1 failed (a wrong expectation in the new closed-month test: the fixture carries a GF batch at 1), test corrected, module re-run 21 passed; web vitest Flags 1/1, tsc, eslint; ruff, register, 155/155 vectors, cassette scan
+clean; no migration. mypy NOT RUN.

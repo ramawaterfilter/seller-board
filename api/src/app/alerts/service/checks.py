@@ -17,6 +17,8 @@ from app.inventory.service import planner as inventory
 from app.profit.service import report
 from app.workspace.service import periods
 
+ZERO = Decimal(0)
+
 
 def rules(conn, workspace) -> dict:
     """Stored rules merged over the defaults (a missing row means the default, enabled)."""
@@ -96,13 +98,18 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                 )
             )
     if ids and {"COGS_MISSING", "UNCLASSIFIED_FEE"} & set(active):
-        days = int(
-            active.get("COGS_MISSING", active.get("UNCLASSIFIED_FEE"))["params"].get("days", 7)
-        )
-        book = report.build_book(
-            conn, workspace, stores, today - timedelta(days=days - 1), today, currency
-        )
+        books: dict[int, object] = {}  # each rule looks back its own `days`
+
+        def book_for(rule_type: str):
+            days = int(active[rule_type]["params"].get("days", 7))
+            if days not in books:
+                books[days] = report.build_book(
+                    conn, workspace, stores, today - timedelta(days=days - 1), today, currency
+                )
+            return books[days], days
+
         if "COGS_MISSING" in active:
+            book, days = book_for("COGS_MISSING")
             for row in report.products(book, "sku"):
                 if row["key"] not in ("unallocated", "unmapped") and row["components"].cogs is None:
                     out.append(
@@ -114,6 +121,7 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                         )
                     )
         if "UNCLASSIFIED_FEE" in active:
+            book, days = book_for("UNCLASSIFIED_FEE")
             by_store: dict = defaultdict(Decimal)
             for cell in book.cells:
                 if cell.c.unclassified_fees:
@@ -128,38 +136,11 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
                     )
                 )
     if ids and {"AD_SPEND_MISSING", "AD_SPEND_SPIKE"} & set(active):
-        spend: dict = defaultdict(dict)
-        for acc, store, day, amount in signals.daily_ad_spend(
-            conn, workspace, ids, today - timedelta(days=15), today - timedelta(days=1)
-        ):
-            spend[(acc, store)][day] = Decimal(amount)
-        yesterday = today - timedelta(days=1)
-        for (acc, store), days in spend.items():
-            prior = [v for d, v in days.items() if d < yesterday]
-            if "AD_SPEND_MISSING" in active and prior and yesterday not in days:
-                out.append(
-                    _finding(
-                        "AD_SPEND_MISSING",
-                        {"account": str(acc)},
-                        "An ad account reported spend recently but none yesterday",
-                        store=store,
-                    )
-                )
-            mult = Decimal(
-                active.get("AD_SPEND_SPIKE", {"params": {}})["params"].get("multiple", "2")
-            )
-            if "AD_SPEND_SPIKE" in active and prior and yesterday in days:
-                mean = sum(prior, Decimal(0)) / len(prior)
-                if mean > 0 and days[yesterday] > mult * mean:
-                    out.append(
-                        _finding(
-                            "AD_SPEND_SPIKE",
-                            {"account": str(acc)},
-                            f"Yesterday's spend is {days[yesterday] / mean:.1f}x the recent mean",
-                            store=store,
-                            condition=str(yesterday),
-                        )
-                    )
+        back = max(15, _missing_days(active) + 1)
+        rows = signals.daily_ad_spend(
+            conn, workspace, ids, today - timedelta(days=back), today - timedelta(days=1)
+        )
+        out += ad_spend_findings(rows, today, active)
     if "SOURCE_STALE" in active:
         hours = int(active["SOURCE_STALE"]["params"].get("hours", 48))
         for sid, name, last in signals.last_order_per_store(conn, workspace, ids):
@@ -208,8 +189,54 @@ def findings(conn, workspace, stores: list[dict], currency: str, today: date, ac
     return out
 
 
-def run(conn, workspace, stores, currency, today, now: datetime) -> dict:
-    """Raise new alerts (dedup within each rule's TTL) and resolve cleared ones."""
+def _missing_days(active: dict) -> int:
+    return int(active.get("AD_SPEND_MISSING", {"params": {}})["params"].get("days", 7))
+
+
+def ad_spend_findings(rows, today: date, active: dict) -> list[dict]:
+    """Spend-only ad alerts from (account, store, day, spend) rows up to yesterday.
+    AD_SPEND_MISSING: an account with spend in the rule's `days` before yesterday and none
+    yesterday - no row, or a cleared month's 0 row, both count as none. AD_SPEND_SPIKE:
+    yesterday above `multiple` x the mean of the earlier days with spend."""
+    spend: dict = defaultdict(dict)
+    for acc, store, day, amount in rows:
+        spend[(acc, store)][day] = Decimal(amount)
+    yesterday = today - timedelta(days=1)
+    window = yesterday - timedelta(days=_missing_days(active))
+    mult = Decimal(active.get("AD_SPEND_SPIKE", {"params": {}})["params"].get("multiple", "2"))
+    out = []
+    for (acc, store), days in spend.items():
+        prior = [v for d, v in days.items() if d < yesterday and v > 0]
+        recent = [v for d, v in days.items() if window <= d < yesterday and v > 0]
+        latest = days.get(yesterday, ZERO)
+        if "AD_SPEND_MISSING" in active and recent and latest <= 0:
+            out.append(
+                _finding(
+                    "AD_SPEND_MISSING",
+                    {"account": str(acc)},
+                    f"An ad account reported spend in the last {_missing_days(active)} days"
+                    " but none yesterday",
+                    store=store,
+                )
+            )
+        if "AD_SPEND_SPIKE" in active and prior and latest > 0:
+            mean = sum(prior, ZERO) / len(prior)
+            if mean > 0 and latest > mult * mean:
+                out.append(
+                    _finding(
+                        "AD_SPEND_SPIKE",
+                        {"account": str(acc)},
+                        f"Yesterday's spend is {latest / mean:.1f}x the recent mean",
+                        store=store,
+                        condition=str(yesterday),
+                    )
+                )
+    return out
+
+
+def run(conn, workspace, stores, currency, today, now: datetime, scope=None) -> dict:
+    """Raise new alerts (dedup within each rule's TTL) and resolve cleared ones. `scope`: the
+    store ids of a filtered run - only their alerts can clear."""
     all_rules = rules(conn, workspace)
     active = {k: r for k, r in all_rules.items() if r["enabled"]}
     found = findings(conn, workspace, stores, currency, today, active)
@@ -249,5 +276,5 @@ def run(conn, workspace, stores, currency, today, now: datetime) -> dict:
                 },
             )
     current = [f["hash"] for f in found]
-    cleared = alerts_repo.clear_resolved(conn, workspace, now, list(active), current)
+    cleared = alerts_repo.clear_resolved(conn, workspace, now, list(active), current, scope)
     return {"findings": len(found), "raised": raised, "cleared": cleared}

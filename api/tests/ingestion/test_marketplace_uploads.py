@@ -613,3 +613,31 @@ def test_later_shipments_of_an_imported_order_join_it_from_the_next_report(env):
     assert amount(after["sales"]) == amount(before["sales"]) + Decimal("12390")
     again = upload(env, "orders", later, file_name="2026NovMonthlyTransaction-2.csv")
     assert again.status_code == 422 and again.json()["error"]["code"] == "IMPORT_NOTHING_NEW"
+
+
+@pytest.mark.req("REQ-117")
+def test_manual_ad_spend_is_a_memo_on_days_the_settlement_account_has_spend(env):
+    """C4 / U8 (CALC-079): a store with both a manual ad account and the settlement-fed upload
+    account counts one source per day: on days the settlement account has spend the manual
+    estimate is excluded and flagged, on the other days it counts."""
+    before = metrics(env)
+    acc = call(
+        env,
+        "POST",
+        "/ad-spend/accounts",
+        json={
+            "name": "SYNTH Amazon Ads manual",
+            "platform": "amazon_ads",
+            "store_id": env["store"],
+        },
+    )
+    assert acc.status_code == 201, acc.text
+    month = call(
+        env, "PUT", f"/ad-spend/accounts/{acc.json()['id']}/months/2026-11", json={"amount": "3000"}
+    )
+    assert month.status_code == 200, month.text
+    assert month.json()["written_days"] == 30  # 100 a day
+    after = metrics(env)
+    # settlement spend exists on 3 Nov (orders ads) and 5 Nov (advertising charge): 28 days count
+    assert amount(after["ad_cost"]) == amount(before["ad_cost"]) + Decimal("2800")
+    assert {"AD_SPEND_ESTIMATE", "AD_SPEND_MEMO"} <= set(after["flags"])

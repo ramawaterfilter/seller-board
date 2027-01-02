@@ -108,13 +108,24 @@ def insert(conn, params: dict) -> int:
     ).rowcount
 
 
-def clear_resolved(conn, workspace, now, types: list, current: list) -> int:
-    """Resolve open alerts of `types` whose hash is no longer among the current findings."""
+def clear_resolved(conn, workspace, now, types: list, current: list, stores=None) -> int:
+    """Resolve open alerts of `types` whose hash is no longer among the current findings.
+    `stores` (a run filtered to some stores): only alerts of those stores; alerts without a
+    store, and other stores' alerts, wait for an unfiltered run (their conditions were not
+    checked)."""
     return conn.execute(
         text("""
         UPDATE alert.alert SET resolved_at = :now, comment = coalesce(comment, 'Condition cleared'),
           revision = revision + 1
         WHERE workspace_id = :ws AND resolved_at IS NULL AND rule_type = ANY(:types)
-          AND NOT (dedup_hash = ANY(:current))"""),
-        {"ws": workspace, "now": now, "types": types, "current": current},
+          AND NOT (dedup_hash = ANY(:current))
+          AND (NOT CAST(:scoped AS boolean) OR store_id = ANY(:stores))"""),
+        {
+            "ws": workspace,
+            "now": now,
+            "types": types,
+            "current": current,
+            "scoped": stores is not None,
+            "stores": list(stores or []),
+        },
     ).rowcount

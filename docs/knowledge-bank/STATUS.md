@@ -622,3 +622,12 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
 - Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
   `wp-12/shopify-ingestion-fixes` -> `wp-08/profit-engine-fixes` -> this branch; open and
   merge the PRs in that order.
+
+## 2027-01-02 — Costing and alerts fixes (branch `wp-09/costing-alerts-fixes`)
+- Fixed here: C1 derived bundle batches survive a component import across a closed month, C3
+  unchanged rows in a closed month are not PERIOD_CLOSED, C2 filtered alert runs clear only
+  their stores, C8 per-rule alert windows and cleared-zero ad days, C4/U8 one ad spend source
+  per store x day (`AD_SPEND_MEMO`). No migration.
+- Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
+  `wp-12/shopify-ingestion-fixes` -> `wp-08/profit-engine-fixes` -> `wp-23/upload-fixes` ->
+  this branch; open and merge the PRs in that order.
