@@ -88,14 +88,17 @@ def _costs(conn, workspace, ids, start, end, actuals, present, lookups, lines):
 
 
 def fee_estimate(rules, store: dict, head: dict, day, convert, c):
-    """CALC-022 rule estimate for one order (store-specific and method-specific rules first, the
-    latest start wins); None when no rule applies or the rule is 'Auto' (PAYMENT_FEE_PENDING:
-    waits for the actual fee)."""
+    """CALC-022 rule estimate for one order (store-specific, then gateway-specific, then
+    method-specific rules first, the latest start wins); None when no rule applies or the rule
+    is 'Auto' (PAYMENT_FEE_PENDING: waits for the actual fee). A rule naming a gateway applies
+    only to orders paid through it, so a PayPal order never takes the Shopify Payments rule."""
+    gateway = head.get("payment_gateway")
     candidates = [
         r
         for r in rules
         if r["store_id"] in (None, store["id"])
         and r["payment_method"] in ("any", head["payment_method"])
+        and r.get("gateway") in (None, gateway)
         and r["starts_on"] <= day
         and (r["ends_on"] is None or r["ends_on"] >= day)
     ]
@@ -103,7 +106,12 @@ def fee_estimate(rules, store: dict, head: dict, day, convert, c):
         return None
     rule = max(
         candidates,
-        key=lambda r: (r["store_id"] is not None, r["payment_method"] != "any", r["starts_on"]),
+        key=lambda r: (
+            r["store_id"] is not None,
+            r.get("gateway") is not None,
+            r["payment_method"] != "any",
+            r["starts_on"],
+        ),
     )
     if rule["mode"] != "rule":
         c.flags.add("PAYMENT_FEE_PENDING")

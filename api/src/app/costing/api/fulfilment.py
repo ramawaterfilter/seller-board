@@ -39,6 +39,7 @@ def rule_out(row) -> dict:
             "id",
             "store_id",
             "payment_method",
+            "gateway",
             "name",
             "mode",
             "starts_on",

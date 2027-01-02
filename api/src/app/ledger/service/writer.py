@@ -145,6 +145,7 @@ def write_order(
         "shipping_total": order.shipping_total,
         "discount_total": order.discount_total,
         "payment_method": order.payment_method,
+        "payment_gateway": order.payment_gateway,
         "sales_channel_detail": order.sales_channel_detail,
         "order_name": order.order_name,
         "customer_id": order.customer_id,

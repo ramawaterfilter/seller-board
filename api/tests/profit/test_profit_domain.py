@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from functools import partial, reduce
+from uuid import uuid4
 
 import pytest
 from app.profit.domain import calcs, pnl
@@ -369,3 +370,57 @@ def test_expense_lines_and_advertising_composition():
     assert compat["net_profit"] == compat["gross_profit"] - D("50") == D("495")
     assert cm["contribution_before_ads"] == D("580") and cm["contribution_after_ads"] == D("525")
     assert cm["net_profit"] == D("495") and m["ad_cost"] == D("55") and m["expenses"] == D("50")
+
+
+@pytest.mark.req("REQ-015")
+def test_mer_is_unknown_without_d2c_sales():
+    """CALC-059 MER on a marketplace-only scope (no D2C sales): null, never 0.0000."""
+    spent = Components(gross=D("500"), ad_spend=D("100"))  # e.g. Amazon: d2c_sales stays 0
+    assert pnl.metrics(spent)["mer"] is None
+    spent.d2c_sales = D("500")
+    assert pnl.metrics(spent)["mer"] == D("5")
+
+
+@pytest.mark.req("REQ-014")
+def test_store_level_refund_reaches_the_unallocated_row():
+    """A refund with no line and no units (a qty-0 marketplace refund, a shipping-only refund)
+    is store-level: it cannot be allocated to a product, so it shows as Unallocated and the
+    product rows still sum to the total (CALC-023 conservation)."""
+    store = {"id": uuid4(), "name": "SYNTH", "channel": "amazon", "channel_kind": "marketplace"}
+    variant, day = uuid4(), date(2026, 11, 3)
+    book = report.Book(
+        "GBP",
+        [
+            report.Cell(store, day, variant, Components(gross=D("100"), units=1), 1),
+            report.Cell(store, day, None, Components(refunded=D("30"), refunded_tax=D("5"))),
+        ],
+    )
+    rows = {r["key"]: r for r in report.products(book, "sku")}
+    assert rows["unallocated"]["components"].refunded == D("30")
+    assert sum((pnl.sales(r["components"]) for r in rows.values()), D(0)) == D("70")
+
+
+@pytest.mark.req("REQ-035")
+def test_gateway_specific_fee_rule_applies_only_to_its_gateway():
+    """CALC-022: a rule naming a gateway beats the general one for that gateway and never
+    applies to another gateway's orders (a PayPal order does not take the Shopify Payments
+    rule)."""
+    from app.profit.service import fulfilment
+
+    day = date(2026, 11, 3)
+    base = {"store_id": None, "payment_method": "any", "mode": "rule", "platform_pct": D(0),
+            "fixed_fee": D(0), "currency": "GBP", "starts_on": date(2026, 1, 1),
+            "ends_on": None}  # fmt: skip
+    rules = [
+        base | {"gateway": None, "gateway_pct": D("0.05")},
+        base | {"gateway": "shopify_payments", "gateway_pct": D("0.015")},
+    ]
+    store = {"id": uuid4()}
+    convert = lambda amount, cur, d, c: amount  # noqa: E731
+    head = lambda gw: {"payment_method": "prepaid", "payment_gateway": gw, "order_total": D("100"), "currency": "GBP"}  # noqa: E731,E501
+    est = lambda gw: fulfilment.fee_estimate(rules, store, head(gw), day, convert, Components())  # noqa: E731,E501
+    assert est("shopify_payments") == D("1.5")
+    assert est("paypal") == D("5")  # the general rule, not the Shopify Payments one
+    assert est(None) == D("5")
+    only = [rules[1]]
+    assert fulfilment.fee_estimate(only, store, head("paypal"), day, convert, Components()) is None

@@ -15,7 +15,8 @@ def late_fee_orders(conn, workspace, stores, start, end) -> list[dict]:
         f"""
         SELECT * FROM (
           SELECT DISTINCT ON (h.id) h.id AS order_id, h.store_id, {FEE_DAY} AS day,
-                 {ORDER_LOCAL} AS order_day, h.payment_method, h.order_total, h.currency,
+                 {ORDER_LOCAL} AS order_day, h.payment_method, h.payment_gateway, h.order_total,
+                 h.currency,
                  h.ship_country, h.ship_region
           FROM ledger.fee_event f
           JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id AND t.pnl_line = 'payment_fee'

@@ -9,6 +9,7 @@ from app.profit.repo.read import (
     ORDER_DAY,
     REFUND_DAY,
     REFUND_VARIANT,
+    SHIPPED_QTY,
 )
 from sqlalchemy import text
 
@@ -40,7 +41,7 @@ def refund_rows(conn, workspace, stores, start, end) -> list[dict]:
             ORDER BY (b.store_id IS NULL), b.receipt_date DESC, b.created_at DESC, b.id DESC LIMIT 1) cb ON true
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
           AND NOT {EXCLUDED} AND NOT {FREE_ITEM_REMOVAL}
-        ORDER BY 2 DESC, h.external_order_id LIMIT 2000"""),
+        ORDER BY 2 DESC, h.external_order_id"""),  # every row: a cap would hide refunds from the totals
             {"ws": workspace, "stores": stores, "from": start, "to": end},
         ).mappings()
     ]
@@ -50,7 +51,7 @@ def units_sold(conn, workspace, stores, start, end) -> int:
     day = ORDER_DAY
     return int(
         conn.execute(
-            text(f"""SELECT coalesce(sum(l.qty_ordered), 0) FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
+            text(f"""SELECT coalesce(sum({SHIPPED_QTY}), 0) FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
                  JOIN ws.store s ON s.id = h.store_id
                  WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to AND NOT {EXCLUDED}"""),
             {"ws": workspace, "stores": stores, "from": start, "to": end},

@@ -2053,3 +2053,25 @@ def test_sellable_return_reduces_pnl_cogs_like_performance(env):
     assert restored_pnl == restored_perf > 0  # 2 units x unit cost, on both surfaces
     credit("1", False, "CN-COGS-UNSELL")
     assert _b2b_cogs(env) == after_sellable  # unsellable: COGS stays on both surfaces
+
+
+@pytest.mark.req("REQ-107")
+def test_a_draft_cancelled_before_posting_never_was_a_sale(env):
+    """b2b.v_posted_sales_fact (migration 0042): a cancelled invoice counts only when it had been
+    posted (its credit note reverses it); a draft cancelled without posting has no rows."""
+    inv = draft(env)
+    call(
+        env,
+        "checker",
+        "POST",
+        f"/b2b/invoices/{inv['id']}/cancel",
+        200,
+        json={"revision": inv["revision"], "reason": "never posted"},
+    )
+    assert detail(env, inv["id"])["status"] == "cancelled"
+    with env["engine"].connect() as c:
+        rows = c.execute(
+            text("SELECT count(*) FROM b2b.v_posted_sales_fact WHERE doc_id = :i"),
+            {"i": inv["id"]},
+        ).scalar_one()
+    assert rows == 0

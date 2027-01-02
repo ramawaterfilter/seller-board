@@ -37,6 +37,7 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
   function submit(event: FormEvent) {
     event.preventDefault();
     const body = { name: f.name, store_id: f.store_id || null, payment_method: f.payment_method, mode: f.mode,
+      gateway: (f.gateway ?? '').trim().toLowerCase() || null,
       platform_pct: fraction(f.platform_pct), gateway_pct: fraction(f.gateway_pct), fixed_fee: f.fixed_fee || '0',
       currency: currency.value, starts_on: f.starts_on, ends_on: f.ends_on || null };
     void run(() => send('POST', '/payment-fee-rules', workspace, csrf, body)).then(ok => { if (ok) setF(empty); });
@@ -49,6 +50,7 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
     { key: 'name', header: 'Name', rowHeader: true, cell: r => r.name },
     { key: 'store', header: 'Store', cell: r => storeName(r.store_id) },
     { key: 'payment', header: 'Payment', cell: r => METHOD_LABELS[r.payment_method] },
+    { key: 'via', header: 'Via', cell: r => r.gateway ?? 'Any gateway' },
     { key: 'mode', header: 'Mode', cell: r => (r.mode === 'auto' ? 'Actual only' : 'Estimate') },
     { key: 'platform', header: 'Platform', align: 'right', cell: r => percent(r.platform_pct, 2) },
     { key: 'gateway', header: 'Gateway', align: 'right', cell: r => percent(r.gateway_pct, 2) },
@@ -64,7 +66,7 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
     {readOnly && <Notice tone="warning">Read only: this workspace is a demo or your role cannot edit costs.</Notice>}
     {(error || list.error) && <ErrorState message={error || list.error!} retry={list.error ? list.retry : undefined} />}
     {!readOnly && <Panel title="Add payment-fee rule" footer="Used only for orders without an actual gateway fee; the actual
-      fee always replaces the estimate. The most specific rule (store, then payment type, then latest start) applies.">
+      fee always replaces the estimate. The most specific rule (store, then gateway, then payment type, then latest start) applies.">
       <form aria-label="Add payment-fee rule" onSubmit={submit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="Name" className="sm:col-span-2">{p => <Input {...p} required maxLength={120} value={f.name ?? ''}
           onChange={e => set({ name: e.target.value })} />}</Field>
@@ -75,6 +77,8 @@ export function PaymentFees({ workspace, csrf, preview, readOnly, onSessionExpir
         <Field label="Payment">{p => <Select {...p} value={f.payment_method}
           onChange={e => set({ payment_method: e.target.value })}>
           {Object.entries(METHOD_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>}</Field>
+        <Field label="Gateway code (optional)" hint="As Shopify names it, e.g. shopify_payments or paypal; blank = any">
+          {p => <Input {...p} maxLength={60} value={f.gateway ?? ''} onChange={e => set({ gateway: e.target.value })} />}</Field>
         <Field label="Mode">{p => <Select {...p} value={f.mode} onChange={e => set({ mode: e.target.value })}>
           <option value="rule">Estimate with this rule</option><option value="auto">Actual fee only</option></Select>}</Field>
         {pctField('platform_pct', 'Platform fee (%)')}

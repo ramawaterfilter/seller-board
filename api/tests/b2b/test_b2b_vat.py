@@ -400,3 +400,28 @@ def test_import_validation_matches_commit(env, uk):
         (207, "invoice_key", "TOO_MANY_LINES"),
     }, out["errors"]
     assert out["documents"] == 5
+
+
+@pytest.mark.req("REQ-112")
+def test_cost_batch_in_another_currency_is_converted_not_ignored(env, uk):
+    """CALC-096 / CALC-026: the GBP entity's invoices cost at the variant's INR batch converted
+    at the manual INR -> GBP rate (lineage); before, a batch in another currency than the
+    document's base left COGS null (COGS_MISSING)."""
+    with env["engine"].begin() as c:
+        c.execute(text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(env["workspace"])})
+        c.execute(
+            text("""INSERT INTO cost.cost_batch(workspace_id, variant_id, method, receipt_date, unit_cost, currency)
+                    VALUES (:ws, :v, 'period', '2026-09-01', 1000, 'INR')"""),
+            {"ws": env["workspace"], "v": env["variant"]},
+        )
+        c.execute(
+            text("""INSERT INTO ws.currency_rate(workspace_id, base, quote, rate_date, rate, source)
+                    VALUES (:ws, 'INR', 'GBP', '2026-10-01', 0.01, 'manual') ON CONFLICT DO NOTHING"""),
+            {"ws": env["workspace"]},
+        )
+    gbp = call(env, "maker", "GET", "/profit/summary", 200, params=WINDOW | {"entity": uk["entity"], "currency": "GBP"}).json()
+    m = gbp["metrics"]
+    assert "COGS_MISSING" not in m["flags"] and m["cogs"] is not None, m["flags"]
+    # 4 units invoiced minus 1 unit credited back sellable... at 1000 INR x 0.01 = 10.00 GBP a unit
+    assert Decimal(m["cogs"]["amount"]) > 0 and m["cogs"]["currency"] == "GBP"
+    assert gbp["fx_rate_ids"]

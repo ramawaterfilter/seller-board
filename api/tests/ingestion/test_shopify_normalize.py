@@ -1217,16 +1217,17 @@ def test_closed_month_order_normalizes_once_and_its_order_level_refund_row_once(
                     GROUP BY r.external_refund_id ORDER BY 1"""),
             {"e": v1["id"], "ws": env["ws"]},
         ).all()
-        at_latest = c.execute(
+        at_latest, gateway = c.execute(
             text("""SELECT h.raw_payload_id = (SELECT id FROM ing.raw_payload WHERE external_id = :e
-                      AND workspace_id = :ws ORDER BY received_at DESC LIMIT 1)
+                      AND workspace_id = :ws ORDER BY received_at DESC LIMIT 1), h.payment_gateway
                     FROM ledger.order_header h WHERE h.external_order_id = :e AND h.workspace_id = :ws"""),
             {"e": v1["id"], "ws": env["ws"]},
-        ).scalar_one()
+        ).one()
     assert [tuple(r) for r in rows] == [
         ("gid://shopify/Refund/95011#0", 1),
         ("gid://shopify/Refund/95011#order", 1),
     ]
     assert at_latest and runs[0]["orders_written"] == 1
+    assert gateway == "razorpay"  # the successful transaction's gateway (CALC-022 rules)
     assert all(r["orders_unchanged"] >= 1 for r in runs[1:])  # other tests' orders count too
     assert [r["orders_written"] for r in runs[1:]] == [0, 0]

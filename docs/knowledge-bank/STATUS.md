@@ -594,3 +594,17 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   store (trigger blocks DELETE; needs a one-off data fix), then re-check Nov refunded shipping.
 - Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` -> this branch; open
   and merge the PRs in that order.
+
+## 2027-01-02 — Profit engine fixes (branch `wp-08/profit-engine-fixes`)
+- Fixed here: P1 cancelled-draft invoices counted as sales, P2 store-level refunds dropped from
+  the products report, P4 MER on zero D2C sales, P6 payment-fee rules ignoring the gateway, P8
+  refunds report capped at 2000 rows, P10 B2B cost batches in another currency ignored.
+  Migration 0042 (gateway columns + backfill + view); heads = 1.
+- Deferred: P3 courier actuals re-pricing closed months (own PR, late-fee pattern).
+- Server follow-ups after merge: the 0042 backfill fills `payment_gateway` for existing orders
+  from their raw payloads; the owner then creates gateway-specific payment-fee rules (e.g.
+  `paypal`) where the general rule is wrong. Still open from earlier branches: delete the 4
+  duplicated `#order` refund rows (owner-approved data fix); undo + re-upload the Nov Amazon
+  refunds batch.
+- Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
+  `wp-12/shopify-ingestion-fixes` -> this branch; open and merge the PRs in that order.
