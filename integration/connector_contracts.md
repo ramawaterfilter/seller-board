@@ -198,6 +198,19 @@ and .../2026-07/objects/ProductVariant:
 
 **Unknowns:** DISC-10 (plans per store, current custom-app creation path, `read_all_orders` approval path and outcome, L1 approval for our app type), DISC-13 (subscription app of record), DISC-29 (sales-channel / draft-order / PO-reference fields).
 
+**Local implementation facts (2027-01-02, issue-hunt fixes; not acceptance):** LineItem
+`currentQuantity` (`Int!`, "units ordered, excluding refunded and removed units") added to the
+order-lines operation after reading the public object reference
+https://shopify.dev/docs/api/admin-graphql/latest/objects/LineItem (the dev schema validator was
+NOT RUN, MCP unavailable); the field has been on LineItem since before 2026-07. The mapper counts
+removed units as `quantity - currentQuantity - refunded units` (refunds reduce currentQuantity too)
+and drops them from the line (`LINE_UNITS_REMOVED`); old raws without the field keep `quantity`.
+`Order.transactions(first:)` and `Order.refunds(first:)` are lists, not connections (no
+`pageInfo`): a refund beyond the cap of 5 shows as `REFUND_TOTAL_MISMATCH` (order
+`totalRefundedSet` != sum of the refunds read), and 10 transactions read raise
+`TRANSACTIONS_AT_CAP`; a refund without `createdAt` is skipped with `REFUND_DATE_MISSING`. Nothing
+is guessed in any of these cases.
+
 ## CON-06 — Shopify Payments payouts & balance transactions — **R1** (v0.2, with CON-05; per-store availability DISC-11), core, **read**
 
 **Docs:** scopes (S20); Payout fields `issuedAt`, `net`, `status`, `summary`; BalanceTransaction fields `amount`, `fee`, `net`, `type`, `associatedOrder` (Extra). Object reference under https://shopify.dev/docs/api/admin-graphql/latest/objects/ShopifyPaymentsPayout (path to verify, DISC-11).

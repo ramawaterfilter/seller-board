@@ -180,6 +180,25 @@ def write_order(
             conn, {"ws": store.workspace_id, "id": order_id, "ts": order.order_ts}
         ):
             _post_delta(conn, store, order, order_id, raw_id, rev_id, result)
+            # The header still records which raw it was read from (its own revision; the
+            # restatement, if any, used rev_id): otherwise normalise re-reads and re-posts the
+            # order on every run and its order-level refund rows come back as duplicates.
+            hdr_rev = _revision_id(conn)
+            _record_revision(
+                conn,
+                hdr_rev,
+                store,
+                "order_header",
+                order_id,
+                previous_no + 1,
+                cause,
+                raw_id,
+                {"restated": [], "lines_frozen": True},
+                supersedes=previous_rev,
+            )
+            orders.mark_header_raw(
+                conn, {"ws": store.workspace_id, "id": order_id, "raw": raw_id, "rev": hdr_rev}
+            )
             return
         # ponytail: diff records which values were re-stated, not a full JSON Patch.
         _record_revision(

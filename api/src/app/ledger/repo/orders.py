@@ -115,6 +115,17 @@ def update_header(conn, params: dict) -> None:
     )
 
 
+def mark_header_raw(conn, params: dict) -> None:
+    """A closed-month order read from a newer raw (REQ-174): its figures stay frozen, only the
+    lineage moves, so the next normalise sees it as unchanged instead of re-posting it."""
+    conn.execute(
+        text("""
+            UPDATE ledger.order_header SET raw_payload_id=:raw, revision_id=:rev, updated_at=now()
+            WHERE id=:id AND workspace_id=:ws"""),
+        params,
+    )
+
+
 def upsert_line(conn, params: dict) -> None:
     conn.execute(
         text("""

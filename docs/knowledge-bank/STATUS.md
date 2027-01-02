@@ -582,3 +582,15 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   Nov Amazon refunds batch (5 rows) must be undone and re-uploaded to pick up the quantities.
 - Still open: the `wp-31/b2b-edge-case-fixes` PR (this branch stacks on it); owner confirms in
   Shopify admin that an `appstle_subscription_first_order` order ships only the paid items.
+
+## 2027-01-02 — Issue hunt (4 reviewers, 3 verifiers) and Shopify fixes (branch `wp-12/shopify-ingestion-fixes`)
+- 36 candidates, 28 confirmed; report with file:line and fix shapes in `.tmp/ISSUE_HUNT_REPORT.md`
+  (local). Fix order agreed: Shopify ingestion (this branch), profit engine (P1, P2, P3, P4, P6,
+  P8, P10), uploads (U1..U9), costing/alerts (C1, C2, C3, C4, C8).
+- Fixed here: duplicate order-level refund rows (S1), closed-month orders re-mapped every run
+  (S2), refunds/transactions beyond the query cap flagged (S3), removed units via
+  `currentQuantity` (S4), null refund date no longer a 500 (S5).
+- Server follow-ups (owner approval): delete the 4 duplicated `#order` refund rows on the UK
+  store (trigger blocks DELETE; needs a one-off data fix), then re-check Nov refunded shipping.
+- Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` -> this branch; open
+  and merge the PRs in that order.

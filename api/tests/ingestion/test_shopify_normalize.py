@@ -202,6 +202,45 @@ def test_map_order_cod_cancelled_refunds_and_missing_sku():
         map_order(raw, [])
 
 
+@pytest.mark.req("REQ-123")
+def test_map_order_removed_units_refund_gaps_and_missing_refund_date():
+    """Units an order edit removed never shipped (qty, price and the line's discount share go
+    with them); refunded units stay on the line because the refund rows deduct them. Refunds
+    beyond the query cap and a refund without a date are flagged, never guessed."""
+    nodes = line_nodes(3)
+    nodes[0]["currentQuantity"], nodes[1]["currentQuantity"] = 1, 1  # one of two units removed
+    lines = [body("order_line", ln, "gid://shopify/Order/3") for ln in nodes]
+    order, refunds, flags = map_order(body("order", order_node(3, discount="50")), lines)
+    assert "LINE_UNITS_REMOVED" in flags
+    assert (order.lines[0].qty, order.lines[0].item_price, order.lines[0].promo_discount) == (
+        1,
+        Decimal("1000.00"),
+        Decimal("50.0000"),
+    )
+    refund = {
+        "id": "gid://shopify/Refund/31",
+        "at": "2026-10-07T10:00:00+05:30",
+        "total": "1000.00",
+        "line": "1000.00",
+    }
+    node = order_node(3, refunds=[refund])
+    node["totalRefundedSet"] = m("1000.00")  # the unit is refunded, not removed
+    order, refunds, flags = map_order(body("order", node), lines)
+    assert "LINE_UNITS_REMOVED" not in flags and "REFUND_TOTAL_MISMATCH" not in flags
+    assert order.lines[0].qty == 2 and [r.qty for r in refunds] == [1]
+    node = order_node(3, refunds=[refund])
+    node["totalRefundedSet"] = m("1500.00")  # a 6th refund the query did not return
+    node["transactions"] = node["transactions"] * 10
+    order, refunds, flags = map_order(body("order", node), lines)
+    assert {"REFUND_TOTAL_MISMATCH", "TRANSACTIONS_AT_CAP"} <= flags
+    assert order.lines[0].qty == 2  # removed units cannot be told apart: nothing is dropped
+    node = order_node(3, refunds=[refund])
+    node["totalRefundedSet"] = m("1000.00")
+    node["refunds"][0]["createdAt"] = None
+    order, refunds, flags = map_order(body("order", node), lines)
+    assert "REFUND_DATE_MISSING" in flags and refunds == [] and order.lines[0].qty == 2
+
+
 # --- PostgreSQL ---------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def env():
@@ -1135,3 +1174,59 @@ def test_custom_line_is_rekeyed_by_its_name_and_matches_an_existing_sku(env):
     call(env, "POST", f"/connectors/shopify/{cid}/normalize")
     with env["engine"].connect() as c:
         assert c.execute(text(line_sql), params).one() == ("SYNTH-SKU-B", True)
+
+
+@pytest.mark.db
+@pytest.mark.req("REQ-174")
+def test_closed_month_order_normalizes_once_and_its_order_level_refund_row_once(env):
+    """A closed-month order read from a newer raw keeps its frozen lines, but the header records
+    that raw: the next normalize reports it unchanged and the shipping (order-level) refund row,
+    whose line id is NULL, is not inserted again (CALC-004)."""
+    cid = env["connector"]
+    created = "2026-02-10T10:00:00+05:30"
+    v1 = order_node(9501, created=created)
+    raw(env, "order", v1)
+    for ln in line_nodes(9501):
+        raw(env, "order_line", ln, parent=v1["id"])
+    call(env, "POST", f"/connectors/shopify/{cid}/normalize")
+    with env["engine"].begin() as c:
+        c.execute(
+            text("""INSERT INTO ws.period(workspace_id,store_id,grain,period_key,starts_at,ends_at,
+                      is_closed,closed_at,close_hash)
+                    VALUES (:ws,:s,'month','2026-02','2026-01-31T18:30:00Z','2026-02-28T18:30:00Z',
+                      true,now(),'synth')"""),
+            {"ws": env["ws"], "s": env["store"]},
+        )
+    refund = {
+        "id": "gid://shopify/Refund/95011",
+        "at": "2026-12-05T10:00:00+05:30",
+        "total": "1100.00",  # 100 beyond its line: an order-level (shipping) refund row
+        "line": "1000.00",
+    }
+    v2 = order_node(9501, created=created, updated="2026-12-05T10:00:00+05:30", refunds=[refund])
+    raw(env, "order", v2)
+    runs = [
+        call(env, "POST", f"/connectors/shopify/{cid}/normalize").json()["orders"]
+        for _ in range(3)
+    ]
+    with env["engine"].connect() as c:
+        rows = c.execute(
+            text("""SELECT r.external_refund_id, count(*) FROM ledger.refund_event r
+                    JOIN ledger.order_header h ON h.id = r.order_id
+                    WHERE h.external_order_id = :e AND h.workspace_id = :ws
+                    GROUP BY r.external_refund_id ORDER BY 1"""),
+            {"e": v1["id"], "ws": env["ws"]},
+        ).all()
+        at_latest = c.execute(
+            text("""SELECT h.raw_payload_id = (SELECT id FROM ing.raw_payload WHERE external_id = :e
+                      AND workspace_id = :ws ORDER BY received_at DESC LIMIT 1)
+                    FROM ledger.order_header h WHERE h.external_order_id = :e AND h.workspace_id = :ws"""),
+            {"e": v1["id"], "ws": env["ws"]},
+        ).scalar_one()
+    assert [tuple(r) for r in rows] == [
+        ("gid://shopify/Refund/95011#0", 1),
+        ("gid://shopify/Refund/95011#order", 1),
+    ]
+    assert at_latest and runs[0]["orders_written"] == 1
+    assert all(r["orders_unchanged"] >= 1 for r in runs[1:])  # other tests' orders count too
+    assert [r["orders_written"] for r in runs[1:]] == [0, 0]

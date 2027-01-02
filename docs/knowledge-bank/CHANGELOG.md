@@ -2009,3 +2009,24 @@ Tests: `test_free_item_removal.py` (+1 units/COGS), `test_uploads_domain.py` (re
 rules, PENDING from the report), `test_marketplace_uploads.py` (fulfilment NULL) — profit +
 ingestion + ledger + architecture 312 passed; ruff, register, 155/155 vectors, cassette scan,
 tsc, eslint, vitest MarketplaceUploads 6 passed. mypy NOT RUN.
+
+## 2027-01-02 — Shopify ingestion fixes from the issue hunt (branch `wp-12/shopify-ingestion-fixes`)
+Ledger (CALC-004): `insert_refund` checks for an existing row with `IS NOT DISTINCT FROM` on the
+line id; the UNIQUE key treated NULL line ids as distinct, so every re-write of an order inserted
+its order-level (shipping) refund row again (live Nov 2026: 4 ids doubled, refunded shipping
+130.30 vs 65.15). Existing duplicate rows on the server are not removed by this change
+(`refund_event_no_change` trigger; needs an owner-approved data fix).
+Ledger (REQ-174): a closed-month order read from a newer raw now records that raw on its header
+(own revision, lines still frozen), so normalize reports it unchanged next run instead of
+re-mapping and re-posting it every time.
+Shopify mapper (REQ-123): LineItem `currentQuantity` requested and kept at raw-write; removed
+units (ordered - current - refunded) leave qty, price and the line's discount share
+(`LINE_UNITS_REMOVED`); refunds beyond the 5-per-order cap flag `REFUND_TOTAL_MISMATCH` (then
+removed units are not inferred), 10 transactions flag `TRANSACTIONS_AT_CAP`, a refund without a
+date is skipped with `REFUND_DATE_MISSING` instead of crashing the whole normalize
+(AttributeError now also caught). Contract note in `integration/connector_contracts.md` CON-05.
+Not in this PR: the discount basis still mixes `currentTotalDiscountsSet` (after returns) with
+line discounts on ordered units (`DISCOUNT_RESTATED` zeroes a negative remainder).
+Tests: `test_shopify_normalize.py` (+1 pure mapper, +1 closed-month normalize) — ingestion +
+ledger + period close + architecture 225 passed; ruff, register, 155/155 vectors, cassette scan
+clean. mypy NOT RUN.

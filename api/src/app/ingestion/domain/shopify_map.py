@@ -31,6 +31,8 @@ def money(obj) -> Decimal:
 
 
 def _ts(value: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError("timestamp missing")
     out = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if out.utcoffset() is None:
         raise ValueError("timestamp without offset")
@@ -68,11 +70,48 @@ def map_order(
     lines = sorted(lines, key=lambda line: line["id"])
     if not lines:
         raise ValueError("order without lines")
-    gross = [money(ln.get("originalUnitPriceSet")) * int(ln.get("quantity") or 0) for ln in lines]
-    net = [
-        money(ln.get("discountedTotalSet")) if ln.get("discountedTotalSet") else g
-        for ln, g in zip(lines, gross, strict=True)
-    ]
+    raw_refunds = [r for r in order.get("refunds") or [] if r.get("createdAt")]
+    if len(raw_refunds) < len(order.get("refunds") or []):
+        flags.add("REFUND_DATE_MISSING")  # a refund without a timestamp is reported, not dated
+    # The orders query reads at most 5 refunds and 10 transactions per order (CON-05 cost cap):
+    # a refund beyond the cap shows as the order's refunded total exceeding its refunds.
+    if order.get("totalRefundedSet") is not None and money(order["totalRefundedSet"]) != sum(
+        (money(r.get("totalRefundedSet")) for r in order.get("refunds") or []), ZERO
+    ):
+        flags.add("REFUND_TOTAL_MISMATCH")
+    if len(order.get("transactions") or []) >= 10:
+        flags.add("TRANSACTIONS_AT_CAP")
+    refunded_qty: dict = {}
+    for r in order.get("refunds") or []:  # every refund counts here, dated or not
+        for li in r.get("refundLineItems") or []:
+            line_id = (li.get("lineItem") or {}).get("id")
+            refunded_qty[line_id] = refunded_qty.get(line_id, 0) + int(li.get("quantity") or 0)
+
+    def sold(ln) -> int:
+        """Units still on the order: Shopify's `quantity` keeps removed and refunded units and
+        `currentQuantity` drops both, so removed = ordered - current - refunded. Refunded units
+        stay in qty (the refund rows deduct them); removed units never shipped and leave."""
+        ordered = int(ln.get("quantity") or 0)
+        current = ln.get("currentQuantity")
+        if current is None or "REFUND_TOTAL_MISMATCH" in flags:
+            return ordered  # old raw, or refunds beyond the cap: removed units cannot be told
+        removed = max(0, ordered - int(current) - refunded_qty.get(ln["id"], 0))
+        if removed:
+            flags.add("LINE_UNITS_REMOVED")
+        return ordered - removed
+
+    qty = [sold(ln) for ln in lines]
+    gross = [money(ln.get("originalUnitPriceSet")) * q for ln, q in zip(lines, qty, strict=True)]
+
+    def discounted(ln, q, g) -> Decimal:
+        if not ln.get("discountedTotalSet"):
+            return g
+        total, ordered = money(ln["discountedTotalSet"]), int(ln.get("quantity") or 0)
+        if q == ordered or ordered == 0:
+            return total if ordered else g
+        return (total * q / ordered).quantize(Decimal("0.0001"))  # per-unit share of the line
+
+    net = [discounted(ln, q, g) for ln, q, g in zip(lines, qty, gross, strict=True)]
     line_disc = [g - n for g, n in zip(gross, net, strict=True)]
     order_disc = money(order.get("currentTotalDiscountsSet")) - sum(line_disc, ZERO)
     if order_disc < 0:  # rounding or a restated discount: never negative
@@ -99,7 +138,7 @@ def map_order(
             OrderLine(
                 external_line_id=ln["id"],
                 channel_sku=sku,
-                qty=int(ln.get("quantity") or 0),
+                qty=qty[i],
                 item_price=gross[i],
                 item_tax=line_tax[i],
                 promo_discount=line_disc[i] + extra[i],
@@ -128,7 +167,7 @@ def map_order(
     )
     refunds = []
     known = {ln["id"] for ln in lines}
-    for r in order.get("refunds") or []:
+    for r in raw_refunds:
         if r.get("truncated"):
             flags.add("REFUND_LINES_TRUNCATED")
         posted = _ts(r["createdAt"])
