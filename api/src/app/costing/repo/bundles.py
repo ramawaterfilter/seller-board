@@ -13,11 +13,14 @@ def cost_at(conn, workspace, variant, day):
     ).first()
 
 
-def retire_derived(conn, workspace, bundle_variant) -> None:
+def retire_derived(conn, workspace, bundle_variant, after=None) -> None:
+    """Retire the bundle's derived batches; `after`: only those dated after it (REQ-174: a batch
+    dated in a closed month stays, the period guard would refuse touching it)."""
     conn.execute(
         text("""UPDATE cost.cost_batch SET deleted_at = now(), revision = revision + 1
-                WHERE workspace_id = :ws AND bundle_of = :b AND source = 'bundle' AND deleted_at IS NULL"""),
-        {"ws": workspace, "b": bundle_variant},
+                WHERE workspace_id = :ws AND bundle_of = :b AND source = 'bundle' AND deleted_at IS NULL
+                  AND (CAST(:after AS date) IS NULL OR receipt_date > CAST(:after AS date))"""),
+        {"ws": workspace, "b": bundle_variant, "after": after},
     )
 
 

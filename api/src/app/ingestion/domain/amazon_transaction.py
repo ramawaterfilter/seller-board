@@ -17,11 +17,17 @@ never enters Sales or the tax line (CALC-113). Buyer city / postcode columns are
 
 import re
 from collections import OrderedDict
-from datetime import UTC, datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from app.ingestion.domain.amazon_report import ORDER_COLUMNS, FileError
+from app.ingestion.domain.amazon_report import (
+    NUMBER,
+    ORDER_COLUMNS,
+    FileError,
+    check_numbers,
+    vat_notes,
+)
 
 MARKERS = frozenset(
     {"date/time", "settlement id", "type", "order id", "sku", "description", "quantity",
@@ -38,7 +44,6 @@ FEE_COLUMNS = (
 )  # fmt: skip
 SETTLEMENT_COLUMNS = ("settlement_id", "date", "deposit", "currency")
 CURRENCY_NOTE = re.compile(r"All amounts in ([A-Z]{3})")
-NUMBER = re.compile(r"^-?[\d,]*\.?\d+$")
 SLUG = re.compile(r"[^a-z0-9]+")
 Q4, ZERO = Decimal("0.0001"), Decimal("0")
 REVENUE = ("product sales", "postage credits", "gift wrap credits", "promotional rebates")
@@ -51,28 +56,43 @@ LINE_FEES = (
     ("other transaction fees", "Other transaction fees"), ("other", "Other"),
 )  # fmt: skip
 AD_WORDS = re.compile(r"advertis|sponsored", re.IGNORECASE)
+NUMERIC = (*REVENUE, *TAXES, *(c for c, _ in LINE_FEES), "quantity", "total")
+# ponytail: zone abbreviations Amazon prints for the marketplaces we sell on (UK, EU, US, IN, JP,
+# AU); an unknown abbreviation is read in the store timezone and named in the file notes
+ZONES = {
+    "UTC": 0, "GMT": 0, "BST": 60, "WET": 0, "WEST": 60, "CET": 60, "CEST": 120, "EET": 120,
+    "EEST": 180, "IST": 330, "JST": 540, "AEST": 600, "AEDT": 660, "AWST": 480,
+    "PST": -480, "PDT": -420, "MST": -420, "MDT": -360, "CST": -360, "CDT": -300, "EST": -300,
+    "EDT": -240,
+}  # fmt: skip
 
 
 def _dec(value: str) -> Decimal:
-    value = value.replace(",", "").strip()
-    return Decimal(value) if NUMBER.fullmatch(value) else ZERO
+    value = value.strip()
+    return Decimal(value.replace(",", "")) if value and NUMBER.fullmatch(value) else ZERO
 
 
 def _money(value: Decimal) -> str:
     return format(value.quantize(Q4), "f")
 
 
-def _day(value: str, tz: str) -> str:
-    """'1 Nov 2026 01:07:39 UTC' -> business day in the store timezone (bad text passes through
-    so normalize() reports INVALID_DATE on it)."""
+def _stamp(value: str, tz: str) -> tuple[str, str | None]:
+    """'1 Nov 2026 01:07:39 UTC' -> (business day in the store timezone, unknown zone abbreviation
+    or None); bad text passes through so normalize() reports INVALID_DATE on it."""
     text = value.strip()
-    if text.endswith((" UTC", " GMT")):
-        try:
-            stamp = datetime.strptime(text[:-4], "%d %b %Y %H:%M:%S").replace(tzinfo=UTC)
-            return stamp.astimezone(ZoneInfo(tz)).date().isoformat()
-        except ValueError:
-            pass
-    return text
+    head, _, zone = text.rpartition(" ")
+    minutes = ZONES.get(zone.upper())
+    offset = ZoneInfo(tz) if minutes is None else timezone(timedelta(minutes=minutes))
+    try:
+        stamp = datetime.strptime(head, "%d %b %Y %H:%M:%S").replace(tzinfo=offset)  # noqa: DTZ007
+    except ValueError:
+        return text, None
+    day = stamp.astimezone(ZoneInfo(tz)).date().isoformat()
+    return day, (zone if minutes is None else None)
+
+
+def _day(value: str, tz: str) -> str:
+    return _stamp(value, tz)[0]
 
 
 def report_currency(preamble: list[list[str]], fallback: str) -> str:
@@ -90,22 +110,33 @@ def to_template(
     rows: list[tuple[int, list[str]]],
     tz: str,
     currency: str,
+    rate_on=None,
 ) -> tuple[list[str], list[tuple[int, list[str]]], list[str]]:
-    """(template headers, [(file row, cells)], notes) for `report_type`."""
+    """(template headers, [(file row, cells)], notes) for `report_type`. `rate_on`: day -> the
+    entity's approved STD VAT rate or None; given, a line whose tax columns are all 0 carries
+    VAT inside its amounts (a UK seller's report) and the tax is derived from that rate."""
     idx = {h.strip().lower(): i for i, h in enumerate(headers)}
 
     def cell(cells: list[str], name: str) -> str:
         i = idx.get(name)
         return cells[i].strip() if i is not None and i < len(cells) else ""
 
-    typed = [(n, c, cell(c, "type").lower()) for n, c in rows]
+    def kind_of(c) -> str:  # "A-to-z Guarantee Refund", "Chargeback Refund" are refunds too
+        k = cell(c, "type").lower()
+        return "refund" if k.endswith("refund") else k
+
+    for n, c in rows:
+        for column in NUMERIC:
+            check_numbers(n, cell(c, column), column)
+    typed = [(n, c, kind_of(c)) for n, c in rows]
     counts = {"order": 0, "refund": 0, "transfer": 0, "fee": 0}
     for _, _, kind in typed:
         counts[kind if kind in counts else "fee"] += 1
+    unknown_zones = sorted({z for _, c, _ in typed if (z := _stamp(cell(c, "date/time"), tz)[1])})
     if report_type == "orders":
-        out, notes = _orders(typed, cell, tz, currency, counts)
+        out, notes = _orders(typed, cell, tz, currency, counts, rate_on)
     elif report_type == "refunds":
-        out, notes = _refunds(typed, cell, tz, currency, counts)
+        out, notes = _refunds(typed, cell, tz, currency, counts, rate_on)
     elif report_type == "fees":
         out, notes = _fees(typed, cell, tz, currency, counts)
     else:
@@ -127,6 +158,11 @@ def to_template(
     # one file line may yield several template rows (fees) and ing.upload_record keys on
     # (batch, row_no), so prepared rows are numbered 2.. in file order
     numbered = [(i, cells) for i, (_, cells) in enumerate(out, start=2)]
+    if unknown_zones:
+        notes.append(
+            f"Timestamps in {', '.join(unknown_zones)} (unknown time zone) were read in the"
+            f" store timezone {tz}."
+        )
     return list(headers_out), numbered, [summary, *notes]
 
 
@@ -138,21 +174,42 @@ def _settle(cells, cell, sign: int) -> tuple[str, str]:
     return "", ""
 
 
-def _orders(typed, cell, tz, currency, counts):
+def _vat(rate_on, day: str, tax: Decimal, *amounts: Decimal):
+    """(tax, ex-tax amounts, 'derived' | 'untaxed' | None): a line without reported tax on a VAT
+    entity carries the VAT inside `amounts`; split it out at the day's approved STD rate."""
+    if rate_on is None or tax != ZERO or not any(amounts):
+        return tax, amounts, None
+    rate = rate_on(day)
+    if rate is None:
+        return tax, amounts, "untaxed"
+    net = sum(amounts, ZERO)
+    return net - net / (1 + rate), tuple(a / (1 + rate) for a in amounts), "derived"
+
+
+def _orders(typed, cell, tz, currency, counts, rate_on=None):
     groups: OrderedDict[tuple[str, str], dict] = OrderedDict()
+    vat = {"derived": 0, "untaxed": 0}
     for n, c, kind in typed:
         if kind != "order":
             continue
         key = (cell(c, "order id"), cell(c, "sku"))
+        day = _day(cell(c, "date/time"), tz)
         g = groups.setdefault(key, {
-            "row": n, "date": _day(cell(c, "date/time"), tz), "product": cell(c, "description"),
+            "row": n, "date": day, "product": cell(c, "description"),
             "qty": 0, "gross": ZERO, "tax": ZERO, "promo": ZERO, "total": ZERO,
             "settlement": cell(c, "settlement id"),
         })  # fmt: skip
+        gross = sum(_dec(cell(c, k)) for k in REVENUE if k != "promotional rebates")
+        promo = _dec(cell(c, "promotional rebates"))
+        tax, (gross, promo), note = _vat(
+            rate_on, day, sum(_dec(cell(c, k)) for k in TAXES), gross, promo
+        )
+        if note:
+            vat[note] += 1
         g["qty"] += int(_dec(cell(c, "quantity")))
-        g["gross"] += sum(_dec(cell(c, k)) for k in REVENUE if k != "promotional rebates")
-        g["tax"] += sum(_dec(cell(c, k)) for k in TAXES)
-        g["promo"] += _dec(cell(c, "promotional rebates"))
+        g["gross"] += gross
+        g["tax"] += tax
+        g["promo"] += promo
         g["total"] += _dec(cell(c, "total"))
     # lines of one order post on different days (shipments); the template wants one order
     # date, so every line takes the order's earliest posted day
@@ -177,11 +234,12 @@ def _orders(typed, cell, tz, currency, counts):
     ]
     if merged:
         notes.append(f"{merged} split order lines were summed into their order x SKU row.")
-    return out, notes
+    return out, notes + vat_notes(vat["derived"], vat["untaxed"])
 
 
-def _refunds(typed, cell, tz, currency, counts):
+def _refunds(typed, cell, tz, currency, counts, rate_on=None):
     out, seen = [], {}
+    vat = {"derived": 0, "untaxed": 0}
     for n, c, kind in typed:
         if kind != "refund":
             continue
@@ -191,7 +249,9 @@ def _refunds(typed, cell, tz, currency, counts):
         seen[base] = seen.get(base, 0) + 1
         refund_id = base if seen[base] == 1 else f"{base}|{seen[base]}"
         revenue = -sum(_dec(cell(c, k)) for k in REVENUE)
-        tax = -sum(_dec(cell(c, k)) for k in TAXES)
+        tax, (revenue,), note = _vat(rate_on, day, -sum(_dec(cell(c, k)) for k in TAXES), revenue)
+        if note:
+            vat[note] += 1
         qty = abs(int(_dec(cell(c, "quantity") or "0")))
         out.append((n, [
             refund_id, order_id, sku, day, _money(revenue), _money(tax), str(qty), "", currency,
@@ -200,9 +260,10 @@ def _refunds(typed, cell, tz, currency, counts):
     notes = [
         "Refund lines: refunded units count as returned but the report does not say whether"
         " they came back resalable, so they are PENDING (no COGS restoration); mark them"
-        " SELLABLE with a template file once stock was restocked."
+        " SELLABLE with a template file once stock was restocked. A-to-z Guarantee and"
+        " chargeback refunds are refunds of their order."
     ]
-    return out, notes
+    return out, notes + vat_notes(vat["derived"], vat["untaxed"])
 
 
 def _fees(typed, cell, tz, currency, counts):
@@ -233,16 +294,19 @@ def _fees(typed, cell, tz, currency, counts):
             continue
         description = cell(c, "description") or cell(c, "type") or "Amazon fee"
         category = "Advertising" if AD_WORDS.search(description) else "Marketplace"
+        sid = cell(c, "settlement id")
         out.append((n, [
-            fee_id("AMZ-FEE", cell(c, "settlement id"), SLUG.sub("_", kind)[:16],
+            fee_id("AMZ-FEE", sid, SLUG.sub("_", kind)[:16],
                    SLUG.sub("_", description.lower())[:24], day),
-            "", "", day, _money(-total), description[:300], currency, "", "", category,
+            "", "", day, _money(-total), description[:300], currency,
+            *((sid, _money(total)) if sid else ("", "")), category,
         ]))  # fmt: skip
     notes = [
         "Fee rows: selling, FBA and other fees of each order or refund line are linked to that"
-        " line (a positive fee on a refund line reverses the charge); advertising, FBA"
-        " inventory, voucher and adjustment lines are store-level fees without an order."
-        " Settlement links stay on the order rows, so fee rows carry none."
+        " line (a positive fee on a refund line reverses the charge) and carry no settlement"
+        " link, because the order row's settlement_amount already nets them; advertising, FBA"
+        " inventory, voucher and adjustment lines are store-level fees without an order and"
+        " carry their settlement link, so a settlement's linked total reconciles to its deposit."
     ]
     return out, notes
 

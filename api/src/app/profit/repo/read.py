@@ -2,8 +2,8 @@
 
 Synchronous (Connection/Session) so the async API calls it through AsyncSession.run_sync
 and tests call it directly. Every query filters workspace_id and the caller's visible
-stores; amounts stay in their source currency (FX happens in the service, §3.1).
-ponytail: aggregates are computed on read; materialize profit.pnl_product_day (§3.3) when
+stores; amounts stay in their source currency (FX happens in the service, Â§3.1).
+ponytail: aggregates are computed on read; materialize profit.pnl_product_day (Â§3.3) when
 volume makes this slow.
 """
 
@@ -304,13 +304,25 @@ def fee_aggregates(conn, workspace, stores, start, end, grain="variant") -> list
 
 
 def spend_aggregates(conn, workspace, stores, start, end) -> list[dict]:
+    """Ad spend per store x day (CALC-079): a day with settlement-fed spend counts that alone;
+    other accounts' rows that day are a memo (flag AD_SPEND_MEMO). ponytail: per store x day,
+    not per platform."""
     return _rows(
         conn,
         """
-        SELECT store_id, day, currency, sum(spend) AS spend,
-          bool_or(source = 'csv_upload' AND spend > 0) AS estimate  -- cleared day: no estimate
-        FROM ads.ad_spend_day
-        WHERE workspace_id = :ws AND store_id = ANY(:stores) AND day BETWEEN :from AND :to
+        SELECT store_id, day, currency, coalesce(sum(spend) FILTER (WHERE NOT memo), 0) AS spend,
+          bool_or(source = 'csv_upload' AND spend > 0 AND NOT memo) AS estimate,
+          bool_or(memo) AS memo
+        FROM (
+          SELECT d.store_id, d.day, d.currency, d.spend, d.source,
+                 (a.spend_source <> 'settlement' AND d.spend > 0 AND EXISTS (
+                    SELECT 1 FROM ads.ad_spend_day o
+                    JOIN ads.ad_account oa ON oa.id = o.ad_account_id
+                    WHERE o.workspace_id = d.workspace_id AND o.store_id = d.store_id
+                      AND o.day = d.day AND oa.spend_source = 'settlement' AND o.spend > 0)) AS memo
+          FROM ads.ad_spend_day d JOIN ads.ad_account a ON a.id = d.ad_account_id
+          WHERE d.workspace_id = :ws AND d.store_id = ANY(:stores) AND d.day BETWEEN :from AND :to
+        ) x
         GROUP BY store_id, day, currency""",
         workspace,
         stores,
@@ -334,7 +346,7 @@ def variant_labels(conn, workspace: UUID) -> dict[UUID, dict]:
 
 
 def data_as_of(conn, workspace: UUID, stores: list[UUID]):
-    """Latest raw record received for the stores' connectors (freshness, §6.1)."""
+    """Latest raw record received for the stores' connectors (freshness, Â§6.1)."""
     return conn.execute(
         text("""
         SELECT max((SELECT max(r.received_at) FROM ing.raw_payload r
@@ -472,21 +484,26 @@ def return_cost_profiles(conn, workspace: UUID) -> list[dict]:
 
 def return_lines(conn, workspace, stores, start, end) -> list[dict]:
     """Physical returns per order and posted day (CALC-077): returned items and packages
-    (distinct refunds); RTO orders are costed through the RTO path instead."""
+    (distinct refunds), net of reversed refunds (an undone upload batch posts the negated
+    refund: the order's returned units go back to zero and no return is costed); RTO orders
+    are costed through the RTO path instead."""
     day = RETURN_DAY
     return _rows(
         conn,
         f"""
         SELECT r.order_id, r.store_id, {day} AS day, h.ship_country, h.ship_region,
                sum(r.qty) AS items,
-               count(DISTINCT r.external_refund_id) AS packages
+               greatest(1, count(DISTINCT r.external_refund_id) FILTER (WHERE r.qty > 0)
+                           - count(DISTINCT r.external_refund_id) FILTER (WHERE r.qty < 0))
+                 AS packages
         FROM ledger.refund_event r JOIN ledger.order_header h ON h.id = r.order_id
         JOIN ws.store s ON s.id = r.store_id
         LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
         WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
-          AND r.qty > 0 AND r.return_condition IN ('SELLABLE', 'UNSELLABLE', 'PENDING')
+          AND r.qty <> 0 AND r.return_condition IN ('SELLABLE', 'UNSELLABLE', 'PENDING')
           AND NOT {COSTS_DROPPED} AND NOT {RTO} AND NOT {FREE_ITEM_REMOVAL}
-        GROUP BY r.order_id, r.store_id, {day}, h.ship_country, h.ship_region""",
+        GROUP BY r.order_id, r.store_id, {day}, h.ship_country, h.ship_region
+        HAVING sum(r.qty) > 0""",
         workspace,
         stores,
         start,
@@ -523,7 +540,7 @@ def courier_actuals(conn, workspace, stores, start, end, presence=False) -> list
 
 def courier_unallocated(conn, workspace, stores, start, end) -> list[dict]:
     """Unmatched / ambiguous courier cost (and disputed rows without an order) on the upload
-    store's invoice-date day: never dropped (spec §3.8 step 4, like GV-011)."""
+    store's invoice-date day: never dropped (spec Â§3.8 step 4, like GV-011)."""
     return _rows(
         conn,
         """

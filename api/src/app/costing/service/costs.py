@@ -109,14 +109,20 @@ def _cost_at(conn, workspace, variant, day):
 def recompute_bundle(conn, workspace, bundle_variant) -> int:
     """Derived period batches for a bundle: one per date any component's cost changes, at Σ
     component cost x units. A date where a component has no cost yet, or costs differ in
-    currency, gets no batch (the bundle's COGS stays unknown there, never a partial sum)."""
-    bundle_repo.retire_derived(conn, workspace, bundle_variant)
+    currency, gets no batch (the bundle's COGS stays unknown there, never a partial sum).
+    Dates in or before the last closed month of any store are left as they are (REQ-174): a
+    component cost cannot change there either, and the period guard refuses every write."""
+    closed = closed_months(conn, workspace)
+    through = last_day(closed[-1]) if closed else None
+    bundle_repo.retire_derived(conn, workspace, bundle_variant, after=through)
     parts = bundle_repo.components(conn, workspace, bundle_variant)
     if not parts:
         return 0
     days = bundle_repo.cost_days(conn, workspace, [p[0] for p in parts])
     made = 0
     for day in days:
+        if through is not None and day <= through:
+            continue
         found = [_cost_at(conn, workspace, v, day) for v, _ in parts]
         currencies = {f[1] for f in found if f}
         cost = bundle_unit_cost(
@@ -335,17 +341,23 @@ def run_import(
     # One batch per product and start date (same rule as manual entry, BATCH_EXISTS): a repeated
     # row in the file is an error; an existing batch with the same cost is an unchanged re-send
     # (recurring feeds resend old rows) and is skipped; a different cost on that date is an error.
+    existing = import_repo.batches_on(conn, workspace, {g[1] for g in good})
     closed = closed_months(conn, workspace)
-    if closed:  # REQ-174: a batch dated in or before a closed month would change its COGS
+    if closed:  # REQ-174: a batch dated in or before a closed month would change its COGS;
+        # a row that repeats the batch already there (a recurring feed re-sends its history)
+        # changes nothing and is counted as unchanged below
         through, suggested = last_day(closed[-1]), next_key(closed[-1])
         message = f"Closed through {closed[-1]}; date it {suggested} or later."
+
+        def frozen(g) -> bool:
+            return g[2] <= through and existing.get((g[1], g[2])) != (g[3], g[4])
+
         errors += [
             {"row": g[0], "field": "receipt_date", "code": "PERIOD_CLOSED", "message": message}
             for g in good
-            if g[2] <= through
+            if frozen(g)
         ]
-        good = [g for g in good if g[2] > through]
-    existing = import_repo.batches_on(conn, workspace, {g[1] for g in good})
+        good = [g for g in good if not frozen(g)]
     fresh, unchanged, first_row = [], 0, {}
     for n, variant, day, cost, cur, comment in good:
         key = (variant, day)

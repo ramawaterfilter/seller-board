@@ -124,10 +124,12 @@ def read_file(
     tz: str = "UTC",
     account: str | None = None,
     currency: str = "",
+    rate_on=None,
 ) -> tuple[list[str], list[tuple[int, list[str]]], list[str]]:
     """(headers, [(file row number, cells)], notes) of a CSV / TSV text; blank rows are skipped.
     Amazon's native All Orders report (orders) and Date Range transaction report (any type) are
-    mapped onto the templates first (`amazon_report`, `amazon_transaction`)."""
+    mapped onto the templates first (`amazon_report`, `amazon_transaction`); `rate_on` (day ->
+    approved STD VAT rate or None) lets them split VAT out of tax-inclusive lines."""
     if len(content.encode()) > MAX_BYTES:
         raise UploadError("IMPORT_TOO_LARGE", "Files up to 3 MB are accepted.")
     text = content.lstrip("\ufeff")
@@ -150,12 +152,12 @@ def read_file(
     notes: list[str] = []
     try:
         if report_type == "orders" and amazon_report.MARKERS <= set(headers):
-            return amazon_report.to_orders_template(headers, rows[1:], tz, account)
+            return amazon_report.to_orders_template(headers, rows[1:], tz, account, rate_on)
         for i, (_, cells) in enumerate(rows[:15]):  # the report starts with preamble lines
             if amazon_transaction.MARKERS <= {c.strip().lower() for c in cells}:
                 cur = amazon_transaction.report_currency([c for _, c in rows[:i]], currency)
                 return amazon_transaction.to_template(
-                    report_type, [c.strip() for c in cells], rows[i + 1 :], tz, cur
+                    report_type, [c.strip() for c in cells], rows[i + 1 :], tz, cur, rate_on
                 )
     except amazon_report.FileError as exc:
         raise UploadError(exc.code, exc.message) from None
@@ -338,12 +340,12 @@ def reference(report_type: str, r: dict) -> str:
 @dataclass
 class Links:
     """What accepted rows are checked against: active order lines of the store
-    {(order_id, line_id): payload}, cumulative refunds per line {(order, line): (revenue, qty)},
-    net advertising per day {date: amount} and order dates {order_id: date}."""
+    {(order_id, line_id): payload}, cumulative refunds per line {(order, line): (revenue, qty)}
+    and order dates {order_id: date}. Advertising credits are not checked here: a day's net
+    spend is settled per month when the batch is booked (service `upload_restate.sync_ad_days`)."""
 
     orders: dict[tuple[str, str], dict]
     refunds: dict[tuple[str, str], tuple[Decimal, int]]
-    ad_days: dict[str, Decimal]
     order_dates: dict[str, str]
 
 
@@ -355,7 +357,6 @@ def check_links(report_type: str, accepted: list[tuple[int, dict]], links: Links
     order so a file that over-refunds names the row that crossed the line)."""
     errors: dict[int, str] = {}
     refunds = dict(links.refunds)
-    ad_days = dict(links.ad_days)
     dates = dict(links.order_dates)
     for n, r in accepted:
         if report_type == "settlements":
@@ -363,8 +364,6 @@ def check_links(report_type: str, accepted: list[tuple[int, dict]], links: Links
         if report_type == "orders":
             if dates.setdefault(r["order_id"], r["date"]) != r["date"]:
                 errors[n] = "Every line of the same order must have the same order date."
-            if r["ads"] is not None:
-                ad_days[r["date"]] = ad_days.get(r["date"], ZERO) + Decimal(r["ads"])
             continue
         reasons = []
         order = links.orders.get(line_key(r))
@@ -384,13 +383,6 @@ def check_links(report_type: str, accepted: list[tuple[int, dict]], links: Links
                 reasons.append("Cumulative refunds exceed the original net sale.")
             if qty > int(order["quantity"]):
                 reasons.append("Cumulative returned quantity exceeds sold quantity.")
-        elif r["category"] == "Advertising":
-            total = ad_days.get(r["date"], ZERO) + Decimal(r["fee_amount"])
-            ad_days[r["date"]] = total
-            if total < 0:
-                reasons.append(
-                    "Net advertising reversals exceed recorded advertising for this day."
-                )
         if reasons:
             errors[n] = " ".join(reasons)
     return errors

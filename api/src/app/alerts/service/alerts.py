@@ -32,7 +32,11 @@ async def run_checks(db, workspace, user_id, trace_id, f) -> dict:
         stores, currency, today = report.context(
             conn, workspace, user_id, f.entity, f.channel, f.store, f.currency
         )
-        return checks.run(conn, workspace, stores, currency, today, datetime.now(UTC))
+        scoped = bool(f.entity or f.channel or f.store)  # a filtered run clears only its stores
+        return checks.run(
+            conn, workspace, stores, currency, today, datetime.now(UTC),
+            [s["id"] for s in stores] if scoped else None,
+        )  # fmt: skip
 
     async with db.transaction(workspace) as session:
         result = await session.run_sync(build)

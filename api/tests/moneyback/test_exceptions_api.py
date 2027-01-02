@@ -343,6 +343,22 @@ def test_alert_checks_dedup_resolve_and_auto_clear(env):
     assert patched.json()["revision"] == 1 and patched.json()["channels"] == ["email", "in_app"]
     cleared = call(env, "POST", "/alerts/run", params={"currency": "INR"}).json()
     assert cleared["cleared"] >= 1  # the excluded store's alert is no longer a finding
+    # a run filtered to one store checks that store only: the other stores' open alerts (and
+    # alerts without a store) are not "Condition cleared" by it
+    def open_alerts() -> list[dict]:
+        return [a for a in call(env, "GET", "/alerts").json()["items"] if a["resolved_at"] is None]
+
+    open_before = open_alerts()
+    assert len({a["store"] for a in open_before if a["rule_type"] == "SOURCE_STALE"}) >= 2
+    [(one_store,)] = sql(
+        env, "SELECT id FROM ws.store WHERE workspace_id = :ws AND name = :n", n=stale[2]["store"]
+    )
+    scoped = call(
+        env, "POST", "/alerts/run", params={"currency": "INR", "store": str(one_store)}
+    ).json()
+    assert scoped["cleared"] == 0
+    open_after = open_alerts()
+    assert {a["id"] for a in open_after} >= {a["id"] for a in open_before}
 
 
 def test_alert_rule_validation(env):

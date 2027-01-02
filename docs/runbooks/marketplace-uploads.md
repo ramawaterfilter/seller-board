@@ -68,6 +68,26 @@ earlier month's order) are **skipped** with a warning instead of failing the fil
 `skipped`); upload that month's report as orders, then the file again, to include them. Template
 files keep the error. A report whose every refund is of an earlier month has nothing to commit.
 
+### Month-end checklist per Amazon account (owner request 2027-01-02)
+To make a store match the seller tool's P&L for a month, upload in this order (one Seller
+Central account = one store; Sellerboard comparison of the RPW account, 2027-01-02):
+
+| # | Seller Central report | Upload as | Why |
+|---|---|---|---|
+| 1 | Orders → Order Reports → All Orders, the month (plus a re-run after month end) | orders | Shipped lines only (`amazon_report.py`); pending orders arrive once shipped, so re-upload the report later for them |
+| 2 | Payments → Reports repository → Transaction, Monthly, the same month | fees, then refunds | Selling / FBA / storage / subscription fees and refund lines; fee months with zero sales still carry storage and subscription charges |
+| 3 | The same transaction report | settlements | Deposits for reconciliation |
+
+Do not upload the transaction report **as orders** for a store that already has the All Orders
+upload of that month: the same order id with settlement-view amounts raises `IMPORT_CONFLICT`
+and blocks the file. Keep one orders source per store and month (settlement report when that
+is what was loaded first, as for Amazon UK Nov 2026; All Orders otherwise). Fee and refund
+rows of orders not imported for the store are skipped with a warning (see above), so upload
+orders first.
+
+Not covered by uploads: SKU → product mapping and COGS (Products & COGS; unmapped SKUs leave
+COGS null), and cross-currency views (manual FX rate; the store stays in its own currency).
+
 ## Validate, then commit
 `mode=validate_only` returns the preview (first 100 rows), row errors, warnings and
 `can_commit`; it writes nothing. `mode=commit` re-runs the same validation and writes only

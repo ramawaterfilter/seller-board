@@ -450,3 +450,41 @@ def test_shopify_barcode_maps_to_ean_or_upc_by_length(barcode, keys):
     from app.costing.domain.rules import barcode_keys
 
     assert barcode_keys(barcode) == keys
+
+
+@pytest.mark.req("REQ-174")
+def test_closed_month_keeps_derived_bundle_batches_and_accepts_unchanged_feed_rows(env):
+    """C1 / C3: after a month is closed, a component cost change still refreshes the bundle
+    (derived batches dated in the closed month stay), and a recurring feed that re-sends its
+    closed-month rows unchanged is not an IMPORT_HAS_ERRORS run."""
+    bundle = env["bundle"]
+    r = imp(env, HEAD + "SKU-GF-17L,2026-08-01,100,INR,\nSKU-CARBON-4,2026-08-01,5,INR,\n", "commit")
+    assert r.status_code == 200, r.text
+    assert [b["unit_cost"]["amount"] for b in batch_on(env, bundle, "2026-08-01")] == ["110.0000"]
+    with env["engine"].begin() as c:
+        store, user = c.execute(
+            text("""SELECT (SELECT id FROM ws.store WHERE workspace_id = :ws LIMIT 1),
+                           (SELECT id FROM ws."user" WHERE email LIKE 'costgap-%' LIMIT 1)"""),
+            {"ws": env["ws"]},
+        ).one()
+        c.execute(
+            text("""INSERT INTO ws.period(workspace_id, store_id, grain, period_key, starts_at, ends_at,
+                      is_closed, closed_at, closed_by, close_hash)
+                    VALUES (:ws, :s, 'month', '2026-08', '2026-08-01T00:00:00Z', '2026-09-01T00:00:00Z',
+                      true, now(), :u, 'synth')"""),
+            {"ws": env["ws"], "s": store, "u": user},
+        )
+    # C1: a later component cost refreshes the bundle; the closed month's derived batch stays
+    # (both components: earlier tests left a GF batch at 1 before this day)
+    r = imp(env, HEAD + "SKU-GF-17L,2027-07-01,100,INR,\nSKU-CARBON-4,2027-07-01,9,INR,\n", "commit")
+    assert r.status_code == 200, r.text
+    assert r.json()["batches"] == 2
+    assert [b["unit_cost"]["amount"] for b in batch_on(env, bundle, "2026-08-01")] == ["110.0000"]
+    assert [b["unit_cost"]["amount"] for b in batch_on(env, bundle, "2027-07-01")] == ["118.0000"]
+    # C3: the feed's history row repeats the closed month's batch: unchanged, not PERIOD_CLOSED
+    r = imp(env, HEAD + "SKU-GF-17L,2026-08-01,100,INR,\nSKU-GF-17L,2027-07-02,101,INR,\n", "commit")
+    assert r.status_code == 200, r.text
+    assert (r.json()["batches"], r.json()["unchanged"]) == (1, 1)
+    # a different cost in the closed month is still refused
+    r = imp(env, HEAD + "SKU-GF-17L,2026-08-01,999,INR,\n", "validate_only")
+    assert [e["code"] for e in r.json()["errors"]] == ["PERIOD_CLOSED"]

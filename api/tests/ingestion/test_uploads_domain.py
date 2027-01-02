@@ -3,7 +3,7 @@
 from decimal import Decimal
 
 import pytest
-from app.ingestion.domain import amazon_report
+from app.ingestion.domain import amazon_report, amazon_transaction
 from app.ingestion.domain import uploads as dom
 
 ORDERS_HEADER = ",".join(dom.COLUMNS["orders"])
@@ -128,7 +128,6 @@ def test_link_checks_are_cumulative_against_active_records():
     links = dom.Links(
         orders={("SYNTH-ORDER-001", "LINE-1"): order},
         refunds={("SYNTH-ORDER-001", "LINE-1"): (Decimal("9000"), 1)},
-        ad_days={"2026-12-02": Decimal("5")},
         order_dates={"SYNTH-ORDER-001": "2026-12-01"},
     )
     refund = {
@@ -143,11 +142,11 @@ def test_link_checks_are_cumulative_against_active_records():
     }
     missing = refund | {"line_id": "LINE-9"}
     assert "Import orders first" in dom.check_links("refunds", [(2, missing)], links)[2]
-    reversal = {
+    credit = {
         "order_id": "SYNTH-ORDER-001", "line_id": "LINE-1", "date": "2026-12-02",
         "category": "Advertising", "fee_amount": "-6.0000",
     }  # fmt: skip
-    assert "advertising reversals" in dom.check_links("fees", [(2, reversal)], links)[2]
+    assert dom.check_links("fees", [(2, credit)], links) == {}  # credits net per month (service)
     second_line = order | {"line_id": "LINE-2", "date": "2026-12-02"}
     assert "same order date" in dom.check_links("orders", [(3, second_line)], links)[3]
 
@@ -340,12 +339,19 @@ def test_transaction_report_refunds_fees_and_settlements():
     ads = next(f for f in fees if f["description"] == "Cost of Advertising")
     assert ads["order_id"] is None and ads["line_id"] is None
     assert ads["fee_amount"] == "326.6600" and ads["category"] == "Advertising"
+    assert (ads["settlement_id"], ads["settlement_amount"]) == ("SYNTH-STL-T1", "-326.6600")
     storage = next(f for f in fees if "Storage" in f["description"])
     assert storage["fee_amount"] == "402.0800" and storage["category"] == "Marketplace"
+    line_fee = next(f for f in fees if f["order_id"] == "SYNTH-AMZ-T1")
+    assert line_fee["settlement_id"] is None  # the order row's settlement_amount nets line fees
+    linked = sum(Decimal(r["settlement_amount"]) for rows in (txn_rows("orders")[0],
+                 txn_rows("refunds")[0], fees) for r in rows if r["settlement_id"])
+    assert linked == Decimal("342.62") + Decimal("171.24") + Decimal("12") - Decimal("39.12") \
+        - Decimal("326.66") - Decimal("402.08")  # every settled line once: reconciles to a deposit
     assert len({f["fee_id"] for f in fees}) == len(fees) == 8
     assert dom.reference("fees", ads) == ads["fee_id"]
     # store-level fees need no order; line fees still do (check_links)
-    links = dom.Links({("SYNTH-AMZ-T1", "SKU-A"): {"date": "2026-11-01"}}, {}, {}, {})
+    links = dom.Links({("SYNTH-AMZ-T1", "SKU-A"): {"date": "2026-11-01"}}, {}, {})
     bad = dom.check_links("fees", list(enumerate(fees, start=2)), links)
     assert set(bad) == {n for n, f in enumerate(fees, start=2) if f["order_id"] == "SYNTH-AMZ-T2"}
     _, numbered, _ = dom.read_file(TXN_REPORT, "fees", tz="Europe/London", currency="GBP")
@@ -366,3 +372,93 @@ def test_transaction_report_takes_its_currency_from_the_preamble():
         dom.read_file(TXN_PREAMBLE + TXN_HEADER + "\n" + txn("Transfer", total="-1") + "\n",
                       "orders", tz="Europe/London")
     assert exc.value.code == "IMPORT_FORMAT"
+
+
+@pytest.mark.req("REQ-186")
+def test_transaction_report_zone_abbreviations_a_to_z_refunds_and_bad_numbers():
+    # U2: Amazon prints BST / PDT / IST stamps outside winter; they land on the store day
+    day = amazon_transaction._day
+    assert day("1 Jun 2026 00:30:00 BST", "Europe/London") == "2026-06-01"
+    assert day("31 May 2026 23:30:00 UTC", "Europe/London") == "2026-06-01"
+    assert day("1 Jun 2026 23:30:00 PDT", "America/Los_Angeles") == "2026-06-01"
+    assert day("1 Jun 2026 01:00:00 IST", "Asia/Kolkata") == "2026-06-01"
+    assert day("not a stamp", "Europe/London") == "not a stamp"  # INVALID_DATE later
+    report = TXN_PREAMBLE + "\n".join([
+        TXN_HEADER,
+        txn("Order", "SYNTH-AMZ-Z1", "SKU-A", qty="1", sales="120", total="120",
+            when="1 Jun 2026 23:30:00 XYZ"),
+        txn("A-to-z Guarantee Refund", "SYNTH-AMZ-Z1", "SKU-A", sales="-120", selling="10",
+            total="-110", when="5 Jun 2026 10:00:00 BST"),
+    ]) + "\n"  # fmt: skip
+    _, rows, notes = dom.read_file(report, "orders", tz="Europe/London", currency="GBP")
+    assert rows[0][1][2] == "2026-06-01"  # unknown zone: read as store time, named in the notes
+    assert any("XYZ" in n and "Europe/London" in n for n in notes)
+    # U9: an A-to-z Guarantee Refund is a refund of its order, not a store-level fee
+    _, refunds, _ = dom.read_file(report, "refunds", tz="Europe/London", currency="GBP")
+    assert [(c[1], c[3], c[4], c[6]) for _, c in refunds] == [
+        ("SYNTH-AMZ-Z1", "2026-06-05", "120.0000", "0")
+    ]
+    _, fees, _ = dom.read_file(report, "fees", tz="Europe/London", currency="GBP")
+    assert [(c[1], c[4]) for _, c in fees] == [("SYNTH-AMZ-Z1", "-10.0000")]  # fee reversed
+    # U7: a locale or N/A number refuses the file naming the line; thousands separators are fine
+    for bad in ("N/A", "1.234,56"):
+        with pytest.raises(dom.UploadError) as exc:
+            dom.read_file(
+                TXN_PREAMBLE + TXN_HEADER + "\n"
+                + txn("Order", "SYNTH-AMZ-Z1", "SKU-A", qty="1", sales=bad, total="1") + "\n",
+                "orders", tz="Europe/London", currency="GBP",
+            )  # fmt: skip
+        assert exc.value.code == "IMPORT_FORMAT"
+        assert "Line 6, product sales" in exc.value.message and bad in exc.value.message
+    assert amazon_transaction._dec("1,199.00") == Decimal("1199.00")
+    assert amazon_report._dec("1,199.00") == Decimal("1199.00")
+    with pytest.raises(amazon_report.FileError):
+        amazon_report.check_numbers(3, "N/A", "item-price")
+
+
+@pytest.mark.req("REQ-186")
+def test_transaction_report_derives_vat_from_the_entity_rate_when_the_report_has_none():
+    """U1: a UK seller's report shows VAT-inclusive amounts and empty tax columns; with the
+    entity's approved STD rate the tax is split out (CALC-113 VAT_SELLER), lines that report
+    tax keep it, and without a rate the lines are named and left as they are."""
+    report = TXN_PREAMBLE + "\n".join([
+        TXN_HEADER,
+        txn("Order", "SYNTH-AMZ-V1", "SKU-A", qty="1", sales="120", promo="-12", total="108"),
+        txn("Order", "SYNTH-AMZ-V2", "SKU-A", qty="1", sales="120", tax="20", total="140"),
+        txn("Refund", "SYNTH-AMZ-V1", "SKU-A", qty="1", sales="-60", total="-60",
+            when="3 Nov 2026 10:00:00 UTC"),
+    ]) + "\n"  # fmt: skip
+    rate = Decimal("0.20")
+    headers, rows, notes = dom.read_file(
+        report, "orders", tz="Europe/London", currency="GBP", rate_on=lambda day: rate
+    )
+    v1, v2 = [dom.normalize(c, headers, "orders", "GBP") for _, c in rows]
+    assert (v1["gross_ex_tax"], v1["discount_ex_tax"], v1["tax"]) == (
+        "100.0000", "10.0000", "18.0000"
+    )  # 108 incl. VAT = 90 net + 18 VAT
+    assert (v2["gross_ex_tax"], v2["tax"]) == ("120.0000", "20.0000")  # reported tax kept
+    assert any(n.startswith("1 lines carried no tax") and "STD" in n for n in notes)
+    headers, rows, _ = dom.read_file(
+        report, "refunds", tz="Europe/London", currency="GBP", rate_on=lambda day: rate
+    )
+    (r,) = [dom.normalize(c, headers, "refunds", "GBP") for _, c in rows]
+    assert (r["refund_ex_tax"], r["tax_reversal"]) == ("50.0000", "10.0000")
+    _, _, notes = dom.read_file(
+        report, "orders", tz="Europe/London", currency="GBP", rate_on=lambda day: None
+    )
+    assert any("no approved STD VAT rate" in n for n in notes)
+    headers, rows, notes = dom.read_file(report, "orders", tz="Europe/London", currency="GBP")
+    assert not any("tax" in n.lower() and "STD" in n for n in notes)  # not a VAT entity
+    assert dom.normalize(rows[0][1], headers, "orders", "GBP")["tax"] == "0.0000"
+    # the All Orders report derives the same way
+    header = ("amazon-order-id,purchase-date,item-status,sku,product-name,quantity,currency,"
+              "item-price,item-tax,shipping-price,shipping-tax,gift-wrap-price,gift-wrap-tax,"
+              "item-promotion-discount,ship-promotion-discount")
+    line = ("SYNTH-AMZ-V3,2026-11-05T10:00:00+00:00,Shipped,SKU-A,Filter,1,GBP,120,,,,,,,")
+    headers, rows, notes = dom.read_file(
+        f"{header}\n{line}\n", "orders", tz="Europe/London", currency="GBP",
+        rate_on=lambda day: rate,
+    )  # fmt: skip
+    v3 = dom.normalize(rows[0][1], headers, "orders", "GBP")
+    assert (v3["gross_ex_tax"], v3["tax"]) == ("100.0000", "20.0000")
+    assert any("derived" in n for n in notes)

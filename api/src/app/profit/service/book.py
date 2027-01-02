@@ -112,6 +112,8 @@ def build_book(
         c.ad_spend = convert(row["spend"], row["currency"], row["day"], c)
         if row["estimate"]:
             c.flags.add("AD_SPEND_ESTIMATE")  # CSV spend is labelled "est." (rule 15)
+        if row["memo"]:
+            c.flags.add("AD_SPEND_MEMO")  # a second source that day is excluded (CALC-079)
         finish(Cell(store, row["day"], None, c))
     for row in read.order_counts(conn, workspace, ids, start, end, grain):
         c = Components(orders=int(row["orders"]))

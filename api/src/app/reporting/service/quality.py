@@ -33,6 +33,7 @@ CHECKS = {
     "SOURCE_STALE": ("Stale source", "warning", "SCR-114"),
     "PAYMENT_FEE_ESTIMATED": ("Estimated payment fees", "info", "SCR-135"),
     "AD_SPEND_ESTIMATE": ("Estimated ad spend", "info", "SCR-100"),
+    "AD_SPEND_MEMO": ("Ad spend from a second source excluded", "info", "SCR-100"),
 }
 SOURCE_LABEL = {
     "orders": "Orders",
