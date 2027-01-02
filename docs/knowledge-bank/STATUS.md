@@ -608,3 +608,17 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   refunds batch.
 - Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
   `wp-12/shopify-ingestion-fixes` -> this branch; open and merge the PRs in that order.
+
+## 2027-01-02 — Marketplace upload fixes (branch `wp-23/upload-fixes`)
+- Fixed here: U1 VAT split from the entity's approved STD rate, U2 zone abbreviations, U3
+  later shipments join the imported order, U4 undone refunds no longer costed as returns, U5c
+  advertising credits net per month, U6 store-level fee settlement links, U7 strict numbers,
+  U9 A-to-z refunds. No migration.
+- Server follow-ups after merge (owner approval): approve the UK entity's STD VAT rate (second
+  user); undo + re-upload the Amazon UK Nov 2026 batches (refunds and fees first, then orders)
+  so the VAT split, A-to-z refunds and settlement links apply. Still open: delete the 4
+  duplicated `#order` refund rows; gateway-specific payment-fee rules; P3 courier closed months.
+- Next PR per the issue hunt: `wp-09/costing-alerts-fixes` (C1, C2, C3, C4/U8, C8).
+- Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
+  `wp-12/shopify-ingestion-fixes` -> `wp-08/profit-engine-fixes` -> this branch; open and
+  merge the PRs in that order.

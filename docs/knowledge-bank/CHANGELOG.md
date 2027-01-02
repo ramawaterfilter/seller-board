@@ -2057,3 +2057,29 @@ header), `test_free_item_removal.py` (refunds units) — b2b + costing + ingesti
 ledger + architecture 247 passed; web vitest PaymentFees 2 passed; ruff, tsc, eslint, register,
 155/155 vectors, cassette scan clean; alembic upgrade head / downgrade -1 / upgrade head OK,
 heads = 1 (`0042_profit_fixes`). mypy NOT RUN.
+
+## 2027-01-02 — Marketplace upload fixes from the issue hunt (branch `wp-23/upload-fixes`)
+Amazon transaction report (REQ-186): a line whose tax columns are all 0 on a VAT entity splits
+VAT out of its amounts at the legal entity's approved STD rate (`tax.vat_rate`, CC-002;
+CALC-113 VAT_SELLER) for orders and refunds, the All Orders report the same way; no approved
+rate on that day -> tax stays 0 and the lines are named in the warnings; an entity without VAT
+rates (India, GST per line) is unchanged (U1; live: 265/276 Amazon UK Nov orders booked tax 0).
+Zone abbreviations (BST, PDT, IST, CET, ...) are read; an unknown one is read in the store
+timezone and named (U2). Types ending in "refund" (A-to-z Guarantee, chargeback) are refunds of
+their order, not store-level fees (U9). Store-level fee rows carry their settlement link so a
+settlement's linked total reconciles to its deposit; line fees do not (the order row's total
+nets them) (U6). A cell that is not an English-format number ("N/A", "1.234,56") refuses the
+file naming line and column instead of reading as 0; thousands separators are accepted (U7).
+Upload service: later lines of an order already imported (a month-boundary shipment in the next
+monthly report) join that order - its order date, a SKU already imported becomes line `SKU|2`
+("Later shipment of an imported line.") - instead of IMPORT_CONFLICT / "same order date"; the
+period check uses the file's own posting day (U3). Advertising credits net against the month's
+charges when the batch is booked (spend never negative; an excess credit at month end is
+reported, not booked) instead of refusing the file (U5c; `Links.ad_days` removed).
+Profit (CALC-077): `return_lines` nets reversed refunds, so undoing a refunds batch removes the
+return-handling estimate (U4).
+Not here: U10 (money-only Amazon refund with a quantity counts as a PENDING return; owner
+decision); refunds of a `SKU|2` line reference line `SKU` in the cumulative-return check.
+Tests: `test_uploads_domain.py` (+2), `test_marketplace_uploads.py` (+1, undo and transaction
+tests extended) — ingestion + profit + ledger + b2b + architecture 381 passed (exit 0); ruff, register,
+155/155 vectors, cassette scan clean; no migration. mypy NOT RUN.

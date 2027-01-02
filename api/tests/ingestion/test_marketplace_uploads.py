@@ -4,16 +4,17 @@ Unclassified with totals conserved, GV-011), settlement reconciliation, undo by 
 facts (administrators only; dependents first) and fee-coverage attestation."""
 
 import os
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from app.ledger.service.demo_seed import seed_demo
 from app.main import create_app
+from app.profit.repo import read
 from app.settings import Settings
 from app.workspace.service.auth import PASSWORDS
 from app.workspace.service.auth_secrets import AuthSecrets
@@ -205,6 +206,17 @@ def sql(env, statement, **params):
         )
         params = {"store": env["store"], "ws": str(env["workspace"]), **params}
         return conn.execute(text(statement), params).all()
+
+
+def return_lines(env) -> list[dict]:
+    """Costed physical returns of the store in November (profit read model, CALC-077)."""
+    with env["engine"].begin() as conn:
+        conn.execute(
+            text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(env["workspace"])}
+        )
+        return read.return_lines(
+            conn, env["workspace"], [UUID(env["store"])], date(2026, 11, 1), date(2026, 11, 30)
+        )
 
 
 def fee_lines(env) -> dict:
@@ -399,12 +411,14 @@ def test_undo_needs_users_manage_dependents_first_and_removes_facts(env):
     assert blocked.status_code == 422 and blocked.json()["error"]["code"] == "IMPORT_DEPENDENTS"
     before = metrics(env)
     before_lines = fee_lines(env)
+    assert sum(r["items"] for r in return_lines(env)) == 1  # SYNTH-REF-1 returned one unit
     for b in batches:
         if b["report_type"] in ("refunds", "fees"):
             r = call(env, "POST", f"/marketplace-uploads/batches/{b['id']}/undo")
             assert r.status_code == 200 and r.json()["status"] == "undone", r.text
     mid = metrics(env)
     assert amount(mid["sales"]) == amount(before["sales"]) + Decimal("5605")  # refund reversed
+    assert return_lines(env) == []  # the undone return is not costed (compensating refund nets it)
     assert amount(mid["ad_cost"]) == amount(before["ad_cost"]) - Decimal("80")
     lines = fee_lines(env)  # reversal events net the marketplace fees to zero, nothing deleted
     assert lines["unclassified"] == 0 and lines["shipping"] == before_lines["shipping"]
@@ -505,6 +519,9 @@ TXN_REPORT = (
            "10000") + "\n"
     + _txn("Service Fee", "", "", "", "0", "0", "0", "0", "-700", "-700",
            desc="Cost of Advertising") + "\n"
+    # an advertising credit the day before any charge: nets against the month's charges
+    + _txn("Service Fee", "", "", "", "0", "0", "0", "0", "100", "100",
+           desc="Cost of Advertising", when="4 Nov 2026 10:00:00 UTC") + "\n"
     # refund of an order placed in an earlier month (not in this report)
     + _txn("Refund", "SYNTH-AMZ-T700", "SKU-GF-17L", 1, "-5000", "-900", "750", "0", "0",
            "-5150", when="6 Nov 2026 10:00:00 UTC") + "\n"
@@ -532,11 +549,17 @@ def test_amazon_transaction_report_feeds_orders_fees_and_settlements(env):
 
     fees = upload(env, "fees", TXN_REPORT, file_name="2026NovMonthlyTransaction.csv")
     assert fees.status_code == 200, fees.text
-    assert fees.json()["new_count"] == 3  # selling, FBA, advertising (store-level)
+    assert fees.json()["new_count"] == 4  # selling, FBA, advertising charge + credit (store-level)
     assert [p["status"] for p in fees.json()["preview"]].count("skipped") == 1  # old refund fee
     assert any("skipped" in w for w in fees.json()["warnings"])
+    assert not any("exceed" in w for w in fees.json()["warnings"])  # the credit was absorbed
     after = metrics(env)
-    assert amount(after["ad_cost"]) == amount(mid["ad_cost"]) + Decimal("700")  # CALC-079
+    assert amount(after["ad_cost"]) == amount(mid["ad_cost"]) + Decimal("600")  # CALC-079, net
+    assert sql(
+        env,
+        "SELECT sum(spend) FROM ads.ad_spend_day WHERE store_id = CAST(:store AS uuid)"
+        " AND day = DATE '2026-11-04'",
+    )[0][0] == 0  # never negative
     assert amount(after["sales"]) == amount(mid["sales"])
     assert sql(
         env,
@@ -556,3 +579,37 @@ def test_amazon_transaction_report_feeds_orders_fees_and_settlements(env):
     assert recon.status_code == 200, recon.text
     assert any(i["settlement_id"] == "SYNTH-STL-TX2" and i["deposit"]["amount"] == "9300.0000"
                for i in recon.json()["items"])
+
+
+def test_later_shipments_of_an_imported_order_join_it_from_the_next_report(env):
+    """U3: a month-boundary order appears in two monthly reports; the later lines join the
+    imported order (its date, a further line for a SKU already imported) instead of refusing
+    the file with IMPORT_CONFLICT or a second order date (REQ-186)."""
+    before = metrics(env)
+    later = (
+        TXN_REPORT.split('"date/time"')[0]
+        + '"date/time"' + TXN_REPORT.split('"date/time"')[1].split("\n")[0] + "\n"
+        + _txn("Order", "SYNTH-AMZ-T801", "SKU-CANDLE", 1, "500", "90", "-50", "0", "0", "540",
+               when="12 Nov 2026 10:00:00 UTC", settlement="SYNTH-STL-TX3") + "\n"
+        + _txn("Order", "SYNTH-AMZ-T801", "SKU-GF-17L", 1, "10000", "1800", "-1500", "-300", "0",
+               "10000", when="12 Nov 2026 11:00:00 UTC", settlement="SYNTH-STL-TX3") + "\n"
+    )
+    r = upload(env, "orders", later, file_name="2026NovMonthlyTransaction-2.csv")
+    assert r.status_code == 200, r.text
+    assert r.json()["new_count"] == 2 and r.json()["errors"] == []
+    assert [p["reason"] for p in r.json()["preview"]] == ["", "Later shipment of an imported line."]
+    lines = sql(
+        env,
+        """SELECT l.external_line_id, (h.order_ts AT TIME ZONE 'Asia/Kolkata')::date
+           FROM ledger.order_line l JOIN ledger.order_header h ON h.id = l.order_id
+           WHERE h.store_id = CAST(:store AS uuid) AND h.external_order_id = 'SYNTH-AMZ-T801'
+           ORDER BY 1""",
+    )
+    assert [tuple(x) for x in lines] == [
+        ("SKU-CANDLE", date(2026, 11, 5)), ("SKU-GF-17L", date(2026, 11, 5)),
+        ("SKU-GF-17L|2", date(2026, 11, 5)),
+    ]  # one order, its first posted day
+    after = metrics(env)
+    assert amount(after["sales"]) == amount(before["sales"]) + Decimal("12390")
+    again = upload(env, "orders", later, file_name="2026NovMonthlyTransaction-2.csv")
+    assert again.status_code == 422 and again.json()["error"]["code"] == "IMPORT_NOTHING_NEW"

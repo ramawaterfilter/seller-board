@@ -13,7 +13,15 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.exc import IntegrityError
 
 from app.errors import AppError
-from app.tax.domain.gst import REGIMES, Rate, VatRate, compliance_flags, gstin_valid, india_fy
+from app.tax.domain.gst import (
+    REGIMES,
+    Rate,
+    VatRate,
+    compliance_flags,
+    gstin_valid,
+    india_fy,
+    resolve_vat_rate,
+)
 from app.tax.repo import compliance, hsn_rates, luts, vat_rates
 from app.tax.repo import entity_settings as settings_repo
 
@@ -78,6 +86,21 @@ def approve_rate(conn, workspace, user_id, rate_id, revision: int) -> dict:
 def vat_rates_of(conn, workspace, entity_id) -> list[VatRate]:
     rows = vat_rates.all_rates(conn, workspace, entity_id)
     return [VatRate(str(r[0]), r[1], r[2], r[3], r[4], r[5] is not None) for r in rows]
+
+
+def vat_rate_on(conn, workspace, entity_id, code: str = "STD"):
+    """day -> approved `code` rate valid that day (None: no approved rate), for readers that
+    derive tax from tax-inclusive amounts (marketplace uploads, CALC-113 VAT_SELLER). None when
+    the entity has no VAT rates at all (not a VAT entity: nothing to derive)."""
+    rates = vat_rates_of(conn, workspace, entity_id)
+    if not rates:
+        return None
+
+    def rate(day: date) -> Decimal | None:
+        r = resolve_vat_rate(code, day, rates)
+        return r.rate if r else None
+
+    return rate
 
 
 def list_vat_rates(conn, workspace) -> list[dict]:

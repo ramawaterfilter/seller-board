@@ -33,8 +33,30 @@ MARKERS = frozenset(
 SHIPPED = "shipped"
 
 
+# English number format; thousands separators allowed ("1,199.00"), "1.234,56" or "N/A" are not
+NUMBER = re.compile(r"^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")
+
+
 def _dec(value: str) -> Decimal:
-    return Decimal(value) if SIGNED.fullmatch(value) else ZERO
+    value = value.strip()
+    return Decimal(value.replace(",", "")) if value and NUMBER.fullmatch(value) else ZERO
+
+
+def check_numbers(n: int, value: str, column: str) -> None:
+    """Refuse the file on a cell that is not a number (a DE / FR locale export or N/A would
+    silently read as 0 otherwise)."""
+    if value.strip() and not NUMBER.fullmatch(value.strip()):
+        raise FileError(
+            "IMPORT_FORMAT",
+            f"Line {n}, {column}: '{value.strip()[:40]}' is not a number. Export the report in"
+            " English number format (1,234.56).",
+        )
+
+
+NUMERIC = (
+    "quantity", "item-price", "item-tax", "shipping-price", "shipping-tax", "gift-wrap-price",
+    "gift-wrap-tax", "item-promotion-discount", "ship-promotion-discount",
+)  # fmt: skip
 
 
 def _amazon_day(value: str, tz: str) -> str:
@@ -45,8 +67,27 @@ def _amazon_day(value: str, tz: str) -> str:
         return value  # normalize() reports INVALID_DATE on the original text
 
 
+def vat_notes(derived: int, untaxed: int) -> list[str]:
+    out = []
+    if derived:
+        out.append(
+            f"{derived} lines carried no tax in the report; VAT was derived from the legal"
+            " entity's approved STD VAT rate (prices are VAT-inclusive)."
+        )
+    if untaxed:
+        out.append(
+            f"{untaxed} lines carried no tax in the report and no approved STD VAT rate applies"
+            " on their day; their tax stays 0 and their sales include VAT."
+        )
+    return out
+
+
 def to_orders_template(
-    headers: list[str], rows: list[tuple[int, list[str]]], tz: str, account: str | None
+    headers: list[str],
+    rows: list[tuple[int, list[str]]],
+    tz: str,
+    account: str | None,
+    rate_on=None,
 ) -> tuple[list[str], list[tuple[int, list[str]]], list[str]]:
     """Map Amazon's native All Orders report onto the orders template, keeping file row numbers.
     Returns (template headers, [(file row, cells)], notes); raises FileError (code, message).
@@ -58,6 +99,9 @@ def to_orders_template(
     - line_id = sku (one report line per order x SKU); fees_complete = no; costs blank.
     - An `Account` column (added by the owner's export; one seller account = one store) must be
       narrowed to this store's account when it holds more than one value.
+    - A line whose tax columns are all 0 on a VAT entity (`rate_on` given: day -> approved STD
+      rate or None) carries VAT inside its prices; the tax is derived from that rate (a UK
+      seller's report shows no tax column values). No rate that day: tax stays 0, noted.
     - Buyer / shipping columns are never read.
     """
     idx = {h.lower(): i for i, h in enumerate(headers)}
@@ -80,7 +124,10 @@ def to_orders_template(
         )
     out: list[tuple[int, list[str]]] = []
     skipped = {"pending": 0, "cancelled": 0, "other_account": 0}
+    derived = untaxed = 0
     for n, cells in rows:
+        for column in NUMERIC:
+            check_numbers(n, cell(cells, column), column)
         if account and accounts and cell(cells, "account") != account:
             skipped["other_account"] += 1
             continue
@@ -92,6 +139,14 @@ def to_orders_template(
             _dec(cell(cells, k)) for k in ("item-price", "shipping-price", "gift-wrap-price")
         )
         tax = sum(_dec(cell(cells, k)) for k in ("item-tax", "shipping-tax", "gift-wrap-tax"))
+        day = _amazon_day(cell(cells, "purchase-date"), tz)
+        if rate_on is not None and tax == ZERO and gross != ZERO:
+            rate = rate_on(day)
+            if rate is None:
+                untaxed += 1
+            else:
+                tax = gross - gross / (1 + rate)
+                derived += 1
         gross_ex = gross - tax
         promo = sum(
             _dec(cell(cells, k)) for k in ("item-promotion-discount", "ship-promotion-discount")
@@ -99,7 +154,7 @@ def to_orders_template(
         discount_ex = promo * gross_ex / gross if gross > ZERO else promo
         sku = cell(cells, "sku")
         out.append((n, [
-            cell(cells, "amazon-order-id"), sku, _amazon_day(cell(cells, "purchase-date"), tz),
+            cell(cells, "amazon-order-id"), sku, day,
             sku, cell(cells, "product-name")[:200], cell(cells, "quantity"),
             format(gross_ex.quantize(Q4), "f"), format(discount_ex.quantize(Q4), "f"),
             format(tax.quantize(Q4), "f"), "", "", "", "", "no", cell(cells, "currency"), "", "",
@@ -114,6 +169,7 @@ def to_orders_template(
         notes.append(
             f"Account {account}: {skipped['other_account']} lines of other accounts left out."
         )
+    notes += vat_notes(derived, untaxed)
     if not out:
         raise FileError("IMPORT_FORMAT", "No shipped lines in this report for this store.")
     return list(ORDER_COLUMNS), out, notes

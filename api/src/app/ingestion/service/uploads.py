@@ -15,13 +15,13 @@ from app.costing.service.order_rules import ensure_status_rule
 from app.errors import AppError
 from app.ingestion.domain import uploads as dom
 from app.ingestion.repo import uploads as repo
-from app.ledger.domain.facts import SpendDay
+from app.ingestion.service.upload_restate import AD_PLATFORM, restate_orders, sync_ad_days
 from app.ledger.service.writer import StoreRef, ingest, register_fee_code
 from app.platform.audit import append_audit
+from app.tax.service.masters import vat_rate_on
 from app.workspace.service.periods import require_open
 
 UPLOAD_NS = UUID("7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f")
-AD_PLATFORM = {"amazon": "amazon_ads", "walmart": "walmart_connect"}
 Q4 = Decimal("0.0001")
 
 
@@ -184,15 +184,23 @@ def _links(conn, workspace, store_id, report_type, accepted: list[dict]) -> dom.
                 revenue + Decimal(r["refund_ex_tax"]),
                 qty + int(r["returned_quantity"]),
             )
-    days = sorted(dom.ad_dates(report_type, accepted))
-    ad_days = (
-        {d.isoformat(): Decimal(v) for d, v in repo.ad_totals(
-            conn, workspace, store_id, [date.fromisoformat(d) for d in days]
-        ).items()}
-        if days
-        else {}
-    )  # fmt: skip
-    return dom.Links(orders, refunds, ad_days, order_dates)
+    return dom.Links(orders, refunds, order_dates)
+
+
+def _rate_on(conn, workspace, store: dict):
+    """day (ISO text) -> approved STD VAT rate of the store's entity, None when none applies;
+    None as a whole for an entity without VAT rates (India: GST is reported per line)."""
+    rate = vat_rate_on(conn, workspace, store["legal_entity_id"])
+    if rate is None:
+        return None
+
+    def on(day: str) -> Decimal | None:
+        try:
+            return rate(date.fromisoformat(day))
+        except ValueError:  # bad stamp: normalize() reports INVALID_DATE on it
+            return None
+
+    return on
 
 
 def validate(
@@ -201,18 +209,34 @@ def validate(
     """The preview result plus `_accepted` [(row, key, payload)] for the commit."""
     try:
         headers, rows, notes = dom.read_file(
-            content, report_type, store["timezone"], account, store["currency"]
-        )
+            content, report_type, store["timezone"], account, store["currency"],
+            _rate_on(conn, workspace, store),
+        )  # fmt: skip
     except dom.UploadError as exc:
         raise AppError(422, exc.code, exc.message) from None
     active = repo.active_records(conn, workspace, store["id"], report_type)
+    # a marketplace report (notes present) of a later month carries the later shipments of an
+    # order already imported: they join that order (its date; a line already imported under
+    # the same SKU becomes a further line), never a conflict or a second order date
+    joins = bool(notes) and report_type == "orders"
+    order_dates = {r["order_id"]: r["date"] for r in active.values()} if joins else {}
+    posted: dict[int, str] = {}  # row -> the day the file posted it (period check)
     seen: dict[str, dict] = {}
     preview, errors, accepted = [], [], []
     for n, cells in rows:
         try:
             r = dom.normalize(cells, headers, report_type, store["currency"])
+            posted[n] = r["date"]
+            if joins and r["order_id"] in order_dates:
+                r["date"] = order_dates[r["order_id"]]
             key = dom.record_key(report_type, r)
             old = active.get(key) or seen.get(key)
+            shipment, line_id = 1, r.get("line_id")
+            while joins and old is not None and old != r:
+                shipment += 1
+                r["line_id"] = f"{line_id}|{shipment}"
+                key = dom.record_key(report_type, r)
+                old = active.get(key) or seen.get(key)
             if old is not None:
                 if old == r:
                     preview.append(
@@ -237,7 +261,7 @@ def validate(
                     "row": n,
                     "reference": dom.reference(report_type, r),
                     "status": "new",
-                    "reason": "",
+                    "reason": "Later shipment of an imported line." if shipment > 1 else "",
                 }
             )
         except dom.RowError as exc:
@@ -283,7 +307,7 @@ def validate(
                 " this file again, to include them."
             )
     if payloads and report_type != "settlements":  # deposits never enter a period's P&L
-        days = sorted(r["date"] for r in payloads)
+        days = sorted(posted[n] for n, _, _ in accepted)  # a later shipment posts on its own day
         require_open(
             conn,
             workspace,
@@ -315,52 +339,6 @@ def _cell(cells, headers, report_type) -> str:
 
 
 # ---- commit ----------------------------------------------------------------------------------
-def _sync_ad_days(conn, workspace, store: dict, ref: StoreRef, days: set[str], nonce: str) -> None:
-    """Re-state the store's upload ad spend for `days` from the active records (CALC-079: one
-    spend_source; the account is settlement-fed so its days are actuals, source 'api')."""
-    if not days:
-        return
-    totals = repo.ad_totals(conn, workspace, store["id"], [date.fromisoformat(d) for d in days])
-    facts = [
-        SpendDay(
-            AD_PLATFORM[store["channel"]],
-            f"UPLOAD-{store['id']}",
-            date.fromisoformat(d),
-            Decimal(totals.get(date.fromisoformat(d), 0)),
-            store["currency"],
-            "api",
-        )
-        for d in sorted(days)
-    ]
-    ingest(conn, ref, facts, cause="manual_edit", nonce=nonce)
-
-
-def _orders_by_id(rows: list[dict]) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
-    for r in rows:
-        out.setdefault(r["order_id"], []).append(r)
-    return out
-
-
-def _restate_orders(conn, workspace, store, ref, touched: set[str], undone: list[dict], nonce):
-    """Re-ingest every touched order from its active rows; an order with none left is restated
-    as status 'undone' with zeroed lines (write_order restates or posts a closed-month delta)."""
-    active = _orders_by_id(
-        list(repo.active_records(conn, workspace, store["id"], "orders").values())
-    )
-    live = {o: rows for o, rows in active.items() if o in touched}
-    gone = {
-        o: rows for o, rows in _orders_by_id(undone).items() if o in touched and o not in active
-    }
-    facts = dom.order_facts(
-        live, store["timezone"], store["tax_basis"], store["currency"], "imported"
-    )
-    facts += dom.order_facts(
-        gone, store["timezone"], store["tax_basis"], store["currency"], "undone"
-    )
-    return ingest(conn, ref, facts, cause="manual_edit", nonce=nonce)
-
-
 def commit(
     conn, workspace, actor, store: dict, report_type: str, file_name: str, content: str,
     account: str | None = None,
@@ -407,7 +385,7 @@ def commit(
     if report_type == "orders":
         register_fee_code(conn, ref, "shipping_charge", "shipping")
         register_fee_code(conn, ref, "overhead", "other")
-        written = _restate_orders(
+        written = restate_orders(
             conn, workspace, store, ref, {r["order_id"] for r in rows}, [], b8
         )
         ingest(
@@ -459,7 +437,9 @@ def commit(
                 for r in rows
             ],
         )
-    _sync_ad_days(conn, workspace, store, ref, dom.ad_dates(report_type, rows), b8)
+    result["warnings"] += sync_ad_days(
+        conn, workspace, store, ref, dom.ad_dates(report_type, rows), b8
+    )
     return result | {"batch_id": str(batch_id)}
 
 
@@ -516,7 +496,7 @@ def undo(conn, workspace, actor, batch_id) -> dict:
             )
         repo.set_undone(conn, workspace, batch_id, actor)
         ensure_status_rule(conn, workspace, actor, "undone")
-        _restate_orders(conn, workspace, store, ref, {r["order_id"] for r in rows}, rows, nonce)
+        restate_orders(conn, workspace, store, ref, {r["order_id"] for r in rows}, rows, nonce)
         ingest(
             conn,
             ref,
@@ -544,7 +524,7 @@ def undo(conn, workspace, actor, batch_id) -> dict:
         )
     else:
         repo.set_undone(conn, workspace, batch_id, actor)
-    _sync_ad_days(conn, workspace, store, ref, dom.ad_dates(b["report_type"], rows), nonce)
+    sync_ad_days(conn, workspace, store, ref, dom.ad_dates(b["report_type"], rows), nonce)
     return {**b, "status": "undone"}
 
 
