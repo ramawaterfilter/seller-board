@@ -156,8 +156,8 @@ def region_sql(h: str = "h") -> str:
 DETAIL = {"variant": "CAST(NULL AS text)", "region": region_sql(), "order": "CAST(h.id AS text)"}
 
 
-def _rows(conn, sql: str, workspace: UUID, stores: list[UUID], start: date, end: date):
-    params = {"ws": workspace, "stores": stores, "from": start, "to": end}
+def _rows(conn, sql: str, workspace: UUID, stores: list[UUID], start: date, end: date, **extra):
+    params = {"ws": workspace, "stores": stores, "from": start, "to": end, **extra}
     return [dict(r) for r in conn.execute(text(sql), params).mappings().all()]
 
 
@@ -436,9 +436,17 @@ def payment_fee_rules(conn, workspace: UUID) -> list[dict]:
     ]
 
 
-def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
-    """Order lines with what per-order cost estimates need (CALC-020/021/022)."""
+# When the month a cost cell posts in was closed (NULL: open); presence flags stop there.
+CLOSED_AT = """(SELECT max(p.closed_at) FROM ws.period p WHERE p.workspace_id = {ws}
+               AND (p.store_id = {store} OR p.store_id IS NULL) AND p.grain = 'month'
+               AND p.is_closed AND p.period_key = to_char({day}, 'YYYY-MM'))"""
+
+
+def order_cost_lines(conn, workspace, stores, start, end, orders=None) -> list[dict]:
+    """Order lines with what per-order cost estimates need (CALC-020/021/022); `orders`: those
+    orders whatever their day (the closed-month estimates a late courier actual reverses)."""
     day = ORDER_DAY
+    scope = "h.id = ANY(:orders)" if orders else f"{day} BETWEEN :from AND :to"
     return _rows(
         conn,
         f"""
@@ -449,16 +457,18 @@ def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
                        WHERE f.workspace_id = h.workspace_id AND f.order_id = h.id
                          AND t.pnl_line = 'payment_fee'
                          AND NOT {FEE_AFTER_CLOSE.format(f="f")}) AS has_actual_payment_fee,
-               {RTO} AS rto, h.ship_country, h.ship_region
+               {RTO} AS rto, h.ship_country, h.ship_region,
+               {CLOSED_AT.format(day=day, ws="h.workspace_id", store="h.store_id")} AS closed_at
         FROM ledger.order_header h JOIN ledger.order_line l ON l.order_id = h.id
         JOIN ws.store s ON s.id = h.store_id
-        WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+        WHERE h.workspace_id = :ws AND h.store_id = ANY(:stores) AND {scope}
           AND NOT {COSTS_DROPPED}
         ORDER BY h.id""",
         workspace,
         stores,
         start,
         end,
+        orders=orders,
     )
 
 
@@ -482,15 +492,18 @@ def return_cost_profiles(conn, workspace: UUID) -> list[dict]:
     return rows
 
 
-def return_lines(conn, workspace, stores, start, end) -> list[dict]:
+def return_lines(conn, workspace, stores, start, end, orders=None) -> list[dict]:
     """Physical returns per order and posted day (CALC-077): returned items and packages
     (distinct refunds), net of reversed refunds (an undone upload batch posts the negated
     refund: the order's returned units go back to zero and no return is costed); RTO orders
-    are costed through the RTO path instead."""
+    are costed through the RTO path instead. `orders`: those orders' returns whatever their day."""
     day = RETURN_DAY
+    scope = "r.order_id = ANY(:orders)" if orders else f"{day} BETWEEN :from AND :to"
     return _rows(
         conn,
         f"""
+        SELECT x.*, {CLOSED_AT.format(day="x.day", ws=":ws", store="x.store_id")} AS closed_at
+        FROM (
         SELECT r.order_id, r.store_id, {day} AS day, h.ship_country, h.ship_region,
                sum(r.qty) AS items,
                greatest(1, count(DISTINCT r.external_refund_id) FILTER (WHERE r.qty > 0)
@@ -499,80 +512,16 @@ def return_lines(conn, workspace, stores, start, end) -> list[dict]:
         FROM ledger.refund_event r JOIN ledger.order_header h ON h.id = r.order_id
         JOIN ws.store s ON s.id = r.store_id
         LEFT JOIN ledger.order_line l ON l.id = r.order_line_id
-        WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {day} BETWEEN :from AND :to
+        WHERE r.workspace_id = :ws AND r.store_id = ANY(:stores) AND {scope}
           AND r.qty <> 0 AND r.return_condition IN ('SELLABLE', 'UNSELLABLE', 'PENDING')
           AND NOT {COSTS_DROPPED} AND NOT {RTO} AND NOT {FREE_ITEM_REMOVAL}
         GROUP BY r.order_id, r.store_id, {day}, h.ship_country, h.ship_region
-        HAVING sum(r.qty) > 0""",
+        HAVING sum(r.qty) > 0) x""",
         workspace,
         stores,
         start,
         end,
-    )
-
-
-def courier_actuals(conn, workspace, stores, start, end, presence=False) -> list[dict]:
-    """CALC-105 actual courier components per matched order and currency (positive costs).
-    Shipping = forward + COD + other; returns = return + RTO. GST on charges is input tax,
-    treated as recoverable until the entity setting exists (F2). Only orders the book can touch:
-    posted in [start, end], or with a return posted there (its estimate is skipped for the
-    actual). presence=True: one row per store - does any of its orders carry either component?"""
-    day = ORDER_DAY
-    window = f"""AND ({day} BETWEEN :from AND :to OR EXISTS (SELECT 1 FROM ledger.refund_event r
-              WHERE r.order_id = h.id AND {RETURN_DAY} BETWEEN :from AND :to))"""
-    grouped = f"""
-        SELECT h.id AS order_id, h.store_id, {"NULL::date" if presence else day} AS day,
-               h.ship_country, h.ship_region, c.currency,
-               sum(c.forward_charge + c.cod_charge + c.other_charge) AS shipping,
-               sum(c.return_charge + c.rto_charge) AS returns
-        FROM ing.courier_charge c
-        JOIN ledger.order_header h ON h.id = c.matched_order_id
-        JOIN ws.store s ON s.id = h.store_id
-        WHERE {APPLIED.format(h="h")} AND h.workspace_id = :ws AND h.store_id = ANY(:stores)
-          AND NOT {COSTS_DROPPED} {"" if presence else window}
-        GROUP BY 1, 2, 3, 4, 5, 6"""
-    if presence:
-        grouped = f"""SELECT store_id, bool_or(shipping <> 0) AS shipping,
-                             bool_or(returns <> 0) AS returns FROM ({grouped}) g GROUP BY 1"""
-    params = {"ws": workspace, "stores": stores, "from": start, "to": end}
-    return [dict(r) for r in conn.execute(text(grouped), params).mappings().all()]
-
-
-def courier_unallocated(conn, workspace, stores, start, end) -> list[dict]:
-    """Unmatched / ambiguous courier cost (and disputed rows without an order) on the upload
-    store's invoice-date day: never dropped (spec Â§3.8 step 4, like GV-011)."""
-    return _rows(
-        conn,
-        """
-        SELECT c.store_id, c.invoice_date AS day, c.currency,
-               sum(c.forward_charge + c.return_charge + c.cod_charge + c.rto_charge
-                   + c.other_charge) AS amount
-        FROM ing.courier_charge c
-        WHERE c.workspace_id = :ws AND c.store_id = ANY(:stores)
-          AND c.invoice_date BETWEEN :from AND :to AND c.matched_order_id IS NULL
-          AND c.match_status IN ('unmatched', 'ambiguous', 'disputed')
-          AND NOT EXISTS (SELECT 1 FROM ing.courier_invoice i
-                          WHERE i.id = c.courier_invoice_id AND i.footing_status = 'unbalanced')
-        GROUP BY c.store_id, c.invoice_date, c.currency""",
-        workspace,
-        stores,
-        start,
-        end,
-    )
-
-
-def courier_held(conn, workspace, stores, start, end) -> list[dict]:
-    """Invoices held for footing (COURIER_INVOICE_UNBALANCED): their rows are not applied."""
-    return _rows(
-        conn,
-        """
-        SELECT store_id, invoice_date AS day FROM ing.courier_invoice
-        WHERE workspace_id = :ws AND store_id = ANY(:stores) AND footing_status = 'unbalanced'
-          AND invoice_date BETWEEN :from AND :to""",
-        workspace,
-        stores,
-        start,
-        end,
+        orders=orders,
     )
 
 

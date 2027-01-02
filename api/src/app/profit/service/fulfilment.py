@@ -3,11 +3,12 @@ payment-fee estimates (CALC-020 / CALC-021 / CALC-022) and return costs (CALC-07
 Estimates are replaced by actuals per component, never both."""
 
 from collections import defaultdict
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from app.profit.domain import calcs
 from app.profit.domain.pnl import Components
+from app.profit.repo import courier as courier_read
 from app.profit.repo import fees as fees_read
 from app.profit.repo import read
 from app.profit.service.cells import ZERO, Book, Cell, detail_of
@@ -23,6 +24,7 @@ def courier_actuals(rows: list[dict]) -> dict:
             {
                 "store_id": r["store_id"],
                 "day": r["day"],
+                "late": r["late"],  # posts after its order's month closed (REQ-174)
                 "country": r["ship_country"],
                 "region": r["ship_region"],
                 "shipping": [],
@@ -38,27 +40,29 @@ def courier_actuals(rows: list[dict]) -> dict:
 def add_courier_unallocated(conn, workspace, book: Book, by_id: dict, ids, start, end, convert):
     """Spec §3.8: unmatched courier cost stays in totals as store-level shipping cost on the
     invoice day (COURIER_UNMATCHED); held invoices only raise COURIER_INVOICE_UNBALANCED."""
-    for row in read.courier_unallocated(conn, workspace, ids, start, end):
+    for row in courier_read.courier_unallocated(conn, workspace, ids, start, end):
         c = Components(shipping_costs=ZERO)
         c.shipping_costs = convert(row["amount"], row["currency"], row["day"], c)
         c.flags.add("COURIER_UNMATCHED")
         book.configured.add("shipping")
         book.cells.append(Cell(by_id[row["store_id"]], row["day"], None, c))
-    for row in read.courier_held(conn, workspace, ids, start, end):
+    for row in courier_read.courier_held(conn, workspace, ids, start, end):
         c = Components()
         c.flags.add("COURIER_INVOICE_UNBALANCED")
         book.cells.append(Cell(by_id[row["store_id"]], row["day"], None, c))
 
 
 def presence(rows) -> dict:
-    """Courier actuals in all history, per store and kind. A line shows when any store in the book
-    has actuals; an order is 'without courier charges' (COURIER_PARTIAL) only when its own store
-    has them, so the flag does not depend on which other stores are in view."""
+    """Courier actuals in all history, per store and kind: the earliest match (or True from a
+    windowed read), None when none. A line shows when any store in the book has actuals; an order
+    is 'without courier charges' (COURIER_PARTIAL) only when its own store had them before the
+    order's month closed (REQ-174: a later first file adds no flag to a closed month)."""
     stores: dict = {}
     for r in rows:
-        mine = stores.setdefault(r["store_id"], {"shipping": False, "returns": False})
-        mine["shipping"] |= bool(r["shipping"])
-        mine["returns"] |= bool(r["returns"])
+        mine = stores.setdefault(r["store_id"], {"shipping": None, "returns": None})
+        for kind in ("shipping", "returns"):
+            if r[kind]:
+                mine[kind] = min(filter(None, (mine[kind], r[kind])), key=_since)
     return {
         "shipping": any(s["shipping"] for s in stores.values()),
         "returns": any(s["returns"] for s in stores.values()),
@@ -66,8 +70,13 @@ def presence(rows) -> dict:
     }
 
 
-def _has(present: dict, store_id, kind: str) -> bool:
-    return present.get("stores", {}).get(store_id, {}).get(kind, False)
+def _since(value):
+    return value if isinstance(value, datetime) else datetime.min.replace(tzinfo=UTC)
+
+
+def _has(present: dict, store_id, kind: str, closed_at=None) -> bool:
+    since = present.get("stores", {}).get(store_id, {}).get(kind)
+    return bool(since) and (closed_at is None or _since(since) < closed_at)
 
 
 def _costs(conn, workspace, ids, start, end, actuals, present, lookups, lines):
@@ -167,7 +176,7 @@ def add_fulfilment(
     actuals, present, get, lines = _costs(
         conn, workspace, ids, start, end, actuals, present, lookups, lines
     )
-    shipped = {k for k, a in actuals.items() if a["shipping"]}
+    shipped = {k for k, a in actuals.items() if a["shipping"] and not a["late"]}
     profiles = get("fulfilment_profiles")
     rules = get("payment_fee_rules")
     shipping = [p for p in profiles if p["kind"] == "shipping"]
@@ -193,7 +202,7 @@ def add_fulfilment(
                 (convert(a, cur, day, c) for a, cur in actuals[head["order_id"]]["shipping"]), ZERO
             )
         elif not shipping:  # no profile: shipping is modelled only through courier actuals
-            if _has(present, store["id"], "shipping"):  # its store has actuals, it has none
+            if _has(present, store["id"], "shipping", head["closed_at"]):  # its store has some
                 c.flags.add("COURIER_PARTIAL")
         else:
             estimated = True
@@ -254,6 +263,7 @@ def add_returns(
     present=None,
     lookups=None,
     lines=None,
+    returns=None,
 ):
     """CALC-077 return costs per returned order and posted day (return shipping per item,
     processing per package and item, destination-country surcharge) and the CALC-104 RTO
@@ -264,7 +274,7 @@ def add_returns(
     actuals, present, get, lines = _costs(
         conn, workspace, ids, start, end, actuals, present, lookups, lines
     )
-    returned = {k for k, a in actuals.items() if a["returns"]}
+    returned = {k for k, a in actuals.items() if a["returns"] and not a["late"]}
     profiles = get("return_cost_profiles")
     if not (profiles or present["returns"]):
         return
@@ -277,11 +287,11 @@ def add_returns(
             detail = detail_of(book, order_id, a["country"], a["region"])
             book.cells.append(Cell(by_id[a["store_id"]], a["day"], None, c, detail=detail))
 
-    def cell(store, day, items, packages, country, rto, order_id, region):
+    def cell(store, day, items, packages, country, rto, order_id, region, closed_at):
         c = Components(return_costs=ZERO)
         detail = detail_of(book, order_id, country, region)
         if not profiles:  # courier actuals only: other returns are not modelled
-            if _has(present, store["id"], "returns"):  # partial only where its store has some
+            if _has(present, store["id"], "returns", closed_at):  # its store has some
                 c.flags.add("COURIER_PARTIAL")
                 book.cells.append(Cell(store, day, None, c, detail=detail))
             return
@@ -302,7 +312,7 @@ def add_returns(
             c.flags.add("FULFILMENT_ESTIMATE")  # profile estimate until courier actuals
         book.cells.append(Cell(store, day, None, c, detail=detail))
 
-    for row in read.return_lines(conn, workspace, ids, start, end):
+    for row in returns() if returns else read.return_lines(conn, workspace, ids, start, end):
         if row["order_id"] in returned:
             continue
         store = by_id[row["store_id"]]
@@ -315,6 +325,7 @@ def add_returns(
             False,
             row["order_id"],
             row["ship_region"],
+            row["closed_at"],
         )
     rto: dict = {}
     for row in lines():  # the same read as add_fulfilment's (build_book shares it)
@@ -331,4 +342,40 @@ def add_returns(
             True,
             head["order_id"],
             head["ship_region"],
+            head["closed_at"],
         )
+
+
+def add_late_courier(conn, workspace, book: Book, by_id: dict, ids, start, end, convert,
+                     actuals, present, lookups=None):  # fmt: skip
+    """REQ-174 x CALC-105: a courier charge matched after its order's month closed posts to the
+    store's first open month (courier_read.courier_actuals `late`). The closed month keeps the
+    order's profile estimates, so the posting month books the actual and reverses the estimate
+    of each component the courier charged (shipping; returns incl. the RTO leg) at the closed
+    month's own day and FX. Net: actual once, like add_late_fee_reversals."""
+    late = {
+        o: a
+        for o, a in actuals.items()
+        if a["late"] and a["store_id"] in by_id and start <= a["day"] <= end
+    }
+    if not late:
+        return
+    lines = read.order_cost_lines(conn, workspace, ids, start, end, orders=list(late))
+    returns = read.return_lines(conn, workspace, ids, start, end, orders=list(late))
+    shadow = Book(book.currency, [], grain="order")  # the closed months' estimates, per order
+    args = (conn, workspace, shadow, by_id, ids, start, end, convert, {}, present, lookups)
+    add_fulfilment(*args, lambda: lines)
+    add_returns(*args, lambda: lines, lambda: returns)
+    estimate: dict = defaultdict(Components)
+    for cell in shadow.cells:
+        estimate[cell.detail] = estimate[cell.detail] + cell.c
+    for order_id, a in late.items():
+        e, c = estimate.get(str(order_id), Components()), Components()
+        if a["shipping"]:
+            actual = sum((convert(x, cur, a["day"], c) for x, cur in a["shipping"]), ZERO)
+            c.shipping_costs = actual - (e.shipping_costs or ZERO)
+        if a["returns"]:
+            actual = sum((convert(x, cur, a["day"], c) for x, cur in a["returns"]), ZERO)
+            c.return_costs = actual - (e.return_costs or ZERO)
+        detail = detail_of(book, order_id, a["country"], a["region"])
+        book.cells.append(Cell(by_id[a["store_id"]], a["day"], None, c, detail=detail))

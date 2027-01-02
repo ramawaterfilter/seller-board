@@ -368,7 +368,7 @@ def test_courier_actuals_read_only_the_orders_a_book_can_touch(env):
     next to an actual return charge booked on the older order's day); nothing else."""
     from datetime import timedelta
 
-    from app.profit.repo import read
+    from app.profit.repo import courier
 
     india = store(env, "IN")
     with env["engine"].connect() as conn:
@@ -398,8 +398,8 @@ def test_courier_actuals_read_only_the_orders_a_book_can_touch(env):
                 text("SELECT set_config('app.workspace_id', :ws, true)"),
                 {"ws": str(env["workspace"])},
             )
-            rows = read.courier_actuals(conn, env["workspace"], [india["id"]], start, end)
-            present = read.courier_actuals(
+            rows = courier.courier_actuals(conn, env["workspace"], [india["id"]], start, end)
+            present = courier.courier_actuals(
                 conn, env["workspace"], [india["id"]], start, end, presence=True
             )
         return {row["order_id"] for row in rows}, present[0]
@@ -409,4 +409,4 @@ def test_courier_actuals_read_only_the_orders_a_book_can_touch(env):
     far = return_day + timedelta(days=400)
     outside, present = actual_orders(far, far)
     assert order_id not in outside  # neither: not read
-    assert present["returns"] is True  # history still says return actuals exist
+    assert present["returns"] is not None  # history still says return actuals exist (since)

@@ -35,6 +35,10 @@ FEE_DAY = POSTED.format(day=LOCAL_DAY.format(ts="f.posted_ts"), rec="f.recorded_
 # A restated order's posted difference (ledger.order_restatement d): the order's own day, moved
 # to the store's first open month when that month was closed before the restatement.
 RESTATED_DAY = POSTED.format(day=ORDER_LOCAL, rec="d.recorded_at")
+# A courier charge {c} posts on its order's day, moved to the store's first open month when that
+# month was closed before the charge was matched (CALC-105 x REQ-174; the closed month keeps the
+# order's estimate, fulfilment.add_late_courier reverses it where the actual posts).
+COURIER_DAY = POSTED.format(day=ORDER_LOCAL, rec="c.matched_at")
 # Owner decision 2026-12-17 (CALC-087, REQ-085): a merged duplicate's line counts under its target
 # (and costs at the target's COGS) from the merge's effective_from on its store-local day; closed
 # months keep the line's own variant (cost.effective_variant, migration 0034).

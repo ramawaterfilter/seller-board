@@ -11,11 +11,13 @@ from uuid import UUID
 from app.profit.domain import calcs, pnl
 from app.profit.domain.pnl import Components
 from app.profit.repo import b2b as b2b_read
+from app.profit.repo import courier as courier_read
 from app.profit.repo import read
 from app.profit.service.cells import ALLOCATION_QUANTUM, ZERO, Book, Cell
 from app.profit.service.fulfilment import (
     add_courier_unallocated,
     add_fulfilment,
+    add_late_courier,
     add_late_fee_reversals,
     add_returns,
     courier_actuals,
@@ -119,12 +121,15 @@ def build_book(
         c = Components(orders=int(row["orders"]))
         finish(Cell(by_id[row["store_id"]], row["day"], None, c, detail=row["detail"]))
     add_b2b(conn, workspace, book, by_id, ids, start, end, convert, grain)
-    actuals = courier_actuals(read.courier_actuals(conn, workspace, ids, start, end))
-    present = presence(read.courier_actuals(conn, workspace, ids, start, end, presence=True))
+    actuals = courier_actuals(courier_read.courier_actuals(conn, workspace, ids, start, end))
+    present = presence(
+        courier_read.courier_actuals(conn, workspace, ids, start, end, presence=True)
+    )
     lines = cache(lambda: read.order_cost_lines(conn, workspace, ids, start, end))  # read once
     costs = (actuals, present, look, lines)
     add_fulfilment(conn, workspace, book, by_id, ids, start, end, convert, *costs)
     add_returns(conn, workspace, book, by_id, ids, start, end, convert, *costs)
+    add_late_courier(conn, workspace, book, by_id, ids, start, end, convert, actuals, present, look)
     add_late_fee_reversals(conn, workspace, book, by_id, ids, start, end, convert, look)
     add_courier_unallocated(conn, workspace, book, by_id, ids, start, end, convert)
     add_expenses(conn, workspace, book, by_id, start, end, convert, look)

@@ -631,3 +631,46 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
 - Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
   `wp-12/shopify-ingestion-fixes` -> `wp-08/profit-engine-fixes` -> `wp-23/upload-fixes` ->
   this branch; open and merge the PRs in that order.
+
+## 2027-01-02 — Courier late actuals (branch `wp-35/courier-late-actuals`)
+- Fixed here: P3 - a courier charge matched after its order's month closed posts to the store's
+  first open month net of the closed month's estimate; COURIER_PARTIAL is close-aware. No
+  migration.
+- Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
+  `wp-12/shopify-ingestion-fixes` -> `wp-08/profit-engine-fixes` -> `wp-23/upload-fixes` ->
+  `wp-09/costing-alerts-fixes` -> this branch; open and merge the PRs in that order.
+- Issue-hunt items still open after this: U10 (money-only Amazon refund counted as a PENDING
+  return; owner decision), S3/S4/S5 Shopify items if not yet merged, server data follow-ups.
+
+## 2027-01-02 — Server data fix (owner approved in session)
+- Deleted the 4 duplicated order-level (`#order`) shipping-refund rows on the live Shopify UK
+  store (S1 leftovers: 7.45, 37.70, 20.00, 25.90 GBP, recorded 2026-12-18; the originals of
+  2026-12-17 stay). One transaction as the DB owner with `refund_event_no_change` paused and
+  re-enabled; verified one row per refund and the trigger enabled afterwards. The merged S1 fix
+  prevents new duplicates.
+- Still waiting on the owner: second user to approve the UK STD VAT rate (maker != checker), then
+  undo + re-upload the Amazon UK Nov 2026 transaction-report batches (refunds, fees, settlements,
+  then orders); payment-fee rule: gateway for the existing Shopify Payments rule, an end date
+  after 2026-12-31, and a PayPal UK rule with the owner's rate.
+
+## 2027-01-02 — Courier PR CI fix; live payment-fee rule added (owner approved)
+- `wp-35/courier-late-actuals` CI: the one failure (data-quality test hand-built row without
+  `closed_at`) is fixed in the test; re-run the workflow.
+- Live Shopify UK store: new payment-fee rule from 2027-01-01, open-ended, same rates as the old
+  rule (1.5 % + 0.25 GBP, prepaid, any gateway). January 2027 estimates apply again.
+- Still waiting on the owner: Shopify admin -> Settings -> Payments: is PayPal enabled? (Shopify
+  labels 136 Nov orders `paypal`; if it is, a PayPal rule with the owner's rate); second user to
+  approve the UK STD VAT rate (maker != checker), then undo + re-upload the Amazon UK Nov 2026
+  transaction-report batches (refunds, fees, settlements, then orders).
+
+## 2027-01-02 — UK VAT rates read from the seller tool (owner request)
+- Seller-tool configuration (read-only, through the owner's browser): the Amazon UK & Europe
+  account has "UK VAT rate" 20 % on all 138 products, VAT accounted from 2018-01-01, Amazon VAT
+  Calculation Service on, Amazon fees VAT recoverable from 2024-08-01; its UK P&L books the VAT
+  line entirely as "Marketplace facilitator VAT". The Germany account has 19 % per product and
+  no Amazon.co.uk sales. No other UK rate or reduced rate exists there.
+- Our `tax.vat_rate`: one row, STD 0.20 for Phoenix Water UK from 2026-04-01, open-ended,
+  unapproved. The rate matches; the first ledger order is 2026-09-30, so the start date covers
+  every order. Nothing to add or change; the row still needs a second user's approval (maker !=
+  checker; one user exists). Facilitator-vs-seller VAT on Amazon UK stays a CA question (REQ-189
+  regime history is not built yet).

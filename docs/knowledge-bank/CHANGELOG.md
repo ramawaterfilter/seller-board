@@ -2101,3 +2101,32 @@ Tests: `api/tests/alerts/test_checks_domain.py` (new), `test_cost_import_gaps.py
 costing + moneyback + alerts + advertising + profit + architecture + marketplace uploads
 214 passed + 1 failed (a wrong expectation in the new closed-month test: the fixture carries a GF batch at 1), test corrected, module re-run 21 passed; web vitest Flags 1/1, tsc, eslint; ruff, register, 155/155 vectors, cassette scan
 clean; no migration. mypy NOT RUN.
+
+## 2027-01-02 — Courier actuals matched after a close post to the open month (branch `wp-35/courier-late-actuals`)
+Profit (REQ-174 x CALC-105, issue hunt P3): a courier charge matched to an order after that
+order's month closed no longer re-prices the closed month. It posts on `ws.posted_day` (the
+store's first open month, like a late payment fee): the closed month keeps the order's profile
+estimate and its close hash, the posting month books the actual and reverses that estimate
+(shipping; returns incl. the RTO leg) at the closed month's own day and FX, so the actual counts
+once (`profit/repo/days.py` `COURIER_DAY`, `profit/service/fulfilment.py` `add_late_courier`).
+The COURIER_PARTIAL data-quality flag is now close-aware: a store's orders without charges carry
+it only when the store had actuals before their month closed, so a first courier file uploaded
+after a close adds no flag (and no drift) to the closed month. Courier reads moved from
+`profit/repo/read.py` to `profit/repo/courier.py` (module-size guard). No migration.
+Tests: `api/tests/profit/test_period_close.py` (+1,
+`test_courier_actuals_matched_after_the_close_post_to_the_open_month`: closed month unchanged,
+drift false, open month shipping -7, flag on the open month only), `test_courier_api.py` presence
+assertion updated - profit + ingestion + ledger + costing + architecture + b2b 449 passed, 1 failed (`test_sync_worker.py::test_scheduler_picks_only_due_connectors`: statement timeout on `ing.due_sync_connectors` under load, nothing this branch touches; the module alone re-run 11 passed); ruff,
+register, 155/155 vectors, cassette scan clean. mypy NOT RUN.
+
+## 2027-01-02 — Courier PR CI fix and live payment-fee rule (branch `wp-35/courier-late-actuals`)
+CI on the courier branch failed once: `api/tests/reporting/test_data_quality.py::
+test_payment_fee_rule_alone_does_not_flag_orders_without_courier_charges` builds an order-line
+row by hand and lacked the `closed_at` column `order_cost_lines` now always emits (KeyError); the
+hand-built row carries `closed_at: None`. No application change. Reporting data-quality module +
+architecture 28 passed; ruff, ruff format clean.
+Live server (owner approved in session, REQ-069): a second payment-fee rule on the Shopify UK
+store, "Payment fee (Shopify Payments, UK cards) 2027", prepaid, any gateway, 1.5 % + 0.25 GBP,
+from 2027-01-01, open-ended (`cost.payment_fee_rule`, created through `POST
+/api/v1/payment-fee-rules`, revision 1). The 2020-01-17..2026-12-31 rule is untouched. Verified:
+two rules listed; the January 2027 P&L for the store shows a payment-fees estimate again.
