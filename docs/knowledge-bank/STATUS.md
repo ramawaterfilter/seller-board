@@ -641,3 +641,14 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   `wp-09/costing-alerts-fixes` -> this branch; open and merge the PRs in that order.
 - Issue-hunt items still open after this: U10 (money-only Amazon refund counted as a PENDING
   return; owner decision), S3/S4/S5 Shopify items if not yet merged, server data follow-ups.
+
+## 2027-01-02 — Server data fix (owner approved in session)
+- Deleted the 4 duplicated order-level (`#order`) shipping-refund rows on the live Shopify UK
+  store (S1 leftovers: 7.45, 37.70, 20.00, 25.90 GBP, recorded 2026-12-18; the originals of
+  2026-12-17 stay). One transaction as the DB owner with `refund_event_no_change` paused and
+  re-enabled; verified one row per refund and the trigger enabled afterwards. The merged S1 fix
+  prevents new duplicates.
+- Still waiting on the owner: second user to approve the UK STD VAT rate (maker != checker), then
+  undo + re-upload the Amazon UK Nov 2026 transaction-report batches (refunds, fees, settlements,
+  then orders); payment-fee rule: gateway for the existing Shopify Payments rule, an end date
+  after 2026-12-31, and a PayPal UK rule with the owner's rate.
