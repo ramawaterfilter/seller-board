@@ -631,3 +631,13 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
 - Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
   `wp-12/shopify-ingestion-fixes` -> `wp-08/profit-engine-fixes` -> `wp-23/upload-fixes` ->
   this branch; open and merge the PRs in that order.
+
+## 2027-01-02 — Courier late actuals (branch `wp-35/courier-late-actuals`)
+- Fixed here: P3 - a courier charge matched after its order's month closed posts to the store's
+  first open month net of the closed month's estimate; COURIER_PARTIAL is close-aware. No
+  migration.
+- Branch stack: `wp-31/b2b-edge-case-fixes` -> `wp-08/nov-audit-app-gaps` ->
+  `wp-12/shopify-ingestion-fixes` -> `wp-08/profit-engine-fixes` -> `wp-23/upload-fixes` ->
+  `wp-09/costing-alerts-fixes` -> this branch; open and merge the PRs in that order.
+- Issue-hunt items still open after this: U10 (money-only Amazon refund counted as a PENDING
+  return; owner decision), S3/S4/S5 Shopify items if not yet merged, server data follow-ups.

@@ -786,6 +786,70 @@ def test_b2b_posting_checks_the_document_s_store(env):
 
 
 @pytest.mark.req("REQ-174")
+def test_courier_actuals_matched_after_the_close_post_to_the_open_month(env):
+    """CALC-105 x REQ-174 (issue hunt P3): a courier charge matched to an order after that
+    order's month closed leaves the closed month as it was (its shipping estimate stays) and
+    posts to the store's first open month, net of that estimate, so the actual counts once.
+    The UK store has no shipping profile here: the closed month carried no estimate, so the
+    open month takes the whole charge."""
+    uk = env["store"]
+
+    def shipping_line(window) -> Decimal:
+        params = {**window, "currency": "GBP", "store": str(uk.id)}
+        body = call(env, "GET", "/profit/pnl", params=params).json()
+        row = next((r for r in body["rows"] if r["line"] == "shipping_costs"), None)
+        return amount(row["total"]) if row else Decimal(0)  # no line until actuals exist
+
+    july_before, august_before = metrics(env, JULY), metrics(env, AUGUST)
+    shipping_before = shipping_line(AUGUST)
+    with env["engine"].begin() as conn:
+        conn.execute(
+            text("SELECT set_config('app.workspace_id', :ws, true)"), {"ws": str(env["workspace"])}
+        )
+        order = conn.execute(
+            text("""SELECT h.id FROM ledger.order_header h JOIN ws.store s ON s.id = h.store_id
+                    WHERE h.workspace_id = :ws AND h.store_id = :s AND h.tags = '{}'
+                      AND (h.order_ts AT TIME ZONE s.timezone)::date BETWEEN '2026-07-01' AND '2026-07-31'
+                      AND NOT EXISTS (SELECT 1 FROM ing.courier_charge c WHERE c.matched_order_id = h.id)
+                    ORDER BY h.order_ts LIMIT 1"""),
+            {"ws": env["workspace"], "s": uk.id},
+        ).scalar_one()
+        file_id, invoice_id = uuid4(), uuid4()
+        conn.execute(
+            text("""INSERT INTO ing.courier_file (id, workspace_id, store_id, provider_code, file_name,
+                      file_sha256, rows) VALUES (:f, :ws, :s, 'courier_b', 'synth-late.csv', :sha, '[]')"""),
+            {"f": file_id, "ws": env["workspace"], "s": uk.id, "sha": f"synth-late-{file_id}"},
+        )
+        conn.execute(
+            text("""INSERT INTO ing.courier_invoice (id, workspace_id, store_id, provider_code, invoice_no,
+                      invoice_date, currency, file_id)
+                    VALUES (:i, :ws, :s, 'courier_b', 'SYNTH-LATE-1', '2026-08-20', 'GBP', :f)"""),
+            {"i": invoice_id, "ws": env["workspace"], "s": uk.id, "f": file_id},
+        )
+        conn.execute(
+            text("""INSERT INTO ing.courier_charge (workspace_id, store_id, courier_invoice_id, file_id,
+                      provider_code, invoice_no, invoice_date, awb, forward_charge, currency, line_hash,
+                      match_status, match_method, matched_order_id, matched_at)
+                    VALUES (:ws, :s, :i, :f, 'courier_b', 'SYNTH-LATE-1', '2026-08-20', 'SYNTHAWBLATE1',
+                      7, 'GBP', 'synth-late-1', 'matched', 'awb', :o, now())"""),
+            {"ws": env["workspace"], "s": uk.id, "i": invoice_id, "f": file_id, "o": order},
+        )
+    july = period(env, "2026-07")
+    try:
+        assert metrics(env, JULY) == july_before  # closed: estimate and flags stay, no drift
+        assert call(env, "GET", f"/periods/{july['id']}/drift").json()["drift"] is False
+        august = metrics(env, AUGUST)
+        assert shipping_line(AUGUST) - shipping_before == Decimal("-7.0000")  # signed cost line
+        assert august["sales"] == august_before["sales"]
+        assert "COURIER_PARTIAL" in august["flags"]  # open month: the store now has actuals
+    finally:  # the later tests compare against their own baselines
+        with env["engine"].begin() as conn:
+            for table in ("ing.courier_charge", "ing.courier_invoice"):
+                conn.execute(text(f"DELETE FROM {table} WHERE file_id = :f"), {"f": file_id})
+            conn.execute(text("DELETE FROM ing.courier_file WHERE id = :f"), {"f": file_id})
+
+
+@pytest.mark.req("REQ-174")
 def test_drift_is_detected_when_closed_totals_change_underneath(env):
     july = period(env, "2026-07")
     line = env["july_line"]
