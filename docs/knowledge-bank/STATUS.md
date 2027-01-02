@@ -662,3 +662,15 @@ docs/runbooks/local-frontend.md to start UI and API. Do not rebuild existing aut
   labels 136 Nov orders `paypal`; if it is, a PayPal rule with the owner's rate); second user to
   approve the UK STD VAT rate (maker != checker), then undo + re-upload the Amazon UK Nov 2026
   transaction-report batches (refunds, fees, settlements, then orders).
+
+## 2027-01-02 — UK VAT rates read from the seller tool (owner request)
+- Seller-tool configuration (read-only, through the owner's browser): the Amazon UK & Europe
+  account has "UK VAT rate" 20 % on all 138 products, VAT accounted from 2018-01-01, Amazon VAT
+  Calculation Service on, Amazon fees VAT recoverable from 2024-08-01; its UK P&L books the VAT
+  line entirely as "Marketplace facilitator VAT". The Germany account has 19 % per product and
+  no Amazon.co.uk sales. No other UK rate or reduced rate exists there.
+- Our `tax.vat_rate`: one row, STD 0.20 for Phoenix Water UK from 2026-04-01, open-ended,
+  unapproved. The rate matches; the first ledger order is 2026-09-30, so the start date covers
+  every order. Nothing to add or change; the row still needs a second user's approval (maker !=
+  checker; one user exists). Facilitator-vs-seller VAT on Amazon UK stays a CA question (REQ-189
+  regime history is not built yet).
