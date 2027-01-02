@@ -71,6 +71,10 @@ FREE_ITEM_REMOVAL = (
     "(r.refunded_amount = 0 AND r.refunded_tax = 0 AND r.refunded_shipping = 0"
     " AND coalesce(l.item_price, 0) = 0)"
 )
+# Units of a free line that were taken off the order never shipped: they leave units sold and
+# COGS as well (CALC-005, CALC-009); the line itself stays in the ledger.
+SHIPPED_QTY = f"""greatest(l.qty_ordered - (SELECT coalesce(sum(r.qty), 0)
+    FROM ledger.refund_event r WHERE r.order_line_id = l.id AND {FREE_ITEM_REMOVAL}), 0)"""
 
 
 def visible_stores(conn, workspace: UUID, user: UUID) -> list[dict]:
@@ -168,7 +172,7 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
           SELECT h.store_id, {day} AS day, ev.v AS variant_id, l.channel_sku, h.id AS order_id,
             {DETAIL[grain]} AS detail,
             l.currency,
-                 l.qty_ordered AS qty, l.item_price, l.promo_discount, l.shipping_price,
+                 {SHIPPED_QTY} AS qty, l.item_price, l.promo_discount, l.shipping_price,
                  l.item_tax + l.shipping_tax AS tax, cb.unit_cost, cb.currency AS cogs_currency
           FROM ledger.order_header h
           JOIN ledger.order_line l ON l.order_id = h.id
@@ -206,7 +210,7 @@ def line_aggregates(conn, workspace, stores, start, end, grain="variant") -> lis
                count(DISTINCT order_id) AS orders, sum(qty) AS units, sum(item_price) AS gross,
                sum(promo_discount) AS promo, sum(shipping_price) AS shipping, sum(tax) AS tax,
                sum(qty * unit_cost) AS cogs,
-                 count(*) FILTER (WHERE unit_cost IS NULL) AS cogs_missing
+                 count(*) FILTER (WHERE unit_cost IS NULL AND qty <> 0) AS cogs_missing
         FROM lines GROUP BY store_id, day, variant_id, detail, currency, cogs_currency""",
         workspace,
         stores,
@@ -427,7 +431,7 @@ def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
         conn,
         f"""
         SELECT h.id AS order_id, h.store_id, {day} AS day, h.payment_method, h.order_total,
-               h.currency, {ORDER_VARIANT} AS variant_id, l.qty_ordered AS qty,
+               h.currency, {ORDER_VARIANT} AS variant_id, {SHIPPED_QTY} AS qty,
                EXISTS (SELECT 1 FROM ledger.fee_event f
                        JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
                        WHERE f.workspace_id = h.workspace_id AND f.order_id = h.id

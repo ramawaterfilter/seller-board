@@ -52,7 +52,8 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     ),
     "settlements": ("settlement_id", "date", "deposit", "currency"),
 }  # fmt: skip
-OPTIONAL: dict[str, tuple[str, ...]] = {"fees": ("category",)}
+OPTIONAL: dict[str, tuple[str, ...]] = {"fees": ("category",), "refunds": ("return_condition",)}
+RETURN_CONDITIONS = ("SELLABLE", "UNSELLABLE", "PENDING")
 EXAMPLES: dict[str, list[str]] = {
     "orders": [
         "SYNTH-ORDER-001", "LINE-1", "2026-12-01", "SKU-GF-17L", "Gravity Filter 17 L", "2",
@@ -61,7 +62,7 @@ EXAMPLES: dict[str, list[str]] = {
     ],
     "refunds": [
         "SYNTH-REFUND-001", "SYNTH-ORDER-001", "LINE-1", "2026-12-03", "4750.00", "855.00", "1",
-        "2000.00", "INR", "SYNTH-SETTLEMENT-001", "-5605.00",
+        "2000.00", "INR", "SYNTH-SETTLEMENT-001", "-5605.00", "SELLABLE",
     ],
     "fees": [
         "SYNTH-FEE-001", "SYNTH-ORDER-001", "LINE-1", "2026-12-02", "450.00",
@@ -266,11 +267,23 @@ def normalize(cells: list[str], headers: list[str], report_type: str, currency: 
             raise RowError(
                 "refund_ex_tax", "INVALID_AMOUNT", "A refund must reverse revenue or tax."
             )
-        if r["returned_quantity"] == "0" and r["cogs_reversal"] not in (None, "0.0000"):
+        condition = (r.get("return_condition") or "").strip().upper()
+        if condition and condition not in RETURN_CONDITIONS:
+            raise RowError(
+                "return_condition",
+                "INVALID_CONDITION",
+                "return_condition: choose SELLABLE, UNSELLABLE or PENDING, or leave blank.",
+            )
+        if not condition:  # blank: returned units are resalable, none means no return
+            condition = "SELLABLE" if r["returned_quantity"] != "0" else "UNKNOWN"
+        r["return_condition"] = condition
+        if (r["returned_quantity"] == "0" or condition != "SELLABLE") and r[
+            "cogs_reversal"
+        ] not in (None, "0.0000"):
             raise RowError(
                 "cogs_reversal",
                 "INVALID_AMOUNT",
-                "A refund without a resalable return requires cogs_reversal=0.",
+                "A refund without a resalable (SELLABLE) return requires cogs_reversal=0.",
             )
         if r["settlement_amount"] is not None and Decimal(r["settlement_amount"]) > 0:
             raise RowError(
@@ -532,7 +545,8 @@ def refund_facts(
                 sign * amount,
                 currency,
                 sign * tax,
-                return_condition="SELLABLE" if qty > 0 else "UNKNOWN",
+                return_condition=r.get("return_condition")
+                or ("SELLABLE" if qty > 0 else "UNKNOWN"),
             )
         )
     return out

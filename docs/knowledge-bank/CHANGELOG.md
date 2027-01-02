@@ -1988,3 +1988,24 @@ Runbook `b2b-dealer-sheet.md`: how to change the rate later.
 Tests: `test_b2b_vat.py` (+3: other regimes refused, CN rounding, import == commit; master and
 receipt tests extended) — b2b + architecture 75 passed, error codes 4 passed; web `src/pages/b2b`
 30 passed (+4); ruff, tsc, eslint, register, 155/155 vectors, cassette scan clean. mypy NOT RUN.
+
+## 2027-01-02 — November audit: app-side gaps (branch `wp-08/nov-audit-app-gaps`)
+Profit (CALC-005, CALC-009, REQ-031): a free (zero-priced) line that Shopify later took off the
+order (`FREE_ITEM_REMOVAL`, the Appstle subscription placeholder) no longer counts as a shipped
+unit: `SHIPPED_QTY` in `profit/repo/read.py` subtracts the removed units in `line_aggregates` and
+`order_cost_lines`, so units, ASP, COGS and per-item cost estimates leave them out and a line with
+nothing shipped is not a missing cost. Live Nov 2026: 449 phantom units (324 KokoCarb + 125
+FluoRid placeholders) and about 3,990 GBP of phantom COGS. The refund rows stay in the ledger.
+Ledger: `fulfillment_channel` is `SHOPIFY` / `B2B` by channel and NULL otherwise (was `SHOPIFY`
+for every channel, incl. Amazon uploads).
+Uploads (REQ-186): refunds template gets the optional `return_condition` column (SELLABLE default
+when units > 0, UNSELLABLE, PENDING); only SELLABLE allows `cogs_reversal`. The Amazon
+transaction report now carries the refunded quantity as `returned_quantity` with `PENDING`
+(counted as returned, no COGS restoration) instead of 0. Runbook and UI guide updated.
+Not fixable in code: `ship_country` is null on every order — Shopify address is Level 2 (not
+requested, DISC-10) and the Amazon transaction report has no country column; Amazon Ads spend
+from settlement rows lands on settlement days (by design).
+Tests: `test_free_item_removal.py` (+1 units/COGS), `test_uploads_domain.py` (return_condition
+rules, PENDING from the report), `test_marketplace_uploads.py` (fulfilment NULL) — profit +
+ingestion + ledger + architecture 312 passed; ruff, register, 155/155 vectors, cassette scan,
+tsc, eslint, vitest MarketplaceUploads 6 passed. mypy NOT RUN.

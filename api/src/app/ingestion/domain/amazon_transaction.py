@@ -6,7 +6,7 @@ Refund lines with their fees, non-order fees (advertising, FBA inventory, vouche
 adjustments and bank transfers. `uploads.read_file` detects its header (`MARKERS`, after the
 report's preamble lines) and asks this module for the rows of the chosen report type:
 - orders:      Order lines, one template row per order x SKU (split lines summed);
-- refunds:     Refund lines (resalable units unknown -> returned_quantity 0);
+- refunds:     Refund lines (units counted as returned, PENDING: no COGS restoration);
 - fees:        per-line selling / FBA / other fees of Order and Refund lines (a positive value
                on a refund line is a fee reversal) plus store-level non-order lines, Cost of
                Advertising as category Advertising;
@@ -30,6 +30,7 @@ MARKERS = frozenset(
 REFUND_COLUMNS = (
     "refund_id", "order_id", "line_id", "date", "refund_ex_tax", "tax_reversal",
     "returned_quantity", "cogs_reversal", "currency", "settlement_id", "settlement_amount",
+    "return_condition",
 )  # fmt: skip
 FEE_COLUMNS = (
     "fee_id", "order_id", "line_id", "date", "fee_amount", "description", "currency",
@@ -191,14 +192,15 @@ def _refunds(typed, cell, tz, currency, counts):
         refund_id = base if seen[base] == 1 else f"{base}|{seen[base]}"
         revenue = -sum(_dec(cell(c, k)) for k in REVENUE)
         tax = -sum(_dec(cell(c, k)) for k in TAXES)
+        qty = abs(int(_dec(cell(c, "quantity") or "0")))
         out.append((n, [
-            refund_id, order_id, sku, day, _money(revenue), _money(tax), "0", "", currency,
-            *_settle(c, cell, -1),
+            refund_id, order_id, sku, day, _money(revenue), _money(tax), str(qty), "", currency,
+            *_settle(c, cell, -1), "PENDING" if qty else "",
         ]))  # fmt: skip
     notes = [
-        "Refund lines: the report does not say whether units came back resalable, so"
-        " returned_quantity is 0 (no COGS restoration); correct a refund later with a template"
-        " file if stock was restocked."
+        "Refund lines: refunded units count as returned but the report does not say whether"
+        " they came back resalable, so they are PENDING (no COGS restoration); mark them"
+        " SELLABLE with a template file once stock was restocked."
     ]
     return out, notes
 

@@ -91,7 +91,8 @@ def insert_header(conn, params: dict) -> None:
               tags)
             VALUES (:id,:ws,:store,:ext,:channel,:entity,:sales_channel_detail,:order_name,
               :payment_method,
-              'SHOPIFY',:status,:order_ts,:currency,:order_total,:subtotal,:tax_total,
+              CASE :channel WHEN 'shopify' THEN 'SHOPIFY' WHEN 'b2b' THEN 'B2B' END,
+              :status,:order_ts,:currency,:order_total,:subtotal,:tax_total,
               :shipping_total,:discount_total,:customer_id,:ship_country,:ship_region,
               :region_source,:raw,:rev,:tags)"""),
         params,

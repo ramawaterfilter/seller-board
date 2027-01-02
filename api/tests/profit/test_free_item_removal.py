@@ -128,6 +128,21 @@ def test_free_item_removal_is_not_a_returned_unit(db):
 
 
 @pytest.mark.req("REQ-031")
+def test_the_removed_free_unit_is_not_sold_and_carries_no_cogs(db):
+    """The placeholder never shipped: it leaves units (CALC-009) and COGS (CALC-005) as well as
+    the returns, and a line with nothing shipped is not a missing cost."""
+    period = (date(2026, 10, 1), date(2026, 11, 30))
+    with db["engine"].connect() as c:
+        lines = read.line_aggregates(c, db["ws"], [db["store"]], *period)
+        free = [r for r in lines if r["channel_sku"] == "SYNTH-FREE-GIFT"]
+        assert free and all(r["units"] == 0 and r["cogs_missing"] == 0 for r in free)
+        costs = read.order_cost_lines(c, db["ws"], [db["store"]], *period)
+        mine = [r for r in costs if r["order_id"] == db["order"]]
+        assert 0 in {r["qty"] for r in mine}  # the free line
+        assert any(r["qty"] > 0 for r in mine)  # the paid line still ships
+
+
+@pytest.mark.req("REQ-031")
 def test_the_free_removal_stays_in_the_ledger(db):
     with db["engine"].connect() as c:
         kept = c.execute(
