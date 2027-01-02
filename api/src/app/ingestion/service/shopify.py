@@ -31,7 +31,7 @@ FIELDS = {
         "currencyCode",
         "presentmentCurrencyCode",
     ),
-    "order_line": ("id", "sku", "quantity"),
+    "order_line": ("id", "sku", "quantity", "currentQuantity"),
 }
 ALL_HISTORY_FROM = "2006-01-01"  # before any Shopify store existed
 MONEY_FIELDS = (

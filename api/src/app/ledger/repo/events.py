@@ -6,13 +6,19 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 
 def insert_refund(conn, params: dict):
+    """The UNIQUE (store, external_refund_id, order_line_id) key treats NULL line ids as distinct,
+    so an order-level (shipping) refund row would insert again on every re-write: the NOT EXISTS
+    with IS NOT DISTINCT FROM is the real duplicate check (CALC-004).
+    # ponytail: normalise runs one connector at a time; no lock needed for the race."""
     return conn.execute(
         text("""
         INSERT INTO ledger.refund_event(workspace_id,store_id,order_id,order_line_id,
           external_refund_id,posted_ts,qty,refunded_amount,refunded_tax,refunded_shipping,currency,
           reason,return_condition,raw_payload_id,revision_id)
-        VALUES (:ws,:store,:order,:line,:ext,:ts,:qty,:amount,:tax,:ship,:currency,:reason,
-          :condition,:raw,:rev)
+        SELECT :ws,:store,:order,:line,:ext,:ts,:qty,:amount,:tax,:ship,:currency,:reason,
+          :condition,:raw,:rev
+        WHERE NOT EXISTS (SELECT 1 FROM ledger.refund_event e WHERE e.store_id = :store
+          AND e.external_refund_id = :ext AND e.order_line_id IS NOT DISTINCT FROM :line)
         ON CONFLICT DO NOTHING RETURNING id"""),
         params,
     ).scalar_one_or_none()

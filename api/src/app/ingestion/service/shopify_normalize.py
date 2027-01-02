@@ -170,7 +170,7 @@ def orders(conn, workspace, connector_id, store: StoreRef, tax_inclusive: bool) 
             order, refund_facts, order_flags = map_order(
                 r["body"], lines_by_order.get(r["external_id"], []), tax_inclusive
             )
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, AttributeError):
             invalid += 1  # an order without lines or with malformed money stays in raw, reported
             continue
         for f in order_flags:
