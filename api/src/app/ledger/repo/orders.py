@@ -84,13 +84,13 @@ def insert_header(conn, params: dict) -> None:
     conn.execute(
         text("""
             INSERT INTO ledger.order_header(id,workspace_id,store_id,external_order_id,channel,
-              legal_entity_id,sales_channel_detail,order_name,payment_method,fulfillment_channel,
-              status,
+              legal_entity_id,sales_channel_detail,order_name,payment_method,payment_gateway,
+              fulfillment_channel,status,
               order_ts,currency,order_total,subtotal,tax_total,shipping_total,discount_total,
               customer_id,ship_country,ship_region,ship_region_source,raw_payload_id,revision_id,
               tags)
             VALUES (:id,:ws,:store,:ext,:channel,:entity,:sales_channel_detail,:order_name,
-              :payment_method,
+              :payment_method,:payment_gateway,
               CASE :channel WHEN 'shopify' THEN 'SHOPIFY' WHEN 'b2b' THEN 'B2B' END,
               :status,:order_ts,:currency,:order_total,:subtotal,:tax_total,
               :shipping_total,:discount_total,:customer_id,:ship_country,:ship_region,
@@ -105,8 +105,8 @@ def update_header(conn, params: dict) -> None:
             UPDATE ledger.order_header SET status=:status, order_ts=:order_ts, currency=:currency,
               order_total=:order_total, subtotal=:subtotal, tax_total=:tax_total,
               shipping_total=:shipping_total, discount_total=:discount_total,
-              payment_method=:payment_method, sales_channel_detail=:sales_channel_detail,
-              order_name=:order_name,
+              payment_method=:payment_method, payment_gateway=:payment_gateway,
+              sales_channel_detail=:sales_channel_detail, order_name=:order_name,
               customer_id=:customer_id, ship_country=:ship_country, ship_region=:ship_region,
               ship_region_source=:region_source, raw_payload_id=:raw, revision_id=:rev,
               tags=:tags, updated_at=now()

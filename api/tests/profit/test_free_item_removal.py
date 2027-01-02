@@ -140,6 +140,9 @@ def test_the_removed_free_unit_is_not_sold_and_carries_no_cogs(db):
         mine = [r for r in costs if r["order_id"] == db["order"]]
         assert 0 in {r["qty"] for r in mine}  # the free line
         assert any(r["qty"] > 0 for r in mine)  # the paid line still ships
+        # the refunds report's units sold (CALC-053 denominator) use the same shipped units
+        sold = refunds.units_sold(c, db["ws"], [db["store"]], *period)
+        assert sold == sum(r["units"] for r in lines)
 
 
 @pytest.mark.req("REQ-031")

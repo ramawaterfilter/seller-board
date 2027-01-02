@@ -332,6 +332,16 @@ def test_actual_payment_fees_beat_rule_estimates(env):
         starts_on="2026-01-01",
     )
     assert rule["platform_pct"] == "0.020000" and rule["fixed_fee"]["amount"] == "3.0000"
+    assert rule["gateway"] is None  # any gateway
+    bad_gateway = call(env, "POST", RULES, json={
+        "name": "SYNTH PayPal", "currency": "INR", "gateway_pct": "0.034",
+        "starts_on": "2026-01-01", "gateway": "PayPal"})  # fmt: skip
+    assert bad_gateway.status_code == 400
+    paypal = create(env, RULES, name="SYNTH PayPal", currency="INR", gateway_pct="0.034",
+                    starts_on="2026-01-01", gateway="paypal")  # fmt: skip
+    assert paypal["gateway"] == "paypal"
+    assert {r["gateway"] for r in call(env, "GET", RULES).json()["items"]} == {None, "paypal"}
+    remove(env, RULES, paypal)
     after = pnl_body(env, store=india["id"])
     assert line(after, "payment_fees") == line(before, "payment_fees")  # CALC-105
     assert "PAYMENT_FEE_ESTIMATE" not in after["metrics"]["flags"]

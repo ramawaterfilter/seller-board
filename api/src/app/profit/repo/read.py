@@ -414,8 +414,8 @@ def payment_fee_rules(conn, workspace: UUID) -> list[dict]:
         dict(r)
         for r in conn.execute(
             text("""
-        SELECT id, store_id, payment_method, mode, platform_pct, gateway_pct, fixed_fee, currency,
-               starts_on, ends_on
+        SELECT id, store_id, payment_method, gateway, mode, platform_pct, gateway_pct, fixed_fee,
+               currency, starts_on, ends_on
         FROM cost.payment_fee_rule WHERE workspace_id = :ws AND deleted_at IS NULL"""),
             {"ws": workspace},
         )
@@ -430,8 +430,8 @@ def order_cost_lines(conn, workspace, stores, start, end) -> list[dict]:
     return _rows(
         conn,
         f"""
-        SELECT h.id AS order_id, h.store_id, {day} AS day, h.payment_method, h.order_total,
-               h.currency, {ORDER_VARIANT} AS variant_id, {SHIPPED_QTY} AS qty,
+        SELECT h.id AS order_id, h.store_id, {day} AS day, h.payment_method, h.payment_gateway,
+               h.order_total, h.currency, {ORDER_VARIANT} AS variant_id, {SHIPPED_QTY} AS qty,
                EXISTS (SELECT 1 FROM ledger.fee_event f
                        JOIN ledger.fee_taxonomy t ON t.id = f.taxonomy_id
                        WHERE f.workspace_id = h.workspace_id AND f.order_id = h.id

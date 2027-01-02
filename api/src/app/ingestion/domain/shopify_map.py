@@ -55,6 +55,15 @@ def payment_method(transactions: list[dict]) -> str:
     return "prepaid" if any(t.get("status") == "SUCCESS" for t in transactions) else "unknown"
 
 
+def gateway_of(transactions: list[dict]) -> str | None:
+    """The gateway of the first successful transaction (lower case, 60 chars), for
+    gateway-specific payment-fee rules (CALC-022); None when none succeeded."""
+    for t in transactions:
+        if t.get("status") == "SUCCESS" and t.get("gateway"):
+            return str(t["gateway"]).strip().lower()[:60] or None
+    return None
+
+
 def map_order(
     order: dict, lines: list[dict], tax_inclusive: bool = True
 ) -> tuple[Order, list[Refund], set[str]]:
@@ -160,6 +169,7 @@ def map_order(
         lines=tuple(out_lines),
         order_total=money(order.get("totalPriceSet") or order.get("currentTotalPriceSet")),
         payment_method=payment_method(order.get("transactions") or []),
+        payment_gateway=gateway_of(order.get("transactions") or []),
         sales_channel_detail=None,
         order_name=(order.get("name") or "")[:60] or None,
         customer_id=str(uuid5(CUSTOMER_NS, customer)) if customer else None,

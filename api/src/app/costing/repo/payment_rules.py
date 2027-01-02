@@ -5,12 +5,13 @@ from sqlalchemy import text
 
 TABLE = "cost.payment_fee_rule"
 COLUMNS = (
-    "id, store_id, payment_method, name, mode, platform_pct, gateway_pct, fixed_fee, "
+    "id, store_id, payment_method, gateway, name, mode, platform_pct, gateway_pct, fixed_fee, "
     "currency, starts_on, ends_on, revision, updated_at"
 )
 FIELDS = (
     "store_id",
     "payment_method",
+    "gateway",
     "name",
     "mode",
     "platform_pct",

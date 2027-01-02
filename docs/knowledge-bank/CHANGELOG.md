@@ -2030,3 +2030,30 @@ line discounts on ordered units (`DISCOUNT_RESTATED` zeroes a negative remainder
 Tests: `test_shopify_normalize.py` (+1 pure mapper, +1 closed-month normalize) — ingestion +
 ledger + period close + architecture 225 passed; ruff, register, 155/155 vectors, cassette scan
 clean. mypy NOT RUN.
+
+## 2027-01-02 — Profit engine fixes from the issue hunt (branch `wp-08/profit-engine-fixes`)
+Migration `0042_profit_fixes` (additive): `ledger.order_header.payment_gateway` and
+`cost.payment_fee_rule.gateway` (lower-case code, 1..60 chars), a backfill of the header column
+from the first SUCCESS transaction of each order's raw payload, and `b2b.v_posted_sales_fact`
+redefined so a `cancelled` invoice counts only when it was posted first (P1, REQ-107: a draft
+cancelled before posting never was a sale). Downgrade restores the 0041 view; columns stay.
+Profit (P2, CALC-096): store-level refund and revenue fields that no product line could take
+(order-level refunds, order-level promo) now land on the "Unallocated (account level)" products
+row instead of vanishing from the products report. (P4, CALC-059): MER is `null` without D2C
+sales, never a ratio on 0. (P10, CALC-022): a B2B cost batch in another currency is converted at
+the document day (with `fx_rate_ids` lineage) instead of being ignored as `COGS_MISSING`.
+(P8): the refunds report reads every row (the 2000-row cap hid refunds from the totals) and its
+units sold exclude free placeholder units, like the rest of the book.
+(P6, REQ-035, CALC-105): payment-fee rules can name a gateway code; the estimate picks
+store > gateway > payment type > latest start, so a PayPal rule no longer applies to Shopify
+Payments orders. The gateway is captured at map time (`gateway_of`) and stored on the header.
+Not in this PR: courier actuals that arrive after a month is closed still re-price that month
+(P3); the fix mirrors the late-fee pattern (exclude late charges from the closed month, post the
+actual - estimate delta in the first open month) and gets its own PR. No new flag when rules
+exist but none matches a gateway (the general rule still applies).
+Tests: `test_profit_domain.py` (+3), `test_b2b_api.py` (+1), `test_b2b_vat.py` (+1),
+`test_fulfilment_api.py` (gateway validation), `test_shopify_normalize.py` (gateway on the
+header), `test_free_item_removal.py` (refunds units) — b2b + costing + ingestion + profit +
+ledger + architecture 247 passed; web vitest PaymentFees 2 passed; ruff, tsc, eslint, register,
+155/155 vectors, cassette scan clean; alembic upgrade head / downgrade -1 / upgrade head OK,
+heads = 1 (`0042_profit_fixes`). mypy NOT RUN.

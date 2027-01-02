@@ -189,7 +189,8 @@ def metrics(c: Components) -> dict:
         "roi": calcs.roi(np, c.cogs),
         "roas": calcs.roas(compat["sales"], advertising(c)),
         "poas": calcs.poas(np, advertising(c)),
-        "mer": calcs.roas(c.d2c_sales, advertising(c)),  # D2C only, B2B excluded
+        # D2C only, B2B excluded; a scope with no D2C sales has no MER (null, never 0.0000)
+        "mer": calcs.roas(c.d2c_sales, advertising(c)) if c.d2c_sales else None,
         "tacos": calcs.tacos(advertising(c), compat["sales"]),
         "aov": calcs.aov(compat["sales"], c.orders),
         "asp": calcs.asp(cm["net_sales"], c.units, c.returned_units),  # CALC-016 ex tax

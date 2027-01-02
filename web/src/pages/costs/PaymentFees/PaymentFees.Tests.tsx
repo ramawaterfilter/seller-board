@@ -15,7 +15,8 @@ const writes = () => fetchMock.mock.calls.filter(([, init]) => init?.method && i
 
 describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, REQ-035)', () => {
   const RULES = { items: [
-    { id: 'r1', store_id: null, payment_method: 'cod', name: 'SYNTH COD remittance', mode: 'rule', platform_pct: '0.000000',
+    { id: 'r1', store_id: null, payment_method: 'cod', gateway: null, name: 'SYNTH COD remittance', mode: 'rule',
+      platform_pct: '0.000000',
       gateway_pct: '0.025000', fixed_fee: inr('10.0000'), starts_on: '2026-01-01', ends_on: null, revision: 3 },
   ] };
   beforeEach(() => {
@@ -53,7 +54,7 @@ describe('Shipping & payment-fee profiles (SCR-033 / SCR-135, REQ-033, REQ-034, 
     fireEvent.change(screen.getByLabelText('Starts on'), { target: { value: '2026-01-01' } });
     fireEvent.submit(screen.getByRole('form', { name: 'Add payment-fee rule' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ payment_method: 'any', mode: 'rule',
+    expect(JSON.parse(String(writes()[0][1]?.body))).toMatchObject({ payment_method: 'any', mode: 'rule', gateway: null,
       platform_pct: '0', gateway_pct: '0.02', fixed_fee: '3', currency: 'INR', store_id: null });
     fireEvent.click(screen.getByRole('button', { name: 'Delete SYNTH COD remittance' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm delete' }));

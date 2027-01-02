@@ -187,6 +187,16 @@ def products(book: Book, group_by: str) -> list[dict]:
             unallocated.unclassified_fees += level.unclassified_fees
             unallocated.other_fees += level.other_fees
             unallocated.flags |= level.flags
+        # Revenue-side amounts with no product (a refund with no line or units, a shipping-only
+        # refund, B2B freight) are not allocated: they stay visible here so Σ rows == total.
+        rest = Components()
+        for name in ("gross", "promo", "shipping_charged", "output_tax", "refunded",
+                     "refunded_tax", "tax_exclusive_sales", "tax_exclusive_refunds",
+                     "d2c_sales", "orders"):  # fmt: skip
+            setattr(rest, name, getattr(level, name))
+        if rest != Components():
+            unallocated = unallocated + rest
+            unallocated.flags |= level.flags
     merged: dict[tuple, Components] = defaultdict(Components)
     merged_orders: dict[tuple, int] = defaultdict(int)
     for (gkey, store_id), comp in rows.items():
@@ -206,27 +216,14 @@ def products(book: Book, group_by: str) -> list[dict]:
             }
         )
     out.sort(key=lambda r: pnl.sales(r["components"]), reverse=True)
-    if any(
-        (
-            unallocated.payment_fees,
-            unallocated.ad_spend,
-            unallocated.ad_expenses,
-            unallocated.variable_expenses,
-            unallocated.indirect_expenses,
-            unallocated.unclassified_fees,
-            unallocated.other_fees,
-            unallocated.shipping_costs,
-            unallocated.pick_pack,
-            unallocated.return_costs,
-        )
-    ):
+    if unallocated != Components():
         out.append(
             {
                 "key": "unallocated",
                 "label": "Unallocated (account level)",
                 "sku": None,
                 "components": unallocated,
-                "orders": 0,
+                "orders": unallocated.orders,
             }
         )
     return out

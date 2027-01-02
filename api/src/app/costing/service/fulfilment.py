@@ -39,6 +39,10 @@ def check_profile(p: dict) -> None:
 def check_rule(r: dict) -> None:
     if r["payment_method"] not in ("any", "prepaid", "cod") or r["mode"] not in ("rule", "auto"):
         raise AppError(400, "VALIDATION_ERROR", "Unknown payment method or mode.")
+    if r.get("gateway") is not None and not (
+        isinstance(r["gateway"], str) and r["gateway"] == r["gateway"].strip().lower()
+    ):
+        raise AppError(400, "VALIDATION_ERROR", "Gateway is a lower-case code (e.g. paypal).")
     records.check_dates(r)
 
 

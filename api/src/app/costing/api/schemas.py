@@ -187,6 +187,7 @@ class RuleBody(Strict):
     name: str = Field(min_length=1, max_length=120)
     store_id: UUID | None = None
     payment_method: str = "any"
+    gateway: str | None = Field(default=None, max_length=60)  # lower-case code; None = any
     mode: str = "rule"
     platform_pct: str = Field(default="0", pattern=RATE)
     gateway_pct: str = Field(default="0", pattern=RATE)
@@ -201,6 +202,7 @@ class RulePatch(Strict):
     revision: int
     name: str | None = Field(default=None, min_length=1, max_length=120)
     payment_method: str | None = None
+    gateway: str | None = Field(default=None, max_length=60)
     mode: str | None = None
     platform_pct: str | None = Field(default=None, pattern=RATE)
     gateway_pct: str | None = Field(default=None, pattern=RATE)

@@ -142,15 +142,17 @@ def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, 
         store, c, day = by_id[row["store_id"]], Components(), row["day"]
         cv = lambda v, c=c, day=day, cur=row["currency"]: convert(v, cur, day, c)  # noqa: E731 - base currency of the document
         cost = None if row["cost_missing"] else row["cost"]
+        if cost is not None:  # the batch's own currency (P10): converted, never dropped
+            cost = convert(cost, row["cost_currency"] or row["currency"], day, c)
         if row["doc_kind"] == "invoice" and row["foc"]:
-            c.variable_expenses = cv(cost) if cost is not None else None  # GV-018: unknown
+            c.variable_expenses = cost  # GV-018: unknown stays None
             if cost is None:
                 c.flags.add("COGS_MISSING")
         elif row["doc_kind"] == "invoice":
             c.gross, c.output_tax = cv(row["taxable"]), cv(row["tax"])
             c.tax_exclusive_sales = c.output_tax
             c.units = int(row["qty"])
-            c.cogs = None if cost is None else cv(cost)
+            c.cogs = cost
         elif row["doc_kind"] == "freight" and row["taxable"] >= 0:
             c.shipping_charged, c.output_tax = cv(row["taxable"]), cv(row["tax"])
             c.tax_exclusive_sales = c.output_tax
@@ -167,7 +169,7 @@ def add_b2b(conn, workspace, book: Book, by_id: dict, ids, start, end, convert, 
                     c.cogs = None
                     c.flags.add("COGS_MISSING")
                 else:
-                    c.cogs = cv(cost)  # qty is negative here: a COGS restoration (CALC-009)
+                    c.cogs = cost  # qty is negative here: a COGS restoration (CALC-009)
         book.cells.append(
             Cell(
                 store,
